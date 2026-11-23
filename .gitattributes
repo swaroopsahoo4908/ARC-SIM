@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Windows scripts must stay CRLF so cmd.exe parses labels and goto correctly
+*.bat text eol=crlf
+*.cmd text eol=crlf

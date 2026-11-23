@@ -1,7 +1,6 @@
 package com.arc.sim;
 
 import java.io.File;
-import java.io.FileWriter;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
@@ -456,7 +455,7 @@ public class FullFactorialSweep {
                                          RunningStats.Correlation corrRodAngleTime,
                                          boolean incomplete, boolean cancelled, Exception failure,
                                          long safeResumeIndex, double calibratedSecPerSim) throws Exception {
-        try (PrintWriter pw = new PrintWriter(new FileWriter(summaryFile))) {
+        try (PrintWriter pw = new PrintWriter(summaryFile, java.nio.charset.StandardCharsets.UTF_8)) {
             pw.println(CsvUtil.row("metric", "value"));
             if (incomplete) {
                 String reason = failure != null ? "ERROR: " + failure : (cancelled ? "CANCELLED by user" : "STOPPED early");

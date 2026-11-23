@@ -1899,10 +1899,21 @@ public class ArcSimGui extends JFrame {
             return;
         }
         try {
+            if (!Desktop.isDesktopSupported()) throw new UnsupportedOperationException("no desktop");
             Desktop.getDesktop().open(guide);
         } catch (Exception e) {
-            JOptionPane.showMessageDialog(this, "Could not open " + guide.getAbsolutePath() + ": " + e.getMessage(),
-                    "Could not open guide", JOptionPane.WARNING_MESSAGE);
+            // Windows has no default app for .md files, so show the text in the app instead of failing.
+            try {
+                JTextArea text = new JTextArea(new String(Files.readAllBytes(guide.toPath()), StandardCharsets.UTF_8), 30, 90);
+                text.setEditable(false);
+                text.setLineWrap(true);
+                text.setWrapStyleWord(true);
+                text.setCaretPosition(0);
+                JOptionPane.showMessageDialog(this, new JScrollPane(text), "Arc-Sim Quickstart", JOptionPane.PLAIN_MESSAGE);
+            } catch (Exception readFailure) {
+                JOptionPane.showMessageDialog(this, "Could not open " + guide.getAbsolutePath() + ": " + e.getMessage(),
+                        "Could not open guide", JOptionPane.WARNING_MESSAGE);
+            }
         }
     }
 

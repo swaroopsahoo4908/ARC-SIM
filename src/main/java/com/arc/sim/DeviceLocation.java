@@ -60,6 +60,10 @@ public class DeviceLocation {
     };
 
     private static Process launchCoreLocationCli() throws Exception {
+        // CoreLocationCLI is a macOS-only Homebrew tool; on Windows and Linux go straight to IP geolocation.
+        if (!System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac")) {
+            throw new java.io.IOException("CoreLocationCLI is macOS only");
+        }
         Exception lastFailure = null;
         for (String candidate : CORE_LOCATION_CLI_CANDIDATES) {
             try {
@@ -67,7 +71,7 @@ public class DeviceLocation {
                 pb.redirectErrorStream(true);
                 String path = pb.environment().get("PATH");
                 String extra = "/opt/homebrew/bin:/usr/local/bin";
-                pb.environment().put("PATH", (path == null || path.isBlank()) ? extra : path + ":" + extra);
+                pb.environment().put("PATH", (path == null || path.isBlank()) ? extra : path + java.io.File.pathSeparator + extra);
                 return pb.start();
             } catch (Exception e) {
                 lastFailure = e;

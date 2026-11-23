@@ -7,6 +7,13 @@
 - `OpenRocket/ARC_V2_template.ork` (PLA Basic, weighed 306 g) and `ARC_V2_template_aero.ork` (PLA Aero, weighed 180.6 g): CSWARCMOD1E edited to the CAD, per-part masses scaled from the CAD volumes to the weighed totals. Every engine's rocket-file row has an *ARC V2 template* menu for both, the preview panels have a print-material box, and Rocket Builder's New Rocket starts from the chosen one.
 - The CAD is used only when the loaded rocket has the template airframe; otherwise the generated mesh is used and the preview says why. Fins follow the loaded fin set.
 - `CadModelTest` (10 tests).
+- Windows setup: `Install-Windows.bat` (Java 17+ check, optional Java 21 install via winget, Desktop and Start-menu shortcuts, `uninstall`), `ArcSim-Debug.bat`, `WINDOWS.md`, and the Maven wrapper (`mvnw`, `mvnw.cmd`) so the project builds without a separate Maven install.
+
+### Fixed
+- `ArcSim.bat` now finds Java through JAVA_HOME, PATH or the standard install folders, rejects Java older than 17 with a message instead of failing silently under javaw, forces UTF-8 file encoding, and has a `debug` mode that keeps errors visible. Saved with CRLF line endings.
+- Help > Open Quickstart Guide showed an error on Windows, which has no default app for `.md` files; it now shows the guide inside Arc-Sim when no app can open it.
+- Engine 1 summary CSV was written in the system code page (Windows-1252 on Windows); it is now always UTF-8.
+- "Use Current Location" no longer tries to launch the macOS-only CoreLocationCLI on Windows and Linux.
 
 ## 1.2.0 (2026-11-08)
 
