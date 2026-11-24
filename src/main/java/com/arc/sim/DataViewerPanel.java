@@ -19,7 +19,7 @@ public class DataViewerPanel extends JPanel {
 
     private static final int DEFAULT_ROW_CAP = 20_000;
     private static final String HIGHLIGHT_COLUMN = "meets_both";
-    private static final Color HIGHLIGHT_COLOR = new Color(0x2a, 0x4a, 0x2a);
+    private static final Color HIGHLIGHT_COLOR = Theme.ROW_HIGHLIGHT;
 
     private final JTextField pathField = new JTextField();
     private final JComboBox<String> sheetCombo = new JComboBox<>();

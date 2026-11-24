@@ -3,13 +3,28 @@
 ## Unreleased
 
 ### Added
+- CFD tab: fast panel / boundary-layer / vortex-lattice solver and a finite-volume SIMPLE/SIMPLEC + Spalart-Allmaras solver (axisymmetric body, planar fin section, rough-wall extension), flow-field viewer with streamlines, surface Cp and Cf, Cd vs Mach, CN and CP vs angle of attack, stability margins, 1-DOF apogee from the CFD drag curve, fin design sweeps with save-to-.ork, PDF report, and OpenFOAM case read/write (2D wedge of the built-in mesh, 3D snappyHexMesh case around a watertight outer mould line). 10 validation tests in `CfdTest`.
 - ARC V2 CAD template (Onshape `ARC_V2_1`, STEP AP242) as the default 3D shape for the Engine 2 and 3 previews, the Geometry Exporter and the Rocket Builder. A shared *ARC V2 CAD model* toggle (`mesh.source`) switches back to the generated mesh; the Geometry Exporter and Engine 3 output groups carry their own checkbox, which covers the STL/OBJ for the main design and the margin fin sets.
 - `OpenRocket/ARC_V2_template.ork` (PLA Basic, weighed 306 g) and `ARC_V2_template_aero.ork` (PLA Aero, weighed 180.6 g): CSWARCMOD1E edited to the CAD, per-part masses scaled from the CAD volumes to the weighed totals. Every engine's rocket-file row has an *ARC V2 template* menu for both, the preview panels have a print-material box, and Rocket Builder's New Rocket starts from the chosen one.
 - The CAD is used only when the loaded rocket has the template airframe; otherwise the generated mesh is used and the preview says why. Fins follow the loaded fin set.
 - `CadModelTest` (10 tests).
+- CFD views: *3D Surface* tab (rotatable rocket coloured by surface Cp, using the ARC V2 CAD when it matches the loaded rocket), smooth per-pixel field shading with contour lines, zoom presets (whole rocket, nose, base and wake), plot hover readout, right-click PNG export and CSV copy on every plot, Pareto front on the fin-sweep scatter, and a surface-pressure page in the PDF report.
+- Jobs run side by side. Every run (engines, exports, reports, CFD) gets its own row along the bottom of the window with a status, progress bar and count, elapsed time, ETA and its own Cancel; *Run at once* sets how many run together (the rest queue), *Cancel All* stops everything. While more than one job runs, each line a job prints to the log carries its number, for example `[#2]`.
+- Full 3D finite-volume option in the CFD tab with the fins in the mesh: one-fin symmetric sector at 0°, half rocket at an angle of attack, fins as solid cells following their section, rough-wall log law on the fins, all CPU cores. New *Cross Section* view (body and fins in section, crossflow arrows), two-plane *Flow Field* (fin plane and plane between fins), 3D Surface coloured on body and fins, 3D series in the Cp, Cf, drag and CN plots, a cross-section page in the PDF report, and a cell/memory/time estimate before the run. `Mesh3D`, `Fv3Solver`, `Field3D`, `CrossSectionView`; 3 new tests.
+- `ArcSim.bat` starts Java with `-XX:MaxRAMPercentage=70` so the 3D solver has room.
+- Classic look for the whole app: Metal/Ocean theme (`Theme.java`) with dark instrument canvases for plots, previews and the log, replacing the old dark theme.
 - Windows setup: `Install-Windows.bat` (Java 17+ check, optional Java 21 install via winget, Desktop and Start-menu shortcuts, `uninstall`), `ArcSim-Debug.bat`, `WINDOWS.md`, and the Maven wrapper (`mvnw`, `mvnw.cmd`) so the project builds without a separate Maven install.
 
 ### Fixed
+- CFD math audit:
+  - Body normal-force slope was divided by the Prandtl-Glauert factor; slender-body $C_{N\alpha}$ is Mach-independent, so the division is gone.
+  - Launch-lug frontal area used the full lug diameter squared; it is now $\pi h^2/4$. Rail buttons use height times diameter.
+  - Removed an invented rough-wall factor of $\min(1, 1.4/H)$ in the boundary-layer march.
+  - Thwaites' first step now integrates $U_e^5 r^2$ over half the first interval, as the trapezoid rule requires.
+  - Fin-sweep Cd used a fixed speed; it now uses the analysis airspeed.
+  - Rounded fin leading edges now get the Barrowman/Hoerner pressure drag $(1-M^2)^{-0.417}-1$ times $\cos^2\Lambda_{LE}$; square edges stay at 0.8.
+  - Fin friction is fully rough-turbulent when the layer is tripped and the Prandtl-Schlichting mixed formula otherwise.
+  - OpenFOAM settings reader treated any non-`linear` scheme as first order; it now checks the token after `Gauss`.
 - `ArcSim.bat` now finds Java through JAVA_HOME, PATH or the standard install folders, rejects Java older than 17 with a message instead of failing silently under javaw, forces UTF-8 file encoding, and has a `debug` mode that keeps errors visible. Saved with CRLF line endings.
 - Help > Open Quickstart Guide showed an error on Windows, which has no default app for `.md` files; it now shows the guide inside Arc-Sim when no app can open it.
 - Engine 1 summary CSV was written in the system code page (Windows-1252 on Windows); it is now always UTF-8.

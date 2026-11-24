@@ -15,6 +15,62 @@ Not simulation engines — no target/atmosphere inputs, no Run button:
 - *Rocket Builder* — a from-scratch `.ork` editor built directly on OpenRocket core's component model. Tree editor for stages, nose cones, body tubes, transitions, fin sets, internal structure, recovery hardware, ballast — geometry/material/position fields per component, plus a live schematic preview and a live stability-margin readout (calibers, color-coded, updates as you edit). Any body tube or inner tube can be flagged as a motor mount and assigned a real motor from the bundled ~3,300-motor thrust-curve database (`Application.getThrustCurveMotorSetDatabase()`), or a custom one — hand-define a motor from designation/impulse/burn-time/mass specs (idealized trapezoidal thrust curve, exact impulse match) or import a real `.eng`/`.rse`/zipped thrust-curve file. Both register into the live motor database so a saved `.ork` referencing them reloads correctly within that session (custom/imported motors don't survive an app restart — re-define or re-import them if you need to reopen a rocket that uses one). Every material dropdown has a "+" to define a custom material by name and density, which then shows up everywhere for the rest of the session. Full undo/redo (Ctrl+Z / Ctrl+Y) across every edit — geometry, materials, motors, adding/removing/reordering components. New, never-saved rockets default their first Save into `OpenRocket/Rocket Builder/` next to the app, alongside the other tools' output folders. Saves plain `.ork` files usable anywhere else in Arc-Sim — component drag, mass, and small appendages (rail buttons, launch lugs, etc.) all flow straight into every engine's physics automatically, since Arc-Sim hands the real component tree to OpenRocket's own simulation engine. No special-casing needed, and none of it is faked.
 - *Geometry Exporter* — exports an STL/OBJ mesh of the rocket's outer shape, including rail buttons and launch lugs as simple protruding boxes (a CAD sanity-check shape, not to spec). Its preview (and Weather-Driven Design's) skips internal mass callouts like ballast/altimeter/recovery hardware to keep the schematic clean — those still show up in Rocket Builder's preview.
 - *Data Viewer* — sort/filter/highlight for browsing `.parquet`/`.csv`/`.xlsx` output.
+- *CFD* — aerodynamics of the loaded rocket from two solvers (a fast panel / boundary-layer / vortex-lattice method and a finite-volume RANS solver written in the style of OpenFOAM's simpleFoam), a flow-field viewer, surface plots, drag and stability curves, fin design sweeps, a PDF report and OpenFOAM case export. See *CFD tab* below. It reads the `.ork` and does not change the other engines.
+
+## Running several jobs
+
+Jobs no longer queue behind one another. Each run gets a row along the bottom of the window (status, progress bar with count, elapsed time, ETA, Cancel), and up to *Run at once* jobs run together, two by default on small machines and four on larger ones. The setting is remembered. Log lines from concurrent jobs are prefixed with the job number. CFD runs keep their solver settings per thread, so two CFD jobs with different settings don't interfere.
+
+## CFD tab
+
+Two solvers share one input form (rocket, airspeed, altitude, temperature, surface roughness, boundary-layer state). Roughness defaults to the finish in the `.ork`; the ARC V2 parts are *Unfinished* (150 µm). FDM layer lines usually trip the boundary layer, so *Fully turbulent* is the default.
+
+### Fast solver (seconds)
+
+- Body pressure: Hess-Smith axisymmetric source panels (ring sources integrated numerically) with a cylindrical extension behind the base for the separated wake.
+- Boundary layer: Thwaites (Rott-Crabtree axisymmetric form), Michel or roughness-Reynolds transition, then Head's entrainment method with Ludwieg-Tillmann skin friction and a Schlichting rough-wall floor. Body drag from the base momentum thickness by Squire-Young, base drag from Hoerner's correlation $C_{D,b} = 0.029/\sqrt{C_{D,fb}}$.
+- Fins: horseshoe vortex lattice (8 chordwise x 20 spanwise) on the Prandtl-Glauert stretched planform, Barrowman body interference $K_{T(B)} = 1 + r/(s + r)$, $N/2$ effective fins, turbulent rough-wall friction with the form factor $1 + 2(t/c) + 60(t/c)^4$ and trailing-edge base drag.
+- Normal force: slender-body nose and transition terms in Barrowman's volume form, fins from the lattice, Jorgensen crossflow lift at angle of attack.
+- Outputs: Cd breakdown, $C_D(M)$ to the chosen Mach, $C_N(\alpha)$ and $X_{cp}(\alpha)$, launch and burnout stability margins (CG from OpenRocket's mass model), and the apogee of a vertical 1-DOF flight with the rocket's motor and the CFD drag curve, next to OpenRocket's own apogee.
+
+### Finite-volume solver (minutes)
+
+- Algorithm: steady incompressible SIMPLE or SIMPLEC (OpenFOAM's `consistent yes`) with collocated variables and Rhie-Chow face fluxes, kinematic pressure, deferred-correction linearUpwind, line Gauss-Seidel for momentum and turbulence, DIC-preconditioned CG for pressure.
+- Turbulence: Spalart-Allmaras resolved to the wall (first cell sized for the chosen $y^+$), with the Aupoix-Spalart rough-wall extension ($d \to d + 0.03 k_s$) so the printed finish is felt.
+- Mesh: body-fitted structured axisymmetric mesh in the blockMesh style, graded to the wall, refined at the tip, joints and base; the fin drag comes from a planar run of the fin section at the mean chord.
+- Case files: with *Write the OpenFOAM case* ticked, the run first writes a complete simpleFoam case (`system/`, `constant/` with a 5° wedge `polyMesh`, `0/`) and then reads its controls back from those files, so edits to `controlDict`, `fvSchemes`, `fvSolution` or `transportProperties` change the built-in run. The same folder runs in OpenFOAM unchanged.
+- *Export 3D snappyHexMesh Case* writes a full 3D case at an angle of attack: a watertight outer mould line STL (body of revolution plus solid fins with the real section), blockMesh background, surfaceFeatureExtract, snappyHexMesh with wall layers, simpleFoam with Spalart-Allmaras and forceCoeffs, plus `Allrun`. On Windows, run it in WSL or the `opencfd/openfoam-default` Docker image.
+
+### Full 3D finite volume (hours)
+
+Pick *Model: Full 3D, fins in the mesh* in the finite-volume box.
+
+- Mesh: the same body-fitted meridian grid, swept around the axis (`Mesh3D`). Every fin is a layer of solid cells whose angular width follows the fin section at each grid point, so the rounded leading edge, flat middle, tapered trailing edge and 0.6 mm blunt base are all in the mesh. At 0° it solves one fin's sector between symmetry planes (45° for four fins, forces times 8). At an angle of attack it solves the half rocket on one side of the pitch plane, with a freestream far field so the crossflow can pass. *3D fin roll* puts a fin in the pitch plane (+) or puts the pitch plane between fins (×).
+- Solver (`Fv3Solver`): the same SIMPLE/SIMPLEC and Spalart-Allmaras as the axisymmetric solver, in Cartesian velocity, written cell by cell so every loop uses all CPU cores. The body stays resolved to the wall. The fins use the rough-wall log law, $U^+ = \ln(E y^+)/\kappa - \ln(1 + 0.3 k_s^+)/\kappa$, because a $y^+ = 1$ fin mesh needs cells a few microns thin across centimetres of open flow, and those stalled the pressure-velocity coupling. Convection is in the bounded form, Rhie-Chow runs along the centroid line, and gradients are Barth-Jespersen limited, which keeps the skewed cells at the nose tip and the fin edges stable.
+- Size and time: the estimate under the model box gives cells, memory and hours from about 5 µs of one core per cell and iteration. Coarse sector: 0.67 M cells, 0.5 GB. Medium half rocket: 3.2 M cells, 2.4 GB. If Java does not have the memory, the run stops with a message before it starts. `ArcSim.bat` now lets Java use 70% of RAM; on the Mac start the jar with `java -XX:MaxRAMPercentage=70 -jar ArcSim.jar`.
+- Views: *Flow Field* shows two meridian planes, the fin plane on top and the plane between fins (or the windward side) below, with the fins drawn solid. *Cross Section* shows a slice across the rocket at any station with the fins in section and crossflow arrows. *3D Surface* colours body and fins by the 3D surface Cp. Cp and Cf plots add the 3D meridian, the drag bars a 3D bar, and the CN plot the 3D point.
+- Rail buttons and lugs are not meshed; their drag comes from the fast solver.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| Laminar flat plate, $Re_L = 10^5$ | plate drag 3.6% above Blasius, local $C_f$ within 2 to 5% |
+| Turbulent flat plate, $Re_L = 2 \times 10^6$ | plate drag 5.3% below Schlichting $0.455/(\log_{10} Re)^{2.58}$ |
+| Sphere, panel method | minimum $C_p$ = -1.228 against the exact -1.25 |
+| Vortex lattice, rectangular AR 3 | lift slope 2.7% below Helmbold, CP at 0.227 chord |
+| ARC V2 vs OpenRocket 24.12 Barrowman, 50 m/s | $C_{N\alpha}$ 12.77 vs 12.50 /rad (+2.1%), CP 572.9 vs 573.8 mm, Cd 0.481 vs 0.457 (+5.3%), apogee 127.5 vs 128.4 m (−0.7%) |
+| ARC V2 body at 50 m/s, smooth wall, built-in FV (15,000 iterations) vs OpenFOAM v1912 simpleFoam (14,000) on the same exported mesh | total Cd 0.3374 vs 0.3381 (0.2%), base 0.189 vs 0.190, viscous 0.146 vs 0.147 |
+| Panel method vs finite volume, ARC V2 body | surface $C_p$ curves overlay along the whole body |
+| Exported 3D case | snappyHexMesh 667k cells, checkMesh OK, simpleFoam runs |
+| 3D solver, bare ARC V2 body, 45° sector (6 cells around) vs the axisymmetric solver on the same meridian grid, 6,000 iterations each | total Cd 0.3358 vs 0.3346 (+0.4%), viscous 0.1459 vs 0.1444, pressure 0.1898 vs 0.1902 |
+| 3D solver, ARC V2 with fins, 4°, coarse half rocket, 150 to 600 iterations (not converged) | CN 1.28 to 1.35 against 0.935 from the fast solver: fins 0.83 to 0.89 against 0.75, body 0.44 to 0.51 against about 0.19; fin drag 0.17 to 0.19 against 0.157 |
+
+The 3D runs above stopped well short of convergence because they ran on a 2-core test machine; on a 4-fin rocket the half-rocket case needs a few thousand iterations, which is hours on a desktop. Treat the 3D normal force as provisional until a converged run has been checked against the fast solver and OpenRocket. Base drag is the least certain number in every method. Steady RANS behind a blunt base converges slowly: both solvers needed about 10,000 iterations for the base value to settle (at 4,000 it is still about 2% high), so the default is 8,000 and the solver reports forces averaged over the last window. Hoerner's correlation, used by the fast solver, gives about a third of the RANS base drag for this body and OpenRocket sits between the two. Treat absolute Cd as good to about 15% and differences between designs as much more reliable.
+
+### Fin sweep
+
+Ranges for root chord, tip chord, span and sweep (plus 3 or 4 fins) generate every combination. Each design gets the fast solver's drag curve, CN-alpha and CP, launch and burnout margins with the fin mass scaled by volume from the loaded fin set, and a 1-DOF apogee. Designs inside the margin band rank first, by closest apogee to the target, lowest drag or highest apogee. *Save Selected Design as .ork* writes a copy of the rocket with that fin set; the CFD output goes in `OpenRocket/CFD/` next to the rocket file.
 
 ## Wind noise and repeatability
 

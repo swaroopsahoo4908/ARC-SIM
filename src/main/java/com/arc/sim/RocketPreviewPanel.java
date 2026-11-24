@@ -28,6 +28,7 @@ public class RocketPreviewPanel extends JPanel {
     public RocketPreviewPanel() {
         super(new FlowLayout(FlowLayout.RIGHT, 8, 2));
         cadToggle.setOpaque(false);
+        cadToggle.setForeground(Theme.CANVAS_TEXT);
         cadToggle.setFocusable(false);
         cadToggle.setSelected(MeshSource.useCad());
         cadToggle.setToolTipText("On: show and export the ARC V2 CAD model. Off: the generated body-of-revolution mesh.");
@@ -142,12 +143,14 @@ public class RocketPreviewPanel extends JPanel {
         super.paintComponent(g0);
         Graphics2D g = (Graphics2D) g0;
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setColor(Color.WHITE);
-        g.fillRect(0, 0, getWidth(), getHeight());
+        java.awt.Insets ins = getInsets();
+        g.setColor(Theme.CANVAS);
+        g.fillRect(ins.left, ins.top, getWidth() - ins.left - ins.right, getHeight() - ins.top - ins.bottom);
+        g.clipRect(ins.left, ins.top, getWidth() - ins.left - ins.right, getHeight() - ins.top - ins.bottom);
 
         if (geometry == null || geometry.totalLength <= 0) {
-            g.setColor(Color.GRAY);
-            g.drawString("No rocket loaded yet.", 16, 24);
+            g.setColor(Theme.CANVAS_AXIS);
+            g.drawString("No rocket loaded yet.", getInsets().left + 12, getInsets().top + 18);
             return;
         }
 
@@ -165,7 +168,7 @@ public class RocketPreviewPanel extends JPanel {
         double scale = Math.min(w / geometry.totalLength, h / (geometry.maxRadius * 2 * 2.2));
         int centerY = getHeight() / 2;
 
-        g.setColor(new Color(40, 60, 90));
+        g.setColor(new Color(170, 196, 228));
         g.setStroke(new BasicStroke(1.5f));
         g.setFont(g.getFont().deriveFont(11f));
 
@@ -192,9 +195,9 @@ public class RocketPreviewPanel extends JPanel {
             }
             path.closePath();
 
-            g.setColor(new Color(225, 235, 245));
+            g.setColor(new Color(52, 58, 72));
             g.fill(path);
-            g.setColor(new Color(40, 60, 90));
+            g.setColor(new Color(170, 196, 228));
             g.draw(path);
         }
 
@@ -216,7 +219,7 @@ public class RocketPreviewPanel extends JPanel {
             top.lineTo(rootX2, bodyTop);
             top.closePath();
             g.fill(top);
-            g.setColor(new Color(140, 50, 30));
+            g.setColor(new Color(240, 140, 100));
             g.draw(top);
 
             g.setColor(new Color(200, 90, 60, 180));
@@ -227,7 +230,7 @@ public class RocketPreviewPanel extends JPanel {
             bottom.lineTo(rootX2, bodyBottom);
             bottom.closePath();
             g.fill(bottom);
-            g.setColor(new Color(140, 50, 30));
+            g.setColor(new Color(240, 140, 100));
             g.draw(bottom);
         }
 
@@ -253,28 +256,28 @@ public class RocketPreviewPanel extends JPanel {
             for (RocketGeometryExtractor.PointMassShape m : geometry.pointMasses) {
                 int cx = margin + (int) (m.xCenter * scale);
                 int y = tickBaseY + (altRow ? 13 : 0);
-                g.setColor(new Color(130, 85, 170));
+                g.setColor(new Color(196, 156, 236));
                 g.fillOval(cx - 3, y - 3, 6, 6);
                 g.drawString(m.label + String.format(" (%.0fg)", m.massKg * 1000.0), cx + 5, y + 3);
                 altRow = !altRow;
             }
         }
 
-        g.setColor(Color.DARK_GRAY);
+        g.setColor(Theme.CANVAS_TEXT);
         g.setFont(g.getFont().deriveFont(Font.PLAIN, 11f));
         g.drawString(rocketName + "   (length \u2248 " + String.format("%.2f", geometry.totalLength) + " m, "
-                + "max diameter \u2248 " + String.format("%.3f", geometry.maxRadius * 2) + " m)", margin, 20);
+                + "max diameter \u2248 " + String.format("%.3f", geometry.maxRadius * 2) + " m)", margin, getInsets().top + 16);
         g.setFont(g.getFont().deriveFont(Font.ITALIC, 10f));
-        g.setColor(Color.GRAY);
+        g.setColor(Theme.CANVAS_AXIS);
         String footer = "Generated schematic (body of revolution + flat fins), approximate axial positions. Serial staging only.";
         if (cadFallbackReason != null) {
             footer = "ARC V2 CAD model not shown because " + cadFallbackReason + ". Showing the generated schematic.";
         }
-        g.drawString(footer, margin, getHeight() - 10);
+        g.drawString(footer, margin, getHeight() - getInsets().bottom - 8);
 
         if (!geometry.skipped.isEmpty()) {
-            g.setColor(new Color(180, 120, 0));
-            g.drawString("Not rendered (unsupported/unreadable): " + String.join(", ", geometry.skipped), margin, 34);
+            g.setColor(new Color(240, 180, 60));
+            g.drawString("Not rendered (unsupported/unreadable): " + String.join(", ", geometry.skipped), margin, getInsets().top + 30);
         }
     }
 
@@ -334,15 +337,15 @@ public class RocketPreviewPanel extends JPanel {
             g.fillPolygon(xs, ys, 3);
         }
 
-        g.setColor(Color.DARK_GRAY);
+        g.setColor(Theme.CANVAS_TEXT);
         g.setFont(g.getFont().deriveFont(Font.PLAIN, 11f));
         g.drawString(rocketName + "   (length " + String.format("%.0f", geometry.totalLength * 1000.0) + " mm, max diameter "
                 + String.format("%.0f", geometry.maxRadius * 2000.0) + " mm, printed mass "
-                + String.format("%.1f", PrintMaterial.current().printedMassG) + " g, " + PrintMaterial.current().label + ")", margin, 20);
+                + String.format("%.1f", PrintMaterial.current().printedMassG) + " g, " + PrintMaterial.current().label + ")", margin, getInsets().top + 16);
         g.setFont(g.getFont().deriveFont(Font.ITALIC, 10f));
-        g.setColor(Color.GRAY);
+        g.setColor(Theme.CANVAS_AXIS);
         g.drawString("ARC V2 CAD model. Drag to rotate, wheel to zoom, double-click to reset. Fins follow the loaded fin set.",
-                margin, getHeight() - 10);
+                margin, getHeight() - getInsets().bottom - 8);
     }
 }
 

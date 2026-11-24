@@ -7,7 +7,8 @@ rem   ArcSim.bat check    only report which Java was found (used by Install-Wind
 setlocal EnableExtensions DisableDelayedExpansion
 cd /d "%~dp0"
 set "JAR=ArcSim.jar"
-set "OPTS=-Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8"
+rem MaxRAMPercentage lets the 3D CFD solver use up to 70% of RAM (Java's default is 25%).
+set "OPTS=-XX:MaxRAMPercentage=70 -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8"
 
 if not exist "%JAR%" (
     echo ERROR: %JAR% was not found next to this launcher.

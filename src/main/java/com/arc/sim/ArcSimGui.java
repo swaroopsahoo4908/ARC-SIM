@@ -7,8 +7,6 @@ import info.openrocket.core.rocketcomponent.TrapezoidFinSet;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.plaf.ColorUIResource;
-import javax.swing.plaf.metal.DefaultMetalTheme;
-import javax.swing.plaf.metal.MetalLookAndFeel;
 import javax.swing.text.DefaultEditorKit;
 import java.awt.*;
 import java.awt.event.KeyEvent;
@@ -19,23 +17,12 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 public class ArcSimGui extends JFrame {
 
     private final JTextArea log = new JTextArea();
-    private final JLabel statusLabel = new JLabel("Idle");
-    private final JProgressBar progressBar = new JProgressBar(0, 100);
-    private final JLabel etaLabel = new JLabel(" ");
-    private final JButton cancelButton = new JButton("Cancel");
-    private final ExecutorService jobExecutor = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "arc-sim-job");
-        t.setDaemon(true);
-        return t;
-    });
-    private volatile Future<?> currentJob;
+    private final JLabel statusLabel = new JLabel(" ");
+    private final JobsPanel jobs = new JobsPanel(this::appendLog);
 
     private static String weatherApiKey() {
         return AppConfig.get().weatherApiKey;
@@ -73,28 +60,36 @@ public class ArcSimGui extends JFrame {
         tabs.addTab("Geometry Exporter", buildGeometryExportTab());
         tabs.addTab("Rocket Builder", new RocketBuilderPanel());
         tabs.addTab("Data Viewer", new DataViewerPanel());
+        tabs.addTab("CFD", new com.arc.sim.cfd.CfdPanel(new com.arc.sim.cfd.CfdPanel.Host() {
+            @Override
+            public void run(String name, com.arc.sim.cfd.CfdPanel.Task task) {
+                runJob(name, task::run);
+            }
+
+            @Override
+            public void log(String text) {
+                appendLog(tagLines(text));
+            }
+        }));
 
         log.setEditable(false);
         log.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
-        log.setBackground(new Color(0x15, 0x15, 0x19));
-        log.setForeground(new Color(0xe8, 0xe8, 0xec));
-        log.setCaretColor(new Color(0xff, 0x7a, 0x3d));
+        log.setBackground(Theme.CANVAS);
+        log.setForeground(Theme.CANVAS_TEXT);
+        log.setCaretColor(Theme.ACCENT);
         JScrollPane logScroll = new JScrollPane(log);
         logScroll.setBorder(BorderFactory.createTitledBorder("Log"));
         logScroll.setPreferredSize(new Dimension(900, 230));
 
-        statusLabel.setFont(statusLabel.getFont().deriveFont(Font.BOLD));
-        progressBar.setStringPainted(true);
-        progressBar.setPreferredSize(new Dimension(220, 20));
 
         JPanel statusBar = new JPanel(new BorderLayout(8, 0));
         statusBar.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(0x3c, 0x3c, 0x48)),
+                BorderFactory.createMatteBorder(1, 0, 0, 0, Theme.SEPARATOR),
                 new EmptyBorder(6, 8, 6, 8)));
         JPanel leftStatus = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        leftStatus.add(jobs.summaryLabel());
+        leftStatus.add(jobs.concurrencyControl());
         leftStatus.add(statusLabel);
-        leftStatus.add(progressBar);
-        leftStatus.add(etaLabel);
         statusBar.add(leftStatus, BorderLayout.WEST);
 
         JButton copyLogButton = new JButton("Copy Log");
@@ -103,33 +98,33 @@ public class ArcSimGui extends JFrame {
             java.awt.datatransfer.StringSelection sel = new java.awt.datatransfer.StringSelection(log.getText());
             Toolkit.getDefaultToolkit().getSystemClipboard().setContents(sel, null);
             statusLabel.setText("Log copied to clipboard.");
+            javax.swing.Timer t = new javax.swing.Timer(3000, ev -> statusLabel.setText(" "));
+            t.setRepeats(false);
+            t.start();
         });
         JButton clearLogButton = new JButton("Clear Log");
         clearLogButton.addActionListener(e -> log.setText(""));
         JPanel rightButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        cancelButton.setEnabled(false);
-        cancelButton.setFont(cancelButton.getFont().deriveFont(Font.BOLD));
-        cancelButton.setForeground(new Color(0xff, 0x6b, 0x6b));
-        cancelButton.setToolTipText("Interrupts the running job -- it stops at its next safe checkpoint and " +
-                "uses/saves whatever partial result it had so far, rather than just hanging.");
-        cancelButton.addActionListener(e -> {
-            if (currentJob != null) {
-                currentJob.cancel(true);
-                appendLog("Cancel requested -- stopping at the next safe checkpoint...\n");
-            }
-        });
         rightButtons.add(copyLogButton);
         rightButtons.add(clearLogButton);
-        rightButtons.add(cancelButton);
+        rightButtons.add(jobs.cancelAllButton());
         statusBar.add(rightButtons, BorderLayout.EAST);
 
         JPanel bottom = new JPanel(new BorderLayout());
         bottom.add(logScroll, BorderLayout.CENTER);
-        bottom.add(statusBar, BorderLayout.SOUTH);
+        JPanel south = new JPanel(new BorderLayout());
+        south.add(jobs, BorderLayout.CENTER);
+        south.add(statusBar, BorderLayout.SOUTH);
+        bottom.add(south, BorderLayout.SOUTH);
 
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tabs, bottom);
         split.setResizeWeight(0.55);
         setContentPane(split);
+        // Rows in the job list take their room from the tabs above, not from the log.
+        jobs.onHeightChange(delta -> SwingUtilities.invokeLater(() -> {
+            int loc = split.getDividerLocation() - delta;
+            split.setDividerLocation(Math.max(200, loc));
+        }));
 
         appendLog("ARC Rocket Simulation Toolkit ready. Pick a tab, fill in the form, and click Run.\n");
     }
@@ -1342,51 +1337,36 @@ public class ArcSimGui extends JFrame {
         void run(ProgressListener listener) throws Exception;
     }
 
+    /** Queues a job in the job list at the bottom of the window; several run at once, each with its own row. */
     private void runJob(String name, Job job) {
-        setRunning(true);
-        SwingUtilities.invokeLater(() -> {
-            progressBar.setIndeterminate(true);
-            progressBar.setValue(0);
-            etaLabel.setText(" ");
-        });
-        appendLog(">>> Starting: " + name + "\n");
-
-        ProgressListener guiListener = (processed, total, etaSeconds) -> SwingUtilities.invokeLater(() -> {
-            if (total > 0) {
-                progressBar.setIndeterminate(false);
-                int pct = (int) Math.round(100.0 * processed / total);
-                progressBar.setValue(Math.min(100, Math.max(0, pct)));
-                progressBar.setString(processed + " / " + total);
-            }
-            etaLabel.setText(Double.isNaN(etaSeconds) ? " " : "ETA: " + EtaTracker.formatDuration(etaSeconds));
-        });
-
-        currentJob = jobExecutor.submit(() -> {
-            long start = System.currentTimeMillis();
-            try {
-                job.run(guiListener);
-                double secs = (System.currentTimeMillis() - start) / 1000.0;
-                appendLog(String.format(">>> Finished: %s (%.1fs)%n", name, secs));
-            } catch (Exception ex) {
-                appendLog(">>> FAILED: " + name + " -- " + ex + "\n");
-                for (StackTraceElement el : ex.getStackTrace()) {
-                    appendLog("    at " + el + "\n");
-                }
-            } finally {
-                SwingUtilities.invokeLater(() -> {
-                    setRunning(false);
-                    progressBar.setIndeterminate(false);
-                    progressBar.setValue(0);
-                    progressBar.setString("");
-                    etaLabel.setText(" ");
-                });
-            }
-        });
+        jobs.submit(name, job::run);
     }
 
-    private void setRunning(boolean running) {
-        statusLabel.setText(running ? "Running..." : "Idle");
-        cancelButton.setEnabled(running);
+    private final ThreadLocal<Boolean> atLineStart = ThreadLocal.withInitial(() -> true);
+
+    /**
+     * Prefixes each line a job prints with the job's number ("#2 ") while more than one job is running, so
+     * interleaved output stays readable.
+     */
+    private String tagLines(String text) {
+        String tag = JobsPanel.JOB_TAG.get();
+        if (tag == null || jobs.runningCount() < 2 || text.isEmpty()) {
+            if (!text.isEmpty()) atLineStart.set(text.endsWith("\n"));
+            return text;
+        }
+        StringBuilder sb = new StringBuilder(text.length() + 16);
+        boolean start = atLineStart.get();
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (start && c != '\n') {
+                sb.append('[').append(tag).append("] ");
+                start = false;
+            }
+            sb.append(c);
+            if (c == '\n') start = true;
+        }
+        atLineStart.set(start);
+        return sb.toString();
     }
 
     private void appendLog(String text) {
@@ -1410,7 +1390,7 @@ public class ArcSimGui extends JFrame {
             @Override
             public void write(byte[] b, int off, int len) {
                 original.write(b, off, len);
-                appendLog(new String(b, off, len, StandardCharsets.UTF_8));
+                appendLog(tagLines(new String(b, off, len, StandardCharsets.UTF_8)));
             }
         };
         PrintStream teeStream = new PrintStream(teeOut, true, StandardCharsets.UTF_8);
@@ -1658,160 +1638,9 @@ public class ArcSimGui extends JFrame {
         }
     }
 
-    private static final class ArcRocketDarkTheme extends DefaultMetalTheme {
-        private final ColorUIResource bgDark = new ColorUIResource(0x1b1b22);
-        private final ColorUIResource bgPanel = new ColorUIResource(0x24242c);
-        private final ColorUIResource bgControl = new ColorUIResource(0x2c2c36);
-        private final ColorUIResource borderGray = new ColorUIResource(0x3c3c48);
-        private final ColorUIResource textLight = new ColorUIResource(0xe8e8ec);
-        private final ColorUIResource textDim = new ColorUIResource(0xa0a0ac);
-        private final ColorUIResource flameOrange = new ColorUIResource(0xff7a3d);
-        private final ColorUIResource flameOrangeDim = new ColorUIResource(0xc65a2a);
-        private final ColorUIResource flameOrangeBright = new ColorUIResource(0xffa46b);
-
-        @Override
-        public String getName() {
-            return "ARC Rocket Dark";
-        }
-
-        @Override
-        protected ColorUIResource getPrimary1() {
-            return flameOrangeDim;
-        }
-
-        @Override
-        protected ColorUIResource getPrimary2() {
-            return flameOrange;
-        }
-
-        @Override
-        protected ColorUIResource getPrimary3() {
-            return flameOrangeBright;
-        }
-
-        @Override
-        protected ColorUIResource getSecondary1() {
-            return borderGray;
-        }
-
-        @Override
-        protected ColorUIResource getSecondary2() {
-            return bgControl;
-        }
-
-        @Override
-        protected ColorUIResource getSecondary3() {
-            return bgPanel;
-        }
-
-        @Override
-        protected ColorUIResource getBlack() {
-            return textLight;
-        }
-
-        @Override
-        protected ColorUIResource getWhite() {
-            return bgDark;
-        }
-
-        @Override
-        public ColorUIResource getControlTextColor() {
-            return textLight;
-        }
-
-        @Override
-        public ColorUIResource getSystemTextColor() {
-            return textLight;
-        }
-
-        @Override
-        public ColorUIResource getUserTextColor() {
-            return textLight;
-        }
-
-        @Override
-        public ColorUIResource getInactiveControlTextColor() {
-            return textDim;
-        }
-
-        @Override
-        public ColorUIResource getInactiveSystemTextColor() {
-            return textDim;
-        }
-
-        @Override
-        public ColorUIResource getMenuDisabledForeground() {
-            return textDim;
-        }
-
-        @Override
-        public ColorUIResource getWindowTitleForeground() {
-            return textLight;
-        }
-
-        @Override
-        public ColorUIResource getWindowTitleBackground() {
-            return bgPanel;
-        }
-
-        @Override
-        public ColorUIResource getDesktopColor() {
-            return bgDark;
-        }
-
-        @Override
-        public ColorUIResource getFocusColor() {
-            return flameOrange;
-        }
-    }
-
-    private static void installDarkTheme() {
-        try {
-            MetalLookAndFeel.setCurrentTheme(new ArcRocketDarkTheme());
-            UIManager.setLookAndFeel(new MetalLookAndFeel());
-        } catch (Exception ignored) {
-            return;
-        }
+    private static void installTheme() {
+        Theme.installClassic();
         fixTextComponentClipboardShortcuts();
-        Color bgDark = new Color(0x1b1b22);
-        Color bgConsole = new Color(0x151519);
-        Color textLight = new Color(0xe8e8ec);
-        Color flameOrange = new Color(0xff7a3d);
-        Color borderGray = new Color(0x3c3c48);
-
-        UIManager.put("TextArea.background", bgConsole);
-        UIManager.put("TextArea.foreground", textLight);
-        UIManager.put("TextArea.caretForeground", flameOrange);
-        UIManager.put("TextField.background", bgDark);
-        UIManager.put("TextField.foreground", textLight);
-        UIManager.put("TextField.caretForeground", flameOrange);
-        UIManager.put("FormattedTextField.background", bgDark);
-        UIManager.put("FormattedTextField.foreground", textLight);
-        UIManager.put("Spinner.background", bgDark);
-        UIManager.put("Spinner.foreground", textLight);
-        UIManager.put("ComboBox.background", bgDark);
-        UIManager.put("ComboBox.foreground", textLight);
-        UIManager.put("List.background", bgDark);
-        UIManager.put("List.foreground", textLight);
-        UIManager.put("List.selectionBackground", flameOrange);
-        UIManager.put("Table.background", bgDark);
-        UIManager.put("Table.foreground", textLight);
-        UIManager.put("Table.gridColor", borderGray);
-        UIManager.put("Table.selectionBackground", flameOrange);
-        UIManager.put("TableHeader.background", new Color(0x24242c));
-        UIManager.put("TableHeader.foreground", textLight);
-        UIManager.put("ScrollPane.background", bgDark);
-        UIManager.put("Viewport.background", bgDark);
-        UIManager.put("ProgressBar.foreground", flameOrange);
-        UIManager.put("ProgressBar.selectionForeground", bgDark);
-        UIManager.put("ProgressBar.selectionBackground", textLight);
-        UIManager.put("ToolTip.background", new Color(0x2c2c36));
-        UIManager.put("ToolTip.foreground", textLight);
-        UIManager.put("OptionPane.background", bgDark);
-        UIManager.put("Panel.background", bgDark);
-        UIManager.put("PopupMenu.background", new Color(0x24242c));
-        UIManager.put("MenuItem.background", new Color(0x24242c));
-        UIManager.put("MenuItem.foreground", textLight);
     }
 
     private static void fixTextComponentClipboardShortcuts() {
@@ -1988,13 +1817,13 @@ public class ArcSimGui extends JFrame {
         installDockIcon(loadAppIcon());
         if (!AppConfig.get().firstRunComplete) {
             SwingUtilities.invokeLater(() -> {
-                installDarkTheme();
+                installTheme();
                 showPreferencesDialog(null, true);
                 new ArcSimGui().setVisible(true);
             });
         } else {
             SwingUtilities.invokeLater(() -> {
-                installDarkTheme();
+                installTheme();
                 new ArcSimGui().setVisible(true);
             });
         }
