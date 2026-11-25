@@ -186,7 +186,7 @@ public final class AxiMesh {
     }
 
     /** n + 1 points from 0 to total, geometric with first step d1 at the end nearest the body line. */
-    static double[] graded(double total, int n, double d1, boolean towardTop) {
+    public static double[] graded(double total, int n, double d1, boolean towardTop) {
         double[] p = new double[n + 1];
         if (total <= 0) return p;
         double g = growthFor(total, n, Math.min(d1, total / n));

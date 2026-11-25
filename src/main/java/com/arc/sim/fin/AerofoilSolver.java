@@ -1,4 +1,4 @@
-package com.arc.sim.cfd;
+package com.arc.sim.fin;
 
 import java.util.Arrays;
 import java.util.function.DoubleUnaryOperator;
@@ -28,6 +28,14 @@ public final class AerofoilSolver {
         public boolean turbulent;
         /** Freestream nuTilda over nu for turbulent runs (3 is the standard fully turbulent value). */
         public double nuTildaRatio = 3;
+        /** Spalart-Allmaras with the Bas-Cakmakcioglu algebraic transition model (SA-BCM); needs turbulent. */
+        public boolean transition;
+        /** Freestream turbulence intensity, percent (SA-BCM only: sets the critical Re_theta). */
+        public double tu = 1.5;
+        /** Point-vortex far field: the far-field velocity carries the circulation enclosed by the domain. */
+        public boolean vortexFarField = true;
+        /** Venkatakrishnan's smooth limiter instead of Barth-Jespersen (less clipping at smooth extrema). */
+        public boolean smoothLimiter = true;
         public int outerIterations = 8;
         public double relaxU = 0.8, relaxP = 0.5, relaxNt = 0.8;
         public int momentumSweeps = 4, pressureMaxIter = 200;
@@ -73,6 +81,7 @@ public final class AerofoilSolver {
         bU = new double[nc]; bV = new double[nc]; rAU = new double[nc]; rAUc = new double[nc];
         delta = Math.toRadians(deltaDeg);
         double ui = s.velocity * Math.cos(delta), vi = s.velocity * Math.sin(delta);
+        if (s.transition) s.nuTildaRatio = 0.02;     // SA-BCM freestream: 0.015 to 0.025 nu (NASA TMR)
         double nti = s.turbulent ? s.nuTildaRatio * s.nu : 0;
         Arrays.fill(u, ui);
         Arrays.fill(v, vi);
@@ -126,6 +135,7 @@ public final class AerofoilSolver {
         double cont = 0;
         for (int k = 0; k < s.outerIterations; k++) {
             gradients();
+            if (k == 0) updateCirculation();
             momentum(bdf2);
             cont = pressure(bdf2);
             if (s.turbulent) {
@@ -167,17 +177,43 @@ public final class AerofoilSolver {
         return omega * x;
     }
 
-    private double inflowU() {
-        return s.velocity * Math.cos(delta);
+    /** Circulation enclosed by the domain (clockwise positive, m^2/s), lagged one outer iteration. */
+    private double gamma;
+    private double vortexX, vortexY;
+
+    /** Far-field velocity at face f: the freestream in fin axes plus the point vortex of the enclosed circulation. */
+    private double farU(int f) {
+        double u0 = s.velocity * Math.cos(delta);
+        if (!s.vortexFarField || gamma == 0) return u0;
+        double dx = m.jfx[f] - vortexX, dy = m.jfy[f] - vortexY;
+        return u0 + gamma / (2 * Math.PI * (dx * dx + dy * dy)) * dy;
     }
 
-    private double inflowV() {
-        return s.velocity * Math.sin(delta);
+    private double farV(int f) {
+        double v0 = s.velocity * Math.sin(delta);
+        if (!s.vortexFarField || gamma == 0) return v0;
+        double dx = m.jfx[f] - vortexX, dy = m.jfy[f] - vortexY;
+        return v0 - gamma / (2 * Math.PI * (dx * dx + dy * dy)) * dx;
     }
 
-    /** True when the freestream enters the domain through far-field face f. */
+    /** True when the far-field flow enters the domain through face f. */
     private boolean farInflow(int f) {
-        return inflowU() * m.jsx[f] + inflowV() * m.jsy[f] < 0;
+        return farU(f) * m.jsx[f] + farV(f) * m.jsy[f] < 0;
+    }
+
+    /**
+     * Circulation enclosed by the outer boundary from the vorticity in the domain (Stokes), clockwise positive, and
+     * its centroid. In steady flow this is the bound circulation; in unsteady flow it includes the shed wake still
+     * inside the domain, which is what the far field sees.
+     */
+    private void updateCirculation() {
+        if (!s.vortexFarField) return;
+        double g = 0;
+        for (int c = 0; c < nc; c++) g += (gvx[c] - guy[c]) * m.area[c];
+        gamma = -g;
+        // The vortex sits at the hinge-side quarter chord; at 25 chords the exact spot hardly matters.
+        vortexX = (0.25 - m.hinge) * m.chord;
+        vortexY = 0;
     }
 
     // ------------------------------------------------------------------------------------------------- gradients
@@ -211,7 +247,7 @@ public final class AerofoilSolver {
                         uf = wx(m.jfy[f]); vf = wy(m.jfx[f]); pf = p[c]; tf = 0;
                     } else if (jf == nj) {
                         if (farInflow(f)) {
-                            uf = inflowU(); vf = inflowV(); pf = p[c]; tf = s.turbulent ? s.nuTildaRatio * s.nu : 0;
+                            uf = farU(f); vf = farV(f); pf = p[c]; tf = s.turbulent ? s.nuTildaRatio * s.nu : 0;
                         } else {
                             uf = u[c]; vf = v[c]; pf = 0; tf = nt[c];
                         }
@@ -231,14 +267,20 @@ public final class AerofoilSolver {
                 gpx[c] = px * ia; gpy[c] = py * ia; gtx[c] = tx * ia; gty[c] = ty * ia;
             }
         });
-        limit(u, gux, guy);
-        limit(v, gvx, gvy);
+        limit(u, gux, guy, s.velocity);
+        limit(v, gvx, gvy, s.velocity);
 
-        limit(nt, gtx, gty);
+        limit(nt, gtx, gty, Math.max(s.nu, s.nuTildaRatio * s.nu) * 10);
     }
 
-    /** Barth-Jespersen limiter over the four neighbours. */
-    private void limit(double[] phi, double[] gx, double[] gy) {
+    /**
+     * Gradient limiter over the four neighbours. Barth-Jespersen clips to the neighbour range exactly, which also
+     * flattens smooth extrema (suction peaks, vortex cores) to first order. Venkatakrishnan's form (1995) blends
+     * smoothly and leaves variations below (K h)^3 untouched; K = 5, h the cell size over the chord, scaled by a
+     * reference magnitude of the variable.
+     */
+    private void limit(double[] phi, double[] gx, double[] gy, double ref) {
+        final double K = 5;
         loop(i -> {
             int e = east(i), w = west(i);
             for (int j = 0; j < nj; j++) {
@@ -253,10 +295,19 @@ public final class AerofoilSolver {
                 double lim = 1;
                 double[][] fc = {{m.ifx[m.id(e, j)], m.ify[m.id(e, j)]}, {m.ifx[m.id(i, j)], m.ify[m.id(i, j)]},
                         {m.jfx[m.fj(i, j + 1)], m.jfy[m.fj(i, j + 1)]}, {m.jfx[m.fj(i, j)], m.jfy[m.fj(i, j)]}};
+                double h = Math.sqrt(m.area[c]) / m.chord;
+                double eps2 = Math.pow(K * h, 3) * ref * ref;
                 for (double[] q : fc) {
                     double d = gx[c] * (q[0] - m.cx[c]) + gy[c] * (q[1] - m.cy[c]);
-                    if (d > 1e-300) lim = Math.min(lim, (hi - pc) / d);
-                    else if (d < -1e-300) lim = Math.min(lim, (lo - pc) / d);
+                    if (Math.abs(d) < 1e-300) continue;
+                    double dp = d > 0 ? hi - pc : lo - pc;
+                    double f;
+                    if (s.smoothLimiter) {
+                        f = ((dp * dp + eps2) * d + 2 * d * d * dp) / (d * (dp * dp + 2 * d * d + dp * d + eps2));
+                    } else {
+                        f = dp / d;
+                    }
+                    lim = Math.min(lim, f);
                 }
                 if (lim < 1) {
                     lim = Math.max(0, lim);
@@ -328,8 +379,8 @@ public final class AerofoilSolver {
                             double D = (s.nu + nut[c]) * m.jdc[f];
                             double a = D + Math.max(-fr, 0);
                             ap += a;
-                            bu += a * inflowU() - p[c] * sx;
-                            bv += a * inflowV() - p[c] * sy;
+                            bu += a * farU(f) - p[c] * sx;
+                            bv += a * farV(f) - p[c] * sy;
                         }
                         // Outflow: zero gradient, fixed pressure 0 (no pressure force term).
                     } else {
@@ -403,7 +454,7 @@ public final class AerofoilSolver {
                 } else if (j == nj) {
                     int c = m.id(i, nj - 1);
                     if (farInflow(f)) {
-                        fluxJ[f] = inflowU() * m.jsx[f] + inflowV() * m.jsy[f];
+                        fluxJ[f] = farU(f) * m.jsx[f] + farV(f) * m.jsy[f];
                     } else {
                         double gp = gpx[c] * m.jsx[f] + gpy[c] * m.jsy[f];
                         fluxJ[f] = u[c] * m.jsx[f] + v[c] * m.jsy[f] - rAU[c] * (m.jdc[f] * (0 - p[c]) - gp);
@@ -548,7 +599,16 @@ public final class AerofoilSolver {
                 double r = Math.min(ntc / (Math.max(st, 1e-12) * kd2), 10);
                 double g = r + CW2 * (Math.pow(r, 6) - r);
                 double fw = g * Math.pow((1 + Math.pow(CW3, 6)) / (Math.pow(g, 6) + Math.pow(CW3, 6)), 1.0 / 6);
-                rhs += CB1 * st * ntc * V + CB2 / SIGMA * (gtx[c] * gtx[c] + gty[c] * gty[c]) * V;
+                double gammaBC = 1;
+                if (s.transition) {
+                    // Bas-Cakmakcioglu intermittency (SA-BCM; Cakmakcioglu et al., AIAA 2020-2706).
+                    double reV = d * d * om / s.nu, reT = reV / 2.193;
+                    double reTc = 803.73 * Math.pow(s.tu + 0.6067, -1.027);
+                    double t1 = Math.max(reT - reTc, 0) / (0.002 * reTc);
+                    double t2 = Math.max(nut[c] / (0.02 * s.nu), 0);
+                    gammaBC = 1 - Math.exp(-Math.sqrt(t1) - Math.sqrt(t2));
+                }
+                rhs += gammaBC * CB1 * st * ntc * V + CB2 / SIGMA * (gtx[c] * gtx[c] + gty[c] * gty[c]) * V;
                 ap += CW1 * fw * ntc / (d * d) * V;
                 double a = ap / s.relaxNt;
                 rhs += (1 - s.relaxNt) * a * nt[c];

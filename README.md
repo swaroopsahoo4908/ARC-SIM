@@ -54,7 +54,7 @@ Two solvers share one input form (rocket, airspeed, altitude, temperature, surfa
 
 ### Full 3D finite volume (hours)
 
-Pick *Model: Full 3D, fins in the mesh* in the finite-volume box.
+Pick *Model: Full 3D, fins in the mesh* in the finite-volume box. (For one control fin turning on a wall, see *Fin Lab* below.)
 
 - Mesh: the same body-fitted meridian grid, swept around the axis (`Mesh3D`). Every fin is a layer of solid cells whose angular width follows the fin section at each grid point, so the rounded leading edge, flat middle, tapered trailing edge and 0.6 mm blunt base are all in the mesh. At 0° it solves one fin's sector between symmetry planes (45° for four fins, forces times 8). At an angle of attack it solves the half rocket on one side of the pitch plane, with a freestream far field so the crossflow can pass. *3D fin roll* puts a fin in the pitch plane (+) or puts the pitch plane between fins (×).
 - Solver (`Fv3Solver`): the same SIMPLE/SIMPLEC and Spalart-Allmaras as the axisymmetric solver, in Cartesian velocity, written cell by cell so every loop uses all CPU cores. The body stays resolved to the wall. The fins use the rough-wall log law, $U^+ = \ln(E y^+)/\kappa - \ln(1 + 0.3 k_s^+)/\kappa$, because a $y^+ = 1$ fin mesh needs cells a few microns thin across centimetres of open flow, and those stalled the pressure-velocity coupling. Convection is in the bounded form, Rhie-Chow runs along the centroid line, and gradients are Barth-Jespersen limited, which keeps the skewed cells at the nose tip and the fin edges stable.
@@ -79,26 +79,62 @@ Pick *Model: Full 3D, fins in the mesh* in the finite-volume box.
 
 The 3D runs above stopped well short of convergence because they ran on a 2-core test machine; on a 4-fin rocket the half-rocket case needs a few thousand iterations, which is hours on a desktop. Treat the 3D normal force as provisional until a converged run has been checked against the fast solver and OpenRocket. Base drag is the least certain number in every method. Steady RANS behind a blunt base converges slowly: both solvers needed about 10,000 iterations for the base value to settle (at 4,000 it is still about 2% high), so the default is 8,000 and the solver reports forces averaged over the last window. Hoerner's correlation, used by the fast solver, gives about a third of the RANS base drag for this body and OpenRocket sits between the two. Treat absolute Cd as good to about 15% and differences between designs as much more reliable.
 
-### Active Control Fin (minutes)
+### Fin Lab
 
-The second tab inside *CFD* models one fin section turning about its hinge, the simulation side of the WYVERN fin study: the four sections (2.4 mm flat plate, 6% double wedge, NACA 0006, NACA 0012), 40 mm chord (the mean chord of the 60 mm right-triangular fin), hinge at 45% chord, 11 m/s.
+*Fin Lab* is its own tab (package `com.arc.sim.fin`), the simulation side of the WYVERN fin study: the four sections (2.4 mm flat plate, 6% double wedge, NACA 0006, NACA 0012) on a right-triangular fin, 60 mm root, heights 20 to 40 mm, hinged at 45%, 11 m/s. It has two models.
 
-- Solver (`AerofoilSolver`): 2D incompressible Navier-Stokes on a body-fitted O-grid (`OMesh2D`, 25 chords to the far field, clustered at the leading edge, ridges and trailing edge). The mesh turns with the fin, so the equations are solved for the absolute velocity in the rotating frame, with the frame's angular rate $\omega = -\dot\delta$ giving a source $-\boldsymbol{\Omega}\times\mathbf{U}$, convective fluxes relative to the grid velocity $\boldsymbol{\Omega}\times\mathbf{r}$, and a wall moving at $\boldsymbol{\Omega}\times\mathbf{r}$. The freestream is turned into fin axes, $U_\infty(\cos\delta\,\mathbf{i} + \sin\delta\,\mathbf{j})$. BDF2 time stepping with PIMPLE outer iterations, SIMPLEC pressure correction with Rhie-Chow fluxes, bounded upwind convection with a Barth-Jespersen limited correction.
-- *Laminar* solves the equations with no turbulence model. *Turbulent* adds Spalart-Allmaras resolved to the wall (first cell about one wall unit) with a fully turbulent inflow ($\tilde\nu/\nu = 3$).
-- *Run Static Sweep*: holds each deflection from 0 to the largest angle until the forces settle and averages them, then mirrors the polar (the sections are symmetric). If the flow sheds, the angle switches to a time-resolved average over 20 more chord transits and is flagged. Output: $C_N$, $C_A$, $C_L$, $C_D$, hinge moment $C_h$ (nose-up positive, on $q c^2$) and the $\pm 10°$ slope $C_{N\delta}$, next to the panel method (`PanelMethod2D`, Hess-Smith; the hinge moment is extrapolated from 400 and 800 panels because the pressure integral converges slowly at a sharp edge). *All four sections* runs one job per section side by side.
-- *Run Active Motion*: sine oscillation, servo step at a set slew rate, or doublet, time-accurate with the fin turning every step. The reference is thin-aerofoil theory for the same history: Wagner's indicial lift (R. T. Jones' fit) driven by the three-quarter-chord downwash plus the apparent-mass terms (Theodorsen 1935), which is Theodorsen's solution for a sine. Sine runs give $|C_N/\delta|$ and the phase over the last cycle; steps give the 10-90% rise time and overshoot. *Active Response* plots $C_N(t)$, $C_h(t)$ and the $C_N$-$\delta$ loop against the static polar. *Flow Field* animates speed, $C_p$ or vorticity with the fin drawn at its deflection.
-- *3D fin estimate*: the 2D slope through the Helmbold/DATCOM formula for a right-triangular fin of height $H$ on a wall, aspect ratio $2H^2/S$ and mid-chord sweep $\tan\Lambda = (c_r/2)/H$. A rough figure, not a 3D solve.
-- CSV export of the polar and of the time history.
+*2D section* (minutes) turns one section about its hinge on a body-fitted O-grid (`OMesh2D`, `AerofoilSolver`). Defaults: 40 mm chord (the triangle's mean chord), hinge at 45% chord.
+
+*3D fin on a wall* (tens of minutes to hours) solves the actual triangular fin on a reflection plane (`FinMesh3D`, `FinSolver3D`), so the tip vortex, the swept leading edge and any leading-edge vortex are in the flow. The fin turns about a hinge axis normal to the wall at 45% of the root chord.
+
+Both use the same formulation. The mesh turns with the fin, and the equations are solved for the absolute velocity in the rotating frame: the frame rate $\omega = -\dot\delta$ gives a source $-\boldsymbol{\Omega}\times\mathbf{U}$, convective fluxes are taken relative to the grid velocity $\boldsymbol{\Omega}\times\mathbf{r}$, and the fin surface moves at $\boldsymbol{\Omega}\times\mathbf{r}$. The freestream is turned into fin axes, $U_\infty(\cos\delta\,\mathbf{i} + \sin\delta\,\mathbf{j})$. In 3D the rotation axis is normal to the wall, so the wall maps onto itself as the fin turns. Time stepping is BDF2 with PIMPLE outer iterations, SIMPLEC pressure correction with Rhie-Chow fluxes, and upwind convection with a Venkatakrishnan-limited linear correction.
+
+Flow models:
+- *Laminar*: the Navier-Stokes equations with no model.
+- *Turbulent*: Spalart-Allmaras resolved to the wall, fully turbulent from the leading edge.
+- *Transitional*: SA-BCM, the Bas-Cakmakcioglu algebraic transition model (SA production times an intermittency from a correlation on $Re_\theta$ and the freestream turbulence intensity; $\chi_1 = 0.002$, $\chi_2 = 0.02$, freestream $\tilde\nu = 0.02\,\nu$, per NASA's turbulence-modeling resource). The proposal's tunnel measures 1.2 to 1.8% turbulence.
+
+2D details:
+- O-grid out to 25 chords (40 on the fine meshes). Four presets, from 160 × 72 to 480 × 180.
+- The far field carries a point vortex with the circulation enclosed by the domain (the vorticity integral, so the shed wake still inside counts in unsteady runs). This removes most of the finite-domain effect on lift.
+- Panel-method reference (`PanelMethod2D`, Hess-Smith). Its hinge moment is extrapolated from 400 and 800 panels because the pressure integral converges slowly at sharp edges.
+- Quick 3D estimate from the 2D slope (Helmbold).
+
+3D details:
+- Sheared H-grid. At every height the chordwise lines land on the local leading and trailing edges, and the grid surfaces next to the fin follow its faces, so the boundary layer is resolved on the fin directly.
+- The fin interior is one layer of solid cells. Blunt edges (the flat plate's) are wall faces at its ends.
+- The tip is cut where the local chord reaches 1.5 mm. That matters: a slender fin's lift scales with its span, so the cut costs about 4% of the potential-flow slope. The reference uses the same cut.
+- Line Gauss-Seidel alternates between the fin-normal and spanwise directions (red-black), and the pressure PCG uses the same sweeps as a symmetric preconditioner.
+- Three presets: about 78k, 215k and 600k cells. The status line shows the memory and a time estimate for the current settings.
+- Base: reflection plane (slip, matching an image fin) or a no-slip wall.
+- Reference: a vortex-lattice method (`VortexLattice`, horseshoe vortices with the wall image; Katz & Plotkin, ch. 12) for the same cut planform: $C_{N\alpha}$, hinge-moment slope, centres of pressure and spanwise loading.
+
+Runs:
+- *Run Static Sweep*: holds each deflection until the forces settle and averages them, then mirrors the polar (the sections are symmetric). Flow that sheds is re-averaged time-accurately and flagged. *All four sections* runs one job per section at once.
+- *Run Active Motion*: sine, servo step at a set slew rate, or doublet, with the fin turning every time step. The reference is Wagner's indicial lift (R. T. Jones' fit) plus the apparent-mass terms (Theodorsen 1935). In 2D that is thin-aerofoil theory. In 3D the circulatory part is scaled to the vortex-lattice slope on the mean chord.
+- Views:
+  - *Flow Field*: 2D, the whole O-grid. 3D, a chordwise slice at mid-height, a crossflow slice at 80% of the root chord showing streamwise vorticity (the leading-edge and tip vortices), or the fin's suction-side $C_p$ in planform.
+  - *Static Polar*, *Active Response* and *Spanwise (3D)*: loading and spanwise centre of pressure.
+  - *Summary* gives forces in N and hinge moments in N·mm.
+- CSV export of the polars and time histories.
 
 | Check | Result |
 |---|---|
-| Laminar NACA 0012, $Re = 5000$, $\alpha = 0$ | $C_D$ 0.0551 against 0.0555 in the literature (−0.7%) |
-| Spalart-Allmaras NACA 0012, $Re = 6 \times 10^6$, $\alpha = 10°$, medium mesh | $C_L$ 1.073 against 1.091 from NASA's turbulence-model resource (−1.6%); $C_D$ 0.0170 against 0.0123 (the 240-cell O-grid is coarse for drag) |
+| 2D laminar NACA 0012, $Re = 5000$, $\alpha = 0$ | $C_D$ 0.0551 against 0.0555 in the literature (−0.7%) |
+| 2D SA NACA 0012, $Re = 6 \times 10^6$, $\alpha = 10°$, medium mesh | $C_L$ 1.096 against 1.091 from NASA's turbulence-modeling resource (+0.5%); $C_D$ 0.0141 against 0.0123 |
+| 2D NACA 0012, $Re = 3.94 \times 10^6$, $\alpha = 0$, SA (fully turbulent) | $C_D$ 0.00888 against 0.0087 measured with a grit trip (Ladson, NASA TM-4074) (+2%) |
+| Same, SA-BCM, Tu 0.1% | $C_D$ 0.0054 against 0.0066 measured with free transition (−18%: the model puts transition late here) |
 | Theodorsen reference, $k$ = 0.2 and 0.5 | amplitude within 1.7% and phase within 0.8° of the exact Bessel-function solution |
-| NACA 0012 pitching about $c/4$, SA, $Re = 10^6$, $\pm 2°$, $k = 0.2$ | $|C_N/\delta|$ 4.60 /rad at +0.8°, against 4.66 at +4.5° from Theodorsen scaled to the CFD static slope (6.15 /rad) |
-| Same, $k = 0.5$ | 4.19 /rad at +28.6°, against 4.50 at +33.5° |
+| 2D NACA 0012 pitching about $c/4$, SA, $Re = 10^6$, $\pm 2°$, $k = 0.2$ | $|C_N/\delta|$ 4.60 /rad at +0.8°, against 4.66 at +4.5° from Theodorsen scaled to the CFD static slope |
+| Same, $k = 0.5$ | 4.18 /rad at +29.1°, against 4.50 at +33.5° |
+| Vortex lattice, Bertin & Smith example 7.2 (AR 5, 45° sweep) | 0.0601 /deg, the textbook value |
+| Vortex lattice, delta wing AR 1 | 1.293 /rad, matching an independent implementation; below slender-wing theory (1.571) as it should be |
+| 3D double wedge, H = 40 mm, laminar, coarse mesh, 5° | $C_{N\delta}$ 2.67 /rad against 2.64 from the vortex lattice (+1.1%) |
+| 3D double wedge, H = 40 mm, laminar ($Re$ 44k on the root), medium mesh (215k cells), 0 to 15° | $C_{N\delta}$ 2.686 /rad against 2.644 from the vortex lattice (+1.6%), $R^2$ 0.9997. $C_N$ runs 2 to 5% above linear from 7.5° to 12.5° (a weak leading-edge vortex), back to linear at 15°. Coarse to medium at 5°: −1.2% |
+| 3D NACA 0012, same conditions | $C_{N\delta}$ 2.250 /rad (−15% from the vortex lattice). $C_N$ at 2.5° is only 48% of linear: the low-Reynolds-number laminar dead band the 2D runs also show, now on the 3D fin |
+| 3D hinge moment, both sections | $C_{h\delta}$ −0.40 (double wedge) and −0.30 (NACA 0012) /rad against −0.50 from the vortex lattice: the CFD puts the centre of pressure 1 to 2 mm closer to the hinge |
 
-The dynamic runs were checked for convergence inside each time step: at the defaults (8 PIMPLE iterations, continuity to $10^{-7}$) going to 20 iterations changes $|C_N/\delta|$ by 0.1%. Looser settings cut the amplitude by 5 to 12%, which is why the static sweep, which marches in pseudo-time with looser settings, switches to the tight ones when the flow sheds. At the tunnel's Reynolds number (about $3 \times 10^4$) the 2D flow separates early on the sharp sections; a 2D solver cannot carry the leading-edge vortex that the 3D triangular fin gets, so past about 5° the 2D polar sits under the 3D fin's.
+The dynamic 2D runs were checked for convergence inside each time step. At the defaults (8 PIMPLE iterations, continuity to $10^{-7}$), going to 20 iterations changes $|C_N/\delta|$ by 0.1%, while looser settings cut the amplitude by 5 to 12%. That's why the static sweeps, which march in pseudo-time with looser settings, switch to the tight ones when the flow sheds.
 
 ### Fin sweep
 
@@ -118,7 +154,7 @@ At 30% turbulence and 5 m/s wind, different seeds move apogee by about 6.5 m (st
 
 ## Building and testing
 
-`mvn test` runs 36 tests (unit tests plus end-to-end sweep runs on a 12-combination grid; the physics and sweep tests need `OpenRocket/CSWARCMOD1E.ork` and skip themselves if it is missing). `mvn package` builds the shaded jar.
+`mvn test` runs 77 tests (unit tests, the CFD and Fin Lab validation cases, and end-to-end sweep runs on a 12-combination grid; the physics and sweep tests need `OpenRocket/CSWARCMOD1E.ork` and skip themselves if it is missing). `mvn package` builds the shaded jar.
 
 ## Settings file
 
@@ -126,7 +162,7 @@ At 30% turbulence and 5 m/s wind, different seeds move apogee by about 6.5 m (st
 
 ## ARC V2 CAD template
 
-The Onshape model `ARC_V2_1` (STEP AP242, nose cone, upper tube, mid section, lower body, motor mount, retainer cap, four fins) is the default shape for the 3D views in Engines 2 and 3, the Geometry Exporter and the Rocket Builder. Each preview has an *ARC V2 CAD model* checkbox, and the generators carry their own (*Mesh source* in the Geometry Exporter form, *CAD export mesh* in Engine 3's Output group), so the STL/OBJ files, including Engine 3's main design and margin fin sets, come from whichever source is ticked when the run starts; one setting (`mesh.source` in the app config) drives all four, and unchecking it returns the generated revolve-and-extrude mesh. The preview is software rendered (flat shaded, drag to rotate, wheel to zoom, double-click to reset).
+The Onshape model `ARC_V2_1` (STEP AP242, nose cone, upper tube, mid section, lower body, motor mount, retainer cap, four fins) is the default shape for the 3D views in Engines 2 and 3, the Geometry Exporter and the Rocket Builder. Each preview has an *ARC V2 CAD model* checkbox, and the generators carry their own (*Mesh source* in the Geometry Exporter form, *CAD export mesh* in Engine 3's Output group), so the STL/OBJ files, including Engine 3's main design and margin fin sets, come from whichever source is ticked when the run starts; one setting (`mesh.source` in the app config) drives all four, and unchecking it returns the generated revolve-and-extrude mesh. The preview is software rendered (`MeshRenderer`: depth-buffered, smooth shading with creases kept, 2 × 2 supersampling at rest and full speed while dragging). Drag to rotate, right-drag or Shift-drag to pan, wheel to zoom at the cursor (up to 24 ×), double-click to reset.
 
 - *Template rocket.* `OpenRocket/ARC_V2_template.ork` is CSWARCMOD1E loaded through the OpenRocket API and edited to the CAD: airframe lengths and radii, ellipsoid nose, trapezoid fins (130 / 55.2 mm chords, 55 mm sweep, 70 mm span), motor mount seated 12 mm forward of the aft face, 10.5 mm motor overhang. Motor configurations, parachute, shock cord, eggs, altimeter and the 132 g ballast come from MOD1E unchanged. Rocket Builder's New Rocket starts from this file.
 - *Masses and print material.* Each part starts as CAD volume times PLA Basic density, $\rho = 1.24\ \mathrm{g/cm^3}$ (Bambu Lab, PLA Basic Technical Data Sheet V2.0, ISO 1183), which sums to 332.8 g. Every part is then scaled so the printed parts total the weighed print of the chosen material: *PLA Basic 306 g* (scale 0.9196, effective 1.140 g/cm³) or *PLA Aero 180.6 g* (scale 0.5427 on the raw CAD mass, effective 0.673 g/cm³, which is 0.590 of the Basic print). Bambu lists Aero print density at 0.55 to 1.05 g/cm³ for a 1.21 g/cm³ filament (PLA Aero TDS V4.0), so the Aero figure sits inside the foaming range. Electronics, ballast, motor and recovery gear are not in these totals. Each printed part carries a mass and CG override in the template. The calibration keys (`measuredPrintedMassG`, `measuredPrintedMassAeroG`) are in `src/main/resources/cad/arc_v2_parts.json`.

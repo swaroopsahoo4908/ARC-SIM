@@ -1,4 +1,4 @@
-package com.arc.sim.cfd;
+package com.arc.sim.fin;
 
 /**
  * Body-fitted O-grid around a fin section, in metres with the hinge at the origin and the chord along +x (leading
@@ -64,7 +64,7 @@ public final class OMesh2D {
             double px = outline[i][0], py = outline[i][1];
             double D = Math.hypot(fx - px, fy - py);
             double ex = (fx - px) / D, ey = (fy - py) / D;
-            double[] d = AxiMesh.graded(D, nj, firstCell, false);
+            double[] d = com.arc.sim.cfd.AxiMesh.graded(D, nj, firstCell, false);
             for (int j = 0; j <= nj; j++) {
                 double w = Math.exp(-d[j] / lambda);
                 double ux = w * nrm[i][0] + (1 - w) * ex, uy = w * nrm[i][1] + (1 - w) * ey;

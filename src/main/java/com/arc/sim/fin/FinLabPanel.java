@@ -1,4 +1,8 @@
-package com.arc.sim.cfd;
+package com.arc.sim.fin;
+
+import com.arc.sim.cfd.CfdPanel;
+import com.arc.sim.cfd.Colormap;
+import com.arc.sim.cfd.PlotPanel;
 
 import com.arc.sim.AppConfig;
 import com.arc.sim.Theme;
@@ -48,11 +52,11 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * "Active Control Fin" sub-tab of the CFD tab: the simulation side of the WYVERN fin study. One fin section rotating
+ * "Fin Lab" tab: the simulation side of the WYVERN fin study. One fin section rotating
  * about its hinge in laminar or turbulent flow, solved with {@link AerofoilSolver}; static polars and commanded
  * motions (sine, servo step, doublet) with panel-method and Theodorsen references.
  */
-public final class ActiveFinPanel extends JPanel {
+public final class FinLabPanel extends JPanel {
 
     private final CfdPanel.Host host;
 
@@ -65,10 +69,17 @@ public final class ActiveFinPanel extends JPanel {
     private final JSpinner hinge = spinner(45, 5, 95, 1);
     private final JSpinner velocity = spinner(11, 1, 60, 0.5);
     private final JSpinner temperature = spinner(20, -20, 45, 1);
+    private final JComboBox<String> mode = new JComboBox<>(new String[]{"2D section (minutes)",
+            "3D fin on a wall (tens of minutes to hours)"});
     private final JComboBox<String> flow = new JComboBox<>(new String[]{"Laminar (no turbulence model)",
-            "Turbulent (Spalart-Allmaras)"});
-    private final JComboBox<String> density = new JComboBox<>(new String[]{"Coarse (160 × 72)", "Medium (240 × 100)",
-            "Fine (360 × 140)"});
+            "Turbulent (Spalart-Allmaras)", "Transitional (SA-BCM)"});
+    private final JSpinner tu = spinner(1.5, 0.02, 10, 0.1);
+    private static final String[] DENSITY_2D = {"Coarse (160 × 72)", "Medium (240 × 100)", "Fine (360 × 140)",
+            "Very fine (480 × 180)"};
+    private final JComboBox<String> density = new JComboBox<>(DENSITY_2D);
+    private final JComboBox<String> base = new JComboBox<>(new String[]{"Reflection plane (slip)",
+            "No-slip wall (wall boundary layer)"});
+    private final JLabel costLabel = new JLabel(" ");
     private final JLabel reLabel = new JLabel(" ");
     private final JSpinner sweepMax = spinner(15, 1, 30, 0.5);
     private final JSpinner sweepStep = spinner(2.5, 0.25, 10, 0.25);
@@ -104,7 +115,20 @@ public final class ActiveFinPanel extends JPanel {
             .emptyText("Run an active motion.");
     private final PlotPanel loopPlot = new PlotPanel().title("CN against δ (hysteresis loop)").labels("δ (deg)", "CN")
             .emptyText("Run an active motion.");
+    private final PlotPanel spanPlot = new PlotPanel().title("Spanwise loading (3D)")
+            .labels("Height from the wall z / H", "Normal force per span / (q c_mac)").emptyText("Run a 3D static sweep.");
+    private final PlotPanel cpzPlot = new PlotPanel().title("Spanwise centre of pressure (3D)")
+            .labels("Deflection δ (deg)", "z_cp / H").emptyText("Run a 3D static sweep.");
     private final JTextArea summary = new JTextArea();
+    private final FinField3DView field3d = new FinField3DView();
+    private final JComboBox<String> plane3d = new JComboBox<>(new String[]{"Chordwise plane at mid-height",
+            "Crossflow plane at 80% of the root chord", "Fin upper surface Cp (planform view)"});
+    private final java.awt.CardLayout fieldCards = new java.awt.CardLayout();
+    private final JPanel fieldCardPanel = new JPanel(fieldCards);
+
+    // 3D results
+    private final Map<String, FinStudy3D.StaticResult> statics3 = new LinkedHashMap<>();
+    private FinStudy3D.DynamicResult dynamic3;
 
     // Results
     private final Map<String, AerofoilStudy.StaticResult> statics = new LinkedHashMap<>();
@@ -112,7 +136,7 @@ public final class ActiveFinPanel extends JPanel {
     private List<float[]> frames = new ArrayList<>();
     private OMesh2D frameMesh;
 
-    public ActiveFinPanel(CfdPanel.Host host) {
+    public FinLabPanel(CfdPanel.Host host) {
         super(new BorderLayout());
         this.host = host;
         setBorder(new EmptyBorder(8, 8, 8, 8));
@@ -126,7 +150,9 @@ public final class ActiveFinPanel extends JPanel {
         bind("fin.frequency", frequency);
         bind("fin.slew", slew);
         bind("fin.height", height);
+        bind("fin.tu", tu);
         density.setSelectedIndex(1);
+        mode.addActionListener(e -> modeChanged());
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, controls(), views());
         split.setDividerLocation(400);
         add(split, BorderLayout.CENTER);
@@ -153,6 +179,11 @@ public final class ActiveFinPanel extends JPanel {
         });
         frameSlider.addChangeListener(e -> showFrame());
         fieldQuantity.addActionListener(e -> showFrame());
+        plane3d.addActionListener(e -> showFrame());
+        density.addActionListener(e -> updateLabels());
+        flow.addActionListener(e -> updateLabels());
+        height.addChangeListener(e -> updateLabels());
+        rootChord.addChangeListener(e -> updateLabels());
         javax.swing.event.ChangeListener upd = e -> updateLabels();
         chord.addChangeListener(upd);
         velocity.addChangeListener(upd);
@@ -167,6 +198,13 @@ public final class ActiveFinPanel extends JPanel {
         JPanel p = new JPanel();
         p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
 
+        Form md = new Form("Simulation");
+        md.row("Model", mode);
+        md.hint("2D: one section turning about its hinge, minutes per run. 3D: the right-triangular fin on a wall, "
+                + "turning about a hinge axis normal to the wall; it resolves the tip and leading-edge vortices the 2D "
+                + "section cannot have.");
+        p.add(md.panel);
+
         Form fin = new Form("Fin section");
         fin.row("Section", section);
         fin.row("", allSections);
@@ -178,12 +216,18 @@ public final class ActiveFinPanel extends JPanel {
         Form cond = new Form("Flow");
         cond.row("Airspeed (m/s)", velocity);
         cond.row("Air temperature (°C)", temperature);
-        cond.row("Model", flow);
+        cond.row("Flow model", flow);
+        cond.row("Freestream turbulence (%)", tu);
         cond.row("Mesh", density);
+        cond.row("3D base", base);
         reLabel.setFont(reLabel.getFont().deriveFont(11f));
         cond.row("", reLabel);
-        cond.hint("Laminar solves the full Navier-Stokes equations with no model. Turbulent adds Spalart-Allmaras with "
-                + "a fully turbulent inflow. 2D, incompressible, the mesh turns with the fin (rotating-frame terms).");
+        costLabel.setFont(costLabel.getFont().deriveFont(11f));
+        cond.row("", costLabel);
+        cond.hint("Laminar solves the Navier-Stokes equations with no model. Turbulent adds Spalart-Allmaras, fully "
+                + "turbulent from the leading edge. Transitional adds the Bas-Cakmakcioglu (SA-BCM) model, which keeps the "
+                + "boundary layer laminar until a correlation on the turbulence intensity says it trips (the proposal's "
+                + "tunnel measures 1.2 to 1.8%). Incompressible; the mesh turns with the fin (rotating-frame terms).");
         p.add(cond.panel);
 
         Form st = new Form("Static sweep");
@@ -215,11 +259,12 @@ public final class ActiveFinPanel extends JPanel {
         dyn.row("", runDyn);
         p.add(dyn.panel);
 
-        Form f3 = new Form("3D fin estimate");
+        Form f3 = new Form("3D fin planform");
         f3.row("Fin height H (mm)", height);
         f3.row("Root chord (mm)", rootChord);
-        f3.hint("Right-triangular fin on a wall: the 2D slope goes through the Helmbold/DATCOM lifting-surface formula "
-                + "with the panel-pair aspect ratio and the mid-chord sweep. A rough estimate, not a 3D solve.");
+        f3.hint("Right-triangular fin, leading edge swept to the tip, trailing edge normal to the wall. The 3D model "
+                + "solves it directly, hinged at the hinge percentage of the root chord. In 2D runs the same planform turns "
+                + "the section slope into a quick 3D estimate (Helmbold).");
         p.add(f3.panel);
 
         Form ex = new Form("Export");
@@ -234,6 +279,7 @@ public final class ActiveFinPanel extends JPanel {
         JButton clear = new JButton("Clear Polars");
         clear.addActionListener(e -> {
             statics.clear();
+            statics3.clear();
             refreshStatic();
         });
         ex.row("", clear);
@@ -261,8 +307,12 @@ public final class ActiveFinPanel extends JPanel {
         JButton reset = new JButton("Reset View");
         reset.addActionListener(e -> fieldView.resetView());
         top.add(reset);
+        top.add(new JLabel("   3D plane"));
+        top.add(plane3d);
         field.add(top, BorderLayout.NORTH);
-        field.add(fieldView, BorderLayout.CENTER);
+        fieldCardPanel.add(fieldView, "2d");
+        fieldCardPanel.add(field3d, "3d");
+        field.add(fieldCardPanel, BorderLayout.CENTER);
         JPanel bottom = new JPanel(new BorderLayout(6, 0));
         bottom.add(play, BorderLayout.WEST);
         bottom.add(frameSlider, BorderLayout.CENTER);
@@ -283,17 +333,72 @@ public final class ActiveFinPanel extends JPanel {
         act.add(loopPlot);
         t.addTab("Active Response", act);
 
+        JPanel span = new JPanel(new GridLayout(2, 1, 4, 4));
+        span.add(spanPlot);
+        span.add(cpzPlot);
+        t.addTab("Spanwise (3D)", span);
+
         JScrollPane s = new JScrollPane(summary);
         t.addTab("Summary", s);
         return t;
     }
 
+    private boolean is3D() {
+        return mode.getSelectedIndex() == 1;
+    }
+
+    private void modeChanged() {
+        int keep = density.getSelectedIndex();
+        javax.swing.DefaultComboBoxModel<String> model = new javax.swing.DefaultComboBoxModel<>();
+        if (is3D()) {
+            String[] names = {"Coarse", "Medium", "Fine"};
+            for (int lev = 0; lev < 3; lev++) {
+                long cells = FinMesh3D.Spec.preset(lev, false).cells();
+                model.addElement(String.format(Locale.ROOT, "%s (%.0fk cells)", names[lev], cells / 1000.0));
+            }
+        } else for (String n : DENSITY_2D) model.addElement(n);
+        density.setModel(model);
+        density.setSelectedIndex(Math.min(Math.max(keep, 0), model.getSize() - 1));
+        base.setEnabled(is3D());
+        chord.setEnabled(!is3D());
+        if (is3D()) {
+            settle.setValue(12.0);
+            cycles.setValue(2);
+        } else {
+            settle.setValue(30.0);
+            cycles.setValue(3);
+        }
+        updateLabels();
+    }
+
     private void updateLabels() {
         try {
-            AerofoilStudy.Config c = config(section.getSelectedIndex());
-            reLabel.setText(String.format(Locale.ROOT, "Re = %.0f on the chord, q = %.1f Pa, c/V = %.2f ms",
-                    c.reynolds(), 0.5 * c.rho * c.velocity * c.velocity, c.convective() * 1000));
-            kLabel.setText(String.format(Locale.ROOT, "Reduced frequency k = π f c / V = %.3f", c.reducedFrequency()));
+            tu.setEnabled(flow.getSelectedIndex() == 2);
+            if (is3D()) {
+                FinStudy3D.Config c = config3D(section.getSelectedIndex());
+                reLabel.setText(String.format(Locale.ROOT, "Re = %.0f on the root chord, q = %.1f Pa, c_r/V = %.2f ms",
+                        c.reynolds(), 0.5 * c.rho * c.velocity * c.velocity, c.convective() * 1000));
+                long cells = c.spec().cells();
+                // Measured: about 1.8e-5 core-seconds per cell and pseudo-time step; a sweep is ~390 steps.
+                double steps = 0;
+                int nAng = (int) Math.floor(c.sweepMaxDeg / c.sweepStepDeg + 1e-9) + 1;
+                steps = c.settleChords / 0.25 + (nAng - 1) * (6 + c.settleChords / 0.25 * 2 / 3) + nAng * c.averageChords / 0.25;
+                double minutes = cells * steps * 1.8e-5 / Math.max(1, com.arc.sim.CpuLimit.cores()) / 60;
+                double heapMb = Runtime.getRuntime().maxMemory() / 1e6;
+                costLabel.setText(String.format(Locale.ROOT, "<html>%,d cells, about %.0f MB (Java heap %.0f MB);<br>"
+                                + "static sweep roughly %.0f min on %d cores, longer if the flow sheds</html>",
+                        cells, c.memoryMb(), heapMb, minutes, com.arc.sim.CpuLimit.cores()));
+                FinStudy3D.Config cc = c;
+                kLabel.setText(String.format(Locale.ROOT, "Reduced frequency k = π f c_mac / V = %.3f",
+                        Math.PI * cc.frequency * cc.rootChordMm / 1000 * 2 / 3 / cc.velocity));
+            } else {
+                AerofoilStudy.Config c = config(section.getSelectedIndex());
+                reLabel.setText(String.format(Locale.ROOT, "Re = %.0f on the chord, q = %.1f Pa, c/V = %.2f ms",
+                        c.reynolds(), 0.5 * c.rho * c.velocity * c.velocity, c.convective() * 1000));
+                int[] g = c.grid();
+                costLabel.setText(String.format(Locale.ROOT, "%,d cells, far field %.0f chords", g[0] * g[1], c.farRadiusFor()));
+                kLabel.setText(String.format(Locale.ROOT, "Reduced frequency k = π f c / V = %.3f", c.reducedFrequency()));
+            }
         } catch (Exception ignored) {
         }
     }
@@ -316,8 +421,10 @@ public final class ActiveFinPanel extends JPanel {
         double mu = 1.716e-5 * Math.pow(T / 273.15, 1.5) * (273.15 + 110.4) / (T + 110.4);
         c.rho = 101325 / (287.05 * T);
         c.nu = mu / c.rho;
-        c.turbulent = flow.getSelectedIndex() == 1;
-        c.density = density.getSelectedIndex();
+        c.turbulent = flow.getSelectedIndex() >= 1;
+        c.transition = flow.getSelectedIndex() == 2;
+        c.tu = num(tu);
+        c.density = Math.max(0, density.getSelectedIndex());
         c.sweepMaxDeg = num(sweepMax);
         c.sweepStepDeg = num(sweepStep);
         c.settleChords = num(settle);
@@ -333,6 +440,36 @@ public final class ActiveFinPanel extends JPanel {
         return c;
     }
 
+    private FinStudy3D.Config config3D(int sec) {
+        AerofoilStudy.Config c2 = config(sec);
+        FinStudy3D.Config c = new FinStudy3D.Config();
+        c.kind = c2.kind;
+        c.thickness = c2.thickness;
+        c.plateThicknessMm = c2.plateThicknessMm;
+        c.rootChordMm = num(rootChord);
+        c.heightMm = num(height);
+        c.hinge = c2.hinge;
+        c.velocity = c2.velocity;
+        c.nu = c2.nu;
+        c.rho = c2.rho;
+        c.turbulent = c2.turbulent;
+        c.transition = c2.transition;
+        c.tu = c2.tu;
+        c.baseNoSlip = base.getSelectedIndex() == 1;
+        c.density = Math.min(2, Math.max(0, density.getSelectedIndex()));
+        c.sweepMaxDeg = c2.sweepMaxDeg;
+        c.sweepStepDeg = c2.sweepStepDeg;
+        c.settleChords = c2.settleChords;
+        c.motion = c2.motion;
+        c.meanDeg = c2.meanDeg;
+        c.amplitudeDeg = c2.amplitudeDeg;
+        c.frequency = c2.frequency;
+        c.cycles = c2.cycles;
+        c.slewDegS = c2.slewDegS;
+        c.holdS = c2.holdS;
+        return c;
+    }
+
     private static AerofoilStudy.Listener listener(com.arc.sim.ProgressListener pl, long t0) {
         return (f, status) -> {
             if (Thread.currentThread().isInterrupted()) return false;
@@ -345,12 +482,16 @@ public final class ActiveFinPanel extends JPanel {
     // ------------------------------------------------------------------------------------------------ runs
 
     private void runStatic() {
+        if (is3D()) {
+            runStatic3D();
+            return;
+        }
         List<Integer> secs = new ArrayList<>();
         if (allSections.isSelected()) for (int k = 0; k < SECTIONS.length; k++) secs.add(k);
         else secs.add(section.getSelectedIndex());
         for (int k : secs) {
             AerofoilStudy.Config cfg = config(k);
-            String name = "Fin static sweep: " + cfg.section().name + (cfg.turbulent ? " (SA)" : " (laminar)");
+            String name = "Fin 2D sweep: " + cfg.section().name + (cfg.turbulent ? cfg.transition ? " (SA-BCM)" : " (SA)" : " (laminar)");
             host.run(name, pl -> {
                 long t0 = System.currentTimeMillis();
                 host.log(String.format(Locale.ROOT, "Active fin static sweep: %s, 0 to %.1f deg in %.2f deg steps.%n",
@@ -370,10 +511,15 @@ public final class ActiveFinPanel extends JPanel {
     }
 
     private static String key(AerofoilStudy.Config c) {
-        return c.section().name + (c.turbulent ? ", SA" : ", laminar") + String.format(Locale.ROOT, ", %.0f m/s", c.velocity);
+        return "2D " + c.section().name + (c.turbulent ? c.transition ? ", SA-BCM" : ", SA" : ", laminar")
+                + String.format(Locale.ROOT, ", %.0f m/s", c.velocity);
     }
 
     private void runDynamic() {
+        if (is3D()) {
+            runDynamic3D();
+            return;
+        }
         AerofoilStudy.Config cfg = config(section.getSelectedIndex());
         if (cfg.motion == AerofoilStudy.Motion.SINE && cfg.reducedFrequency() > 3) {
             error("That frequency gives k > 3, far beyond what a servo can drive. Lower the frequency.");
@@ -395,8 +541,76 @@ public final class ActiveFinPanel extends JPanel {
                         r.riseTime * 1000, r.overshoot * 100, r.wallMs / 60000.0));
             SwingUtilities.invokeLater(() -> {
                 dynamic = r;
+                dynamic3 = null;
                 refreshDynamic();
                 showFrames(r.solver.m, r.snapshots);
+            });
+        });
+    }
+
+    private static String key3(FinStudy3D.Config c) {
+        return String.format(Locale.ROOT, "3D %s, H %.0f mm, %s, %.0f m/s", c.planform().sectionName(), c.heightMm,
+                c.flowName(), c.velocity);
+    }
+
+    private boolean memoryOk(FinStudy3D.Config c) {
+        double need = c.memoryMb(), have = Runtime.getRuntime().maxMemory() / 1e6;
+        if (need < 0.85 * have) return true;
+        error(String.format(Locale.ROOT, "This mesh needs about %.0f MB and Java has %.0f MB. Pick a coarser mesh, or "
+                + "start ARC-SIM with more memory (for example java -Xmx8g -jar ArcSim.jar).", need, have));
+        return false;
+    }
+
+    private void runStatic3D() {
+        List<Integer> secs = new ArrayList<>();
+        if (allSections.isSelected()) for (int k = 0; k < SECTIONS.length; k++) secs.add(k);
+        else secs.add(section.getSelectedIndex());
+        FinStudy3D.Config probe = config3D(secs.get(0));
+        if (!memoryOk(probe)) return;
+        if (secs.size() > 1 && probe.memoryMb() * secs.size() > 0.85 * Runtime.getRuntime().maxMemory() / 1e6) {
+            error("Four 3D sweeps at once will not fit in memory with this mesh. Run them one at a time or use a coarser mesh.");
+            return;
+        }
+        for (int k : secs) {
+            FinStudy3D.Config cfg = config3D(k);
+            host.run("Fin 3D sweep: " + cfg.planform().sectionName() + " (" + cfg.flowName() + ")", pl -> {
+                long t0 = System.currentTimeMillis();
+                host.log(String.format(Locale.ROOT, "Fin Lab 3D static sweep: %s, 0 to %.1f deg in %.2f deg steps, %,d cells.%n",
+                        cfg.describe(), cfg.sweepMaxDeg, cfg.sweepStepDeg, cfg.spec().cells()));
+                FinStudy3D.StaticResult r = FinStudy3D.staticSweep(cfg, listener(pl, t0));
+                if (r == null) throw new InterruptedException("cancelled");
+                host.log(String.format(Locale.ROOT, "  %s: CNδ = %.3f /rad (vortex lattice %.3f, %+.1f%%), Chδ = %.4f /rad "
+                                + "(VLM %.4f). %.1f min.%n", cfg.planform().sectionName(), r.cnDelta, r.vlm.cnAlpha,
+                        100 * (r.cnDelta / r.vlm.cnAlpha - 1), r.chDelta, r.vlm.chAlpha, r.wallMs / 60000.0));
+                SwingUtilities.invokeLater(() -> {
+                    statics3.put(key3(cfg), r);
+                    refreshStatic();
+                    showFrames3D(r.solver.m, r.snapshots);
+                });
+            });
+        }
+    }
+
+    private void runDynamic3D() {
+        FinStudy3D.Config cfg = config3D(section.getSelectedIndex());
+        if (!memoryOk(cfg)) return;
+        host.run("Fin 3D " + cfg.motion.name().toLowerCase(Locale.ROOT) + ": " + cfg.planform().sectionName(), pl -> {
+            long t0 = System.currentTimeMillis();
+            host.log(String.format(Locale.ROOT, "Fin Lab 3D %s motion: %s, mean %.1f deg, amplitude %.1f deg.%n",
+                    cfg.motion.name().toLowerCase(Locale.ROOT), cfg.describe(), cfg.meanDeg, cfg.amplitudeDeg));
+            FinStudy3D.DynamicResult r = FinStudy3D.dynamic(cfg, listener(pl, t0));
+            if (r == null) throw new InterruptedException("cancelled");
+            if (cfg.motion == AerofoilStudy.Motion.SINE)
+                host.log(String.format(Locale.ROOT, "  |CN/δ| = %.3f /rad, phase %+.1f deg; VLM + Wagner %.3f, %+.1f deg. %.1f min.%n",
+                        r.cnAmplitude, r.cnPhaseDeg, r.refAmplitude, r.refPhaseDeg, r.wallMs / 60000.0));
+            else
+                host.log(String.format(Locale.ROOT, "  CN rise time (10-90%%) %.2f ms, overshoot %.1f%%. %.1f min.%n",
+                        r.riseTime * 1000, r.overshoot * 100, r.wallMs / 60000.0));
+            SwingUtilities.invokeLater(() -> {
+                dynamic3 = r;
+                dynamic = null;
+                refreshDynamic();
+                showFrames3D(r.solver.m, r.snapshots);
             });
         });
     }
@@ -436,6 +650,73 @@ public final class ActiveFinPanel extends JPanel {
             cdPlot.add(e.getKey(), d, cd, PlotPanel.Kind.LINE).colour = col;
             k++;
         }
+        spanPlot.clear();
+        cpzPlot.clear();
+        for (Map.Entry<String, FinStudy3D.StaticResult> e : statics3.entrySet()) {
+            FinStudy3D.StaticResult r = e.getValue();
+            int n = r.points.size();
+            double[] d = new double[n], cn = new double[n], ch = new double[n], cd = new double[n], vl = new double[n],
+                    vh = new double[n], zc = new double[n];
+            for (int i = 0; i < n; i++) {
+                FinStudy3D.StaticPoint p = r.points.get(i);
+                d[i] = p.deltaDeg;
+                cn[i] = p.cn;
+                ch[i] = p.ch;
+                cd[i] = p.cd;
+                vl[i] = r.vlm.cnAlpha * Math.toRadians(p.deltaDeg);
+                vh[i] = r.vlm.chAlpha * Math.toRadians(p.deltaDeg);
+                zc[i] = p.zcp / (r.cfg.heightMm / 1000);
+            }
+            Color col = PlotPanel.PALETTE[k % PlotPanel.PALETTE.length];
+            cnPlot.add(e.getKey(), d, cn, PlotPanel.Kind.LINE).colour = col;
+            PlotPanel.Series ps = cnPlot.add(e.getKey() + " vortex lattice", d, vl, PlotPanel.Kind.LINE);
+            ps.colour = col;
+            ps.dashed = true;
+            ps.width = 1.2f;
+            chPlot.add(e.getKey(), d, ch, PlotPanel.Kind.LINE).colour = col;
+            PlotPanel.Series hs = chPlot.add(e.getKey() + " vortex lattice", d, vh, PlotPanel.Kind.LINE);
+            hs.colour = col;
+            hs.dashed = true;
+            hs.width = 1.2f;
+            cdPlot.add(e.getKey(), d, cd, PlotPanel.Kind.LINE).colour = col;
+            {
+                // z_cp is undefined at zero load: plot the other angles only.
+                int nz = 0;
+                for (double dd : d) if (Math.abs(dd) > 1e-6) nz++;
+                double[] dz = new double[nz], zz = new double[nz];
+                int w = 0;
+                for (int i = 0; i < n; i++) if (Math.abs(d[i]) > 1e-6) { dz[w] = d[i]; zz[w++] = zc[i]; }
+                cpzPlot.add(e.getKey(), dz, zz, PlotPanel.Kind.LINE).colour = col;
+            }
+            // Loading at the angle nearest 5 deg, normalised so the VLM curve and the CFD curve compare in shape.
+            FinStudy3D.StaticPoint best = null;
+            for (FinStudy3D.StaticPoint p : r.points)
+                if (p.stripZ != null && (best == null || Math.abs(p.deltaDeg - 5) < Math.abs(best.deltaDeg - 5))) best = p;
+            if (best != null) {
+                double q = 0.5 * r.cfg.velocity * r.cfg.velocity, mac = r.cfg.planform().mac(), H = r.cfg.heightMm / 1000;
+                int m = best.stripZ.length;
+                double[] zz = new double[m], ll = new double[m];
+                for (int i = 0; i < m; i++) {
+                    zz[i] = best.stripZ[i] / H;
+                    ll[i] = best.stripLoad[i] / (q * mac);
+                }
+                PlotPanel.Series sp = spanPlot.add(e.getKey() + String.format(Locale.ROOT, ", δ = %.1f°", best.deltaDeg), zz, ll,
+                        PlotPanel.Kind.LINE);
+                sp.colour = col;
+                int vm = r.vlm.zStrip.length;
+                double[] vz = new double[vm], vlod = new double[vm];
+                double scale = best.cn * r.cfg.planform().area() / (r.cfg.planform().zTip() * mac);
+                for (int i = 0; i < vm; i++) {
+                    vz[i] = r.vlm.zStrip[i] / H;
+                    vlod[i] = r.vlm.loading[i] * scale;
+                }
+                PlotPanel.Series vs = spanPlot.add(e.getKey() + " vortex lattice (same total)", vz, vlod, PlotPanel.Kind.LINE);
+                vs.colour = col;
+                vs.dashed = true;
+                vs.width = 1.2f;
+            }
+            k++;
+        }
         updateSummary();
     }
 
@@ -443,46 +724,72 @@ public final class ActiveFinPanel extends JPanel {
         timePlot.clear();
         chTimePlot.clear();
         loopPlot.clear();
-        AerofoilStudy.DynamicResult r = dynamic;
-        if (r == null) return;
-        int n = r.samples.size();
-        double[] t = new double[n], d = new double[n], dr = new double[n], cn = new double[n], ch = new double[n];
-        for (int i = 0; i < n; i++) {
-            AerofoilSolver.Sample q = r.samples.get(i);
-            t[i] = q.time * 1000;
-            d[i] = Math.toDegrees(q.delta);
-            dr[i] = q.delta;
-            cn[i] = q.cn;
-            ch[i] = q.ch;
-        }
-        timePlot.add("CN (CFD)", t, cn, PlotPanel.Kind.LINE);
-        PlotPanel.Series th = timePlot.add("CN (Theodorsen / Wagner)", t, r.refCn, PlotPanel.Kind.LINE);
-        th.dashed = true;
-        PlotPanel.Series ds = timePlot.add("δ (rad)", t, dr, PlotPanel.Kind.LINE);
-        ds.width = 1.2f;
-        chTimePlot.add("Ch (CFD)", t, ch, PlotPanel.Kind.LINE);
-        chTimePlot.add("Ch (Theodorsen)", t, r.refCh, PlotPanel.Kind.LINE).dashed = true;
-        // Loop: last cycle for sine runs, everything for steps.
-        int i0 = 0;
-        if (r.cfg.motion == AerofoilStudy.Motion.SINE) {
-            double t1 = r.samples.get(n - 1).time - 1 / r.cfg.frequency;
-            while (i0 < n - 1 && r.samples.get(i0).time < t1) i0++;
-        }
-        loopPlot.add("CFD", java.util.Arrays.copyOfRange(d, i0, n), java.util.Arrays.copyOfRange(cn, i0, n),
-                PlotPanel.Kind.LINE);
-        loopPlot.add("Theodorsen", java.util.Arrays.copyOfRange(d, i0, n), java.util.Arrays.copyOfRange(r.refCn, i0, n),
-                PlotPanel.Kind.LINE).dashed = true;
-        AerofoilStudy.StaticResult st = statics.get(key(r.cfg));
-        if (st != null) {
-            int m = st.points.size();
-            double[] sd = new double[m], sc = new double[m];
-            for (int i = 0; i < m; i++) {
-                sd[i] = st.points.get(i).deltaDeg;
-                sc[i] = st.points.get(i).cn;
+        double[] t, d, dr, cn, ch, refCn, refCh;
+        double tEnd, freq;
+        boolean sine;
+        String refName;
+        double[][] staticPolar = null;
+        if (dynamic != null) {
+            AerofoilStudy.DynamicResult r = dynamic;
+            int n = r.samples.size();
+            t = new double[n]; d = new double[n]; dr = new double[n]; cn = new double[n]; ch = new double[n];
+            for (int i = 0; i < n; i++) {
+                AerofoilSolver.Sample q = r.samples.get(i);
+                t[i] = q.time * 1000; d[i] = Math.toDegrees(q.delta); dr[i] = q.delta; cn[i] = q.cn; ch[i] = q.ch;
             }
-            PlotPanel.Series s = loopPlot.add("Static polar", sd, sc, PlotPanel.Kind.LINE);
-            s.width = 1f;
+            refCn = r.refCn;
+            refCh = r.refCh;
+            sine = r.cfg.motion == AerofoilStudy.Motion.SINE;
+            freq = r.cfg.frequency;
+            refName = "Theodorsen / Wagner";
+            AerofoilStudy.StaticResult st = statics.get(key(r.cfg));
+            if (st != null) {
+                int m = st.points.size();
+                staticPolar = new double[2][m];
+                for (int i = 0; i < m; i++) {
+                    staticPolar[0][i] = st.points.get(i).deltaDeg;
+                    staticPolar[1][i] = st.points.get(i).cn;
+                }
+            }
+        } else if (dynamic3 != null) {
+            FinStudy3D.DynamicResult r = dynamic3;
+            int n = r.samples.size();
+            t = new double[n]; d = new double[n]; dr = new double[n]; cn = new double[n]; ch = new double[n];
+            for (int i = 0; i < n; i++) {
+                FinSolver3D.Sample q = r.samples.get(i);
+                t[i] = q.time * 1000; d[i] = Math.toDegrees(q.delta); dr[i] = q.delta; cn[i] = q.cn; ch[i] = q.ch;
+            }
+            refCn = r.refCn;
+            refCh = r.refCh;
+            sine = r.cfg.motion == AerofoilStudy.Motion.SINE;
+            freq = r.cfg.frequency;
+            refName = "vortex lattice + Wagner";
+            FinStudy3D.StaticResult st = statics3.get(key3(r.cfg));
+            if (st != null) {
+                int m = st.points.size();
+                staticPolar = new double[2][m];
+                for (int i = 0; i < m; i++) {
+                    staticPolar[0][i] = st.points.get(i).deltaDeg;
+                    staticPolar[1][i] = st.points.get(i).cn;
+                }
+            }
+        } else return;
+        int n = t.length;
+        tEnd = t[n - 1] / 1000;
+        timePlot.add("CN (CFD)", t, cn, PlotPanel.Kind.LINE);
+        timePlot.add("CN (" + refName + ")", t, refCn, PlotPanel.Kind.LINE).dashed = true;
+        timePlot.add("δ (rad)", t, dr, PlotPanel.Kind.LINE).width = 1.2f;
+        chTimePlot.add("Ch (CFD)", t, ch, PlotPanel.Kind.LINE);
+        chTimePlot.add("Ch (" + refName + ")", t, refCh, PlotPanel.Kind.LINE).dashed = true;
+        int i0 = 0;
+        if (sine) {
+            double t1 = tEnd - 1 / freq;
+            while (i0 < n - 1 && t[i0] / 1000 < t1) i0++;
         }
+        loopPlot.add("CFD", java.util.Arrays.copyOfRange(d, i0, n), java.util.Arrays.copyOfRange(cn, i0, n), PlotPanel.Kind.LINE);
+        loopPlot.add(refName, java.util.Arrays.copyOfRange(d, i0, n), java.util.Arrays.copyOfRange(refCn, i0, n),
+                PlotPanel.Kind.LINE).dashed = true;
+        if (staticPolar != null) loopPlot.add("Static polar", staticPolar[0], staticPolar[1], PlotPanel.Kind.LINE).width = 1f;
         updateSummary();
     }
 
@@ -535,13 +842,77 @@ public final class ActiveFinPanel extends JPanel {
                     peakCh, peakCh * q * c.chord() * c.chord() * 1000, peakCh * q * c.chord() * c.chord() * 1000 * 0.04));
             sb.append(String.format(Locale.ROOT, "  wall time %.1f min%n", d.wallMs / 60000.0));
         }
+        for (Map.Entry<String, FinStudy3D.StaticResult> e : statics3.entrySet()) {
+            FinStudy3D.StaticResult r = e.getValue();
+            FinStudy3D.Config c = r.cfg;
+            FinPlanform f = c.planform();
+            double q = 0.5 * c.rho * c.velocity * c.velocity, S = f.area(), mac = f.mac();
+            sb.append("STATIC  ").append(e.getKey()).append('\n');
+            sb.append(String.format(Locale.ROOT, "  %s%n", c.describe()));
+            sb.append(String.format(Locale.ROOT, "  %,d cells; planform %.0f mm² (tip cut at %.1f mm chord), MAC %.1f mm%n",
+                    c.spec().cells(), S * 1e6, f.tipChord * 1000, mac * 1000));
+            sb.append(String.format(Locale.ROOT, "  CNδ (±%.0f° fit)   %.3f /rad   (R² %.4f)%n", c.fitRangeDeg, r.cnDelta, r.fitR2));
+            sb.append(String.format(Locale.ROOT, "  vortex lattice    %.3f /rad   (CFD %+.1f%%)%n", r.vlm.cnAlpha,
+                    100 * (r.cnDelta / r.vlm.cnAlpha - 1)));
+            sb.append(String.format(Locale.ROOT, "  Chδ about hinge   %.4f /rad   (VLM %.4f; on q S MAC, nose-up positive)%n",
+                    r.chDelta, r.vlm.chAlpha));
+            sb.append(String.format(Locale.ROOT, "  VLM centre of pressure: %.1f mm behind the hinge, z/H = %.3f%n",
+                    r.vlm.xCp * 1000, r.vlm.zCp / (c.heightMm / 1000)));
+            sb.append("   δ (deg)    CN     CN/VLM    CD       Ch    z_cp/H   N        N·mm\n");
+            for (FinStudy3D.StaticPoint p : r.points) {
+                if (p.deltaDeg < 0) continue;
+                double lin = r.vlm.cnAlpha * Math.toRadians(p.deltaDeg);
+                sb.append(String.format(Locale.ROOT, "  %6.2f  %7.4f  %7s  %7.4f  %7.4f  %6.3f  %6.3f  %7.2f%s%n", p.deltaDeg,
+                        p.cn, Math.abs(lin) > 1e-9 ? String.format(Locale.ROOT, "%.3f", p.cn / lin) : "-", p.cd, p.ch,
+                        p.zcp / (c.heightMm / 1000), p.cn * q * S, p.ch * q * S * mac * 1000,
+                        p.unsteady ? "  shedding" : ""));
+            }
+            sb.append(String.format(Locale.ROOT, "  wall time %.1f min%n%n", r.wallMs / 60000.0));
+        }
+        FinStudy3D.DynamicResult d3 = dynamic3;
+        if (d3 != null) {
+            FinStudy3D.Config c = d3.cfg;
+            sb.append("ACTIVE 3D  ").append(c.motion.name().toLowerCase(Locale.ROOT)).append(", ").append(c.describe()).append('\n');
+            if (c.motion == AerofoilStudy.Motion.SINE) {
+                sb.append(String.format(Locale.ROOT, "  %.1f ± %.1f deg at %.2f Hz%n", c.meanDeg, c.amplitudeDeg, c.frequency));
+                sb.append(String.format(Locale.ROOT, "  |CN/δ| CFD %.3f /rad at %+.1f deg; VLM + Wagner %.3f /rad at %+.1f deg%n",
+                        d3.cnAmplitude, d3.cnPhaseDeg, d3.refAmplitude, d3.refPhaseDeg));
+            } else {
+                sb.append(String.format(Locale.ROOT, "  CN rise time 10-90%% %.2f ms, overshoot %.1f%%%n", d3.riseTime * 1000,
+                        d3.overshoot * 100));
+            }
+            double peak = 0;
+            for (FinSolver3D.Sample q0 : d3.samples) peak = Math.max(peak, Math.abs(q0.ch));
+            FinPlanform f = c.planform();
+            double q = 0.5 * c.rho * c.velocity * c.velocity;
+            sb.append(String.format(Locale.ROOT, "  peak |Ch| %.4f = %.2f N·mm at the hinge%n", peak,
+                    peak * q * f.area() * f.mac() * 1000));
+            sb.append(String.format(Locale.ROOT, "  wall time %.1f min%n", d3.wallMs / 60000.0));
+        }
         if (sb.length() > 0) summary.setText(sb.toString());
         summary.setCaretPosition(0);
     }
 
     // ------------------------------------------------------------------------------------------------ field
 
+    private FinMesh3D frameMesh3D;
+
+    private void showFrames3D(FinMesh3D mesh, List<float[]> f) {
+        playTimer.stop();
+        play.setText("Play");
+        frameMesh = null;
+        frameMesh3D = mesh;
+        frames = f;
+        field3d.mesh = mesh;
+        fieldCards.show(fieldCardPanel, "3d");
+        frameSlider.setMaximum(Math.max(0, f.size() - 1));
+        frameSlider.setValue(f.size() - 1);
+        showFrame();
+    }
+
     private void showFrames(OMesh2D mesh, List<float[]> f) {
+        frameMesh3D = null;
+        fieldCards.show(fieldCardPanel, "2d");
         playTimer.stop();
         play.setText("Play");
         frameMesh = mesh;
@@ -553,6 +924,17 @@ public final class ActiveFinPanel extends JPanel {
     }
 
     private void showFrame() {
+        if (!frames.isEmpty() && frameMesh3D != null) {
+            int k = Math.max(0, Math.min(frames.size() - 1, frameSlider.getValue()));
+            float[] fr = frames.get(k);
+            field3d.frame = fr;
+            field3d.plane = plane3d.getSelectedIndex();
+            field3d.quantity = fieldQuantity.getSelectedIndex();
+            frameLabel.setText(String.format(Locale.ROOT, "frame %d/%d   t = %.2f ms   δ = %+.2f°   CN = %+.4f   Ch = %+.4f",
+                    k + 1, frames.size(), fr[0] * 1000, Math.toDegrees(fr[1]), fr[2], fr[3]));
+            field3d.repaint();
+            return;
+        }
         if (frames.isEmpty() || frameMesh == null) return;
         int k = Math.max(0, Math.min(frames.size() - 1, frameSlider.getValue()));
         float[] fr = frames.get(k);
@@ -705,25 +1087,35 @@ public final class ActiveFinPanel extends JPanel {
     // ------------------------------------------------------------------------------------------------ export
 
     private void exportStatic() {
+        if (!statics3.isEmpty() && (is3D() || statics.isEmpty())) {
+            StringBuilder sb = new StringBuilder();
+            for (FinStudy3D.StaticResult r : statics3.values()) sb.append(FinStudy3D.staticCsv(r)).append('\n');
+            save("finlab_3d_static_polar.csv", sb.toString());
+            return;
+        }
         if (statics.isEmpty()) {
             error("Run a static sweep first.");
             return;
         }
         StringBuilder sb = new StringBuilder();
         for (AerofoilStudy.StaticResult r : statics.values()) sb.append(AerofoilStudy.staticCsv(r)).append('\n');
-        save("active_fin_static_polar.csv", sb.toString());
+        save("finlab_2d_static_polar.csv", sb.toString());
     }
 
     private void exportDynamic() {
+        if (dynamic3 != null) {
+            save("finlab_3d_" + dynamic3.cfg.motion.name().toLowerCase(Locale.ROOT) + ".csv", FinStudy3D.dynamicCsv(dynamic3));
+            return;
+        }
         if (dynamic == null) {
             error("Run an active motion first.");
             return;
         }
-        save("active_fin_" + dynamic.cfg.motion.name().toLowerCase(Locale.ROOT) + ".csv", AerofoilStudy.dynamicCsv(dynamic));
+        save("finlab_" + dynamic.cfg.motion.name().toLowerCase(Locale.ROOT) + ".csv", AerofoilStudy.dynamicCsv(dynamic));
     }
 
     private void save(String name, String text) {
-        File dir = new File(new File(AppConfig.appDir(), "OpenRocket"), "CFD");
+        File dir = new File(new File(AppConfig.appDir(), "OpenRocket"), "FinLab");
         dir.mkdirs();
         JFileChooser fc = new JFileChooser(dir);
         fc.setSelectedFile(new File(dir, name));
@@ -797,6 +1189,6 @@ public final class ActiveFinPanel extends JPanel {
     }
 
     private void error(String msg) {
-        JOptionPane.showMessageDialog(this, msg, "Active Control Fin", JOptionPane.WARNING_MESSAGE);
+        JOptionPane.showMessageDialog(this, msg, "Fin Lab", JOptionPane.WARNING_MESSAGE);
     }
 }

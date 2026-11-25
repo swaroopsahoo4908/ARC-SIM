@@ -1,4 +1,4 @@
-package com.arc.sim.cfd;
+package com.arc.sim.fin;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,10 +31,18 @@ public final class AerofoilStudy {
         public double plateThicknessMm = 2.4;
         public double chordMm = 40, hinge = 0.45, velocity = 11, nu = 1.5e-5, rho = 1.204;
         public boolean turbulent;
+        /** SA-BCM transition model (turbulent must be on). */
+        public boolean transition;
+        /** Freestream turbulence intensity, percent (the proposal's tunnel: 1.2 to 1.8%). */
+        public double tu = 1.5;
         public double nuTildaRatio = 3;
         /** Mesh: 0 coarse, 1 medium, 2 fine. */
         public int density = 1;
         public double farRadius = 25;
+
+        public double farRadiusFor() {
+            return density >= 2 ? Math.max(farRadius, 40) : farRadius;
+        }
         // Static sweep
         public double sweepMaxDeg = 15, sweepStepDeg = 2.5, settleChords = 30, averageChords = 10, unsteadyChords = 20;
         public double fitRangeDeg = 10;
@@ -69,6 +77,7 @@ public final class AerofoilStudy {
             return switch (density) {
                 case 0 -> new int[]{160, 72};
                 case 2 -> new int[]{360, 140};
+                case 3 -> new int[]{480, 180};
                 default -> new int[]{240, 100};
             };
         }
@@ -76,7 +85,7 @@ public final class AerofoilStudy {
         /** First cell height: about 1 wall unit for turbulent runs, c/1000 for laminar runs. */
         public double firstCell() {
             double c = chord();
-            if (!turbulent) return c / 1000 / (density == 2 ? 1.5 : 1);
+            if (!turbulent) return c / 1000 / (density >= 2 ? 1.5 * (density - 1) : 1);
             double re = reynolds();
             double cf = 0.026 / Math.pow(re, 1.0 / 7);
             double ut = velocity * Math.sqrt(cf / 2);
@@ -95,7 +104,9 @@ public final class AerofoilStudy {
         public String describe() {
             return String.format(Locale.ROOT, "%s, c = %.1f mm, hinge %.0f%% c, V = %.1f m/s, Re = %.0f, %s",
                     section().name, chordMm, hinge * 100, velocity, reynolds(),
-                    turbulent ? "turbulent (Spalart-Allmaras)" : "laminar (no turbulence model)");
+                    !turbulent ? "laminar (no turbulence model)" : transition
+                            ? String.format(Locale.ROOT, "transitional (SA-BCM, Tu %.2f%%)", tu)
+                            : "turbulent (Spalart-Allmaras)");
         }
     }
 
@@ -140,7 +151,7 @@ public final class AerofoilStudy {
 
     public static OMesh2D mesh(Config cfg) {
         int[] g = cfg.grid();
-        return new OMesh2D(cfg.section(), cfg.chord(), g[0], g[1], cfg.firstCell(), cfg.farRadius);
+        return new OMesh2D(cfg.section(), cfg.chord(), g[0], g[1], cfg.firstCell(), cfg.farRadiusFor());
     }
 
     /** Solver settings. Dynamic runs converge every time step fully (8 PIMPLE iterations); the static sweep only
@@ -156,6 +167,8 @@ public final class AerofoilStudy {
         s.nu = cfg.nu;
         s.turbulent = cfg.turbulent;
         s.nuTildaRatio = cfg.nuTildaRatio;
+        s.transition = cfg.turbulent && cfg.transition;
+        s.tu = cfg.tu;
         return s;
     }
 
@@ -601,7 +614,7 @@ public final class AerofoilStudy {
 
     public static String staticCsv(StaticResult r) {
         StringBuilder sb = new StringBuilder();
-        sb.append("# ARC-SIM active control fin, static sweep: ").append(r.cfg.describe()).append('\n');
+        sb.append("# ARC-SIM Fin Lab 2D, static sweep: ").append(r.cfg.describe()).append('\n');
         sb.append(String.format(Locale.ROOT, "# CNdelta (+/-%.0f deg fit) = %.4f /rad (panel method %.4f), Ch_delta = %.4f /rad,"
                         + " 3D fin H = %.0f mm: %.4f /rad (panel %.4f)%n", r.cfg.fitRangeDeg, r.cnDelta, r.panelCnDelta,
                 r.chDelta, r.cfg.heightMm, r.cnDelta3D, r.panelCnDelta3D));
@@ -617,7 +630,7 @@ public final class AerofoilStudy {
 
     public static String dynamicCsv(DynamicResult r) {
         StringBuilder sb = new StringBuilder();
-        sb.append("# ARC-SIM active control fin, ").append(r.cfg.motion.name().toLowerCase(Locale.ROOT))
+        sb.append("# ARC-SIM Fin Lab 2D, ").append(r.cfg.motion.name().toLowerCase(Locale.ROOT))
                 .append(" motion: ").append(r.cfg.describe()).append('\n');
         if (r.cfg.motion == Motion.SINE)
             sb.append(String.format(Locale.ROOT, "# f = %.2f Hz, k = %.4f, |CN/delta| = %.4f /rad at %.1f deg"

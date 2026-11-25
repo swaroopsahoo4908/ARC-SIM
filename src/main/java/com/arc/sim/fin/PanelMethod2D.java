@@ -1,4 +1,4 @@
-package com.arc.sim.cfd;
+package com.arc.sim.fin;
 
 /**
  * Hess-Smith panel method for a 2D section: constant-strength sources on every panel plus one vortex strength

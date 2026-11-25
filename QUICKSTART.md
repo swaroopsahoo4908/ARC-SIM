@@ -63,7 +63,13 @@ And the utility tabs (not simulation engines — no target/atmosphere inputs, no
   - *Model: Full 3D, fins in the mesh* (hours): the same *Run Finite Volume* button solves the whole rocket with the fins in the flow. Leave *3D angle of attack* at 0 for drag (it solves one fin's slice and mirrors it); set it to a few degrees for normal force and centre of pressure. The line under the box shows the cell count, memory and expected time before you start. *Cross Section* then shows a slice across the rocket with the fins.
   - *Fin Sweep*: set ranges for root chord, tip chord, span and sweep, pick a target apogee and a stability band, and it ranks every combination. Select a row and *Save Selected Design as .ork* to keep it.
   - *Generate PDF Report* bundles the numbers and figures. Output goes in `OpenRocket/CFD/` next to the rocket file.
-  - *Active Control Fin* (second tab inside CFD): one fin section turning about its hinge. Pick the section, chord, hinge and airspeed, and *Laminar* or *Turbulent*. *Run Static Sweep* (a few minutes per section) gives normal force, drag and hinge moment against deflection; tick *All four sections* to run all of them at once. *Run Active Motion* drives the fin with a sine, a servo step or a doublet and plots the response against Theodorsen's theory. *Flow Field* has a slider and *Play* to step through the motion. *Static Polar CSV* and *Active Motion CSV* save the numbers.
+- *Fin Lab* tab: one control fin turning about its hinge, the simulation side of the WYVERN fin study.
+  - Pick *2D section* (minutes) or *3D fin on a wall* (the triangular fin itself; tens of minutes on the medium mesh, hours on the fine one). The line under *Mesh* shows the cell count, memory and an estimated time.
+  - Choose the section, hinge, airspeed and flow model: *Laminar*, *Turbulent* (Spalart-Allmaras), or *Transitional* (SA-BCM; set the tunnel's turbulence intensity).
+  - *Run Static Sweep* gives normal force, drag and hinge moment against deflection, next to the panel method (2D) or the vortex lattice (3D). Tick *All four sections* to run them side by side.
+  - *Run Active Motion* drives the fin with a sine, a servo step or a doublet and plots the response against Theodorsen/Wagner theory.
+  - *Flow Field* has a slider and *Play*. In 3D, pick the chordwise slice, the crossflow slice (streamwise vorticity shows the leading-edge and tip vortices) or the fin's surface pressure. *Spanwise (3D)* shows the loading along the span.
+  - *Static Polar CSV* and *Active Motion CSV* save the numbers to `OpenRocket/FinLab/`.
 
 To keep Arc-Sim from taking the whole CPU, click *CPU* in the bottom-left status bar and tick *Limit how much CPU Arc-Sim uses*. Pick how many cores; on a Mac you can also tick *Efficiency cores only*, which keeps runs off the performance cores. Untick it to give Arc-Sim the whole machine again.
 

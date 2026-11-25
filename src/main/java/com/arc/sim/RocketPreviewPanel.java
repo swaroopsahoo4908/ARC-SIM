@@ -17,8 +17,17 @@ public class RocketPreviewPanel extends JPanel {
 
     // ARC V2 CAD view (null when the generated schematic is shown).
     private CadModel.Flat cadScene;
+    private MeshRenderer renderer;
+    private java.awt.image.BufferedImage frame;
+    /** True while the user drags or zooms: frames render without supersampling, then once more sharp. */
+    private boolean interacting;
+    private final Timer settleTimer = new Timer(160, e -> {
+        interacting = false;
+        repaint();
+    });
     private String cadFallbackReason;
-    private double viewRoll = 0.55, viewTilt = 0.30, viewZoom = 1.0;
+    private double viewRoll = 0.55, viewTilt = 0.30, viewZoom = 1.0, panX, panY;
+    private boolean panning;
     private int dragX, dragY;
     private boolean dragging;
     private final JCheckBox cadToggle = new JCheckBox("ARC V2 CAD model");
@@ -27,6 +36,7 @@ public class RocketPreviewPanel extends JPanel {
 
     public RocketPreviewPanel() {
         super(new FlowLayout(FlowLayout.RIGHT, 8, 2));
+        settleTimer.setRepeats(false);
         cadToggle.setOpaque(false);
         cadToggle.setForeground(Theme.CANVAS_TEXT);
         cadToggle.setFocusable(false);
@@ -48,19 +58,28 @@ public class RocketPreviewPanel extends JPanel {
                 dragX = e.getX();
                 dragY = e.getY();
                 dragging = cadScene != null;
+                panning = dragging && (SwingUtilities.isRightMouseButton(e) || SwingUtilities.isMiddleMouseButton(e)
+                        || e.isShiftDown());
+                interacting = dragging;
             }
 
             @Override
             public void mouseReleased(MouseEvent e) {
                 dragging = false;
+                interacting = false;
                 repaint();
             }
 
             @Override
             public void mouseDragged(MouseEvent e) {
                 if (cadScene == null) return;
-                viewRoll += (e.getX() - dragX) * 0.012;
-                viewTilt = Math.max(-1.4, Math.min(1.4, viewTilt + (e.getY() - dragY) * 0.012));
+                if (panning) {
+                    panX += e.getX() - dragX;
+                    panY += e.getY() - dragY;
+                } else {
+                    viewRoll += (e.getX() - dragX) * 0.012;
+                    viewTilt = Math.max(-1.4, Math.min(1.4, viewTilt + (e.getY() - dragY) * 0.012));
+                }
                 dragX = e.getX();
                 dragY = e.getY();
                 repaint();
@@ -72,6 +91,7 @@ public class RocketPreviewPanel extends JPanel {
                     viewRoll = 0.55;
                     viewTilt = 0.30;
                     viewZoom = 1.0;
+                    panX = panY = 0;
                     repaint();
                 }
             }
@@ -79,7 +99,15 @@ public class RocketPreviewPanel extends JPanel {
             @Override
             public void mouseWheelMoved(MouseWheelEvent e) {
                 if (cadScene == null) return;
-                viewZoom = Math.max(0.4, Math.min(6.0, viewZoom * Math.pow(1.1, -e.getPreciseWheelRotation())));
+                double z1 = Math.max(0.4, Math.min(24.0, viewZoom * Math.pow(1.1, -e.getPreciseWheelRotation())));
+                // Zoom toward the cursor: keep the point under it fixed.
+                double r = z1 / viewZoom;
+                double mx = e.getX() - getWidth() / 2.0, my = e.getY() - (getHeight() / 2.0 + 4);
+                panX = mx - (mx - panX) * r;
+                panY = my - (my - panY) * r;
+                viewZoom = z1;
+                interacting = true;
+                settleTimer.restart();
                 repaint();
             }
         };
@@ -114,12 +142,16 @@ public class RocketPreviewPanel extends JPanel {
 
     private void rebuildCadScene() {
         cadScene = null;
+        renderer = null;
         cadFallbackReason = null;
         if (geometry == null || !MeshSource.useCad()) return;
         try {
             CadModel model = CadModel.get();
             String why = model.mismatch(geometry);
-            if (why == null) cadScene = model.build(geometry, false);
+            if (why == null) {
+                cadScene = model.build(geometry, false);
+                renderer = new MeshRenderer(cadScene.xyz, cadScene.cls);
+            }
             else cadFallbackReason = why;
         } catch (Throwable t) {
             cadFallbackReason = "the CAD meshes could not be loaded (" + t.getClass().getSimpleName() + ")";
@@ -282,60 +314,27 @@ public class RocketPreviewPanel extends JPanel {
     }
 
     private void paintCad(Graphics2D g, int margin) {
-        final float[] xyz = cadScene.xyz;
-        final byte[] cls = cadScene.cls;
-        final int n = cadScene.triCount();
-        double cr = Math.cos(viewRoll), sr = Math.sin(viewRoll), ct = Math.cos(viewTilt), st = Math.sin(viewTilt);
-        double xc = geometry.totalLength * 500.0;                         // mid-length in mm
-        double scale = Math.min((getWidth() - 2.0 * margin) / (CadModel.LENGTH_MM * 1.03),
+        java.awt.Insets ins = getInsets();
+        int W = getWidth() - ins.left - ins.right, H = getHeight() - ins.top - ins.bottom;
+        if (W <= 0 || H <= 0 || renderer == null) return;
+        if (frame == null || frame.getWidth() != W || frame.getHeight() != H) {
+            frame = new java.awt.image.BufferedImage(W, H, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        }
+        MeshRenderer.View v = new MeshRenderer.View();
+        v.roll = viewRoll;
+        v.tilt = viewTilt;
+        v.xCentre = geometry.totalLength * 500.0;                       // mid-length in mm
+        v.scale = Math.min((getWidth() - 2.0 * margin) / (CadModel.LENGTH_MM * 1.03),
                 (getHeight() - 2.0 * margin) / 170.0) * viewZoom;
-        double cx = getWidth() / 2.0, cy = getHeight() / 2.0 + 4;
-        int step = dragging && n > 30000 ? 3 : 1;
-
-        double[] px = new double[n * 3], py = new double[n * 3], pz = new double[n * 3];
-        long[] order = new long[n];
-        int visible = 0;
-        double lx = -0.35, ly = 0.55, lz = 0.76;                          // light direction in view space
-        float[] shade = new float[n];
-        for (int i = 0; i < n; i += step) {
-            double[] sx = new double[3], sy = new double[3], sz = new double[3];
-            for (int c = 0; c < 3; c++) {
-                double x = xyz[i * 9 + c * 3] - xc, y = xyz[i * 9 + c * 3 + 1], z = xyz[i * 9 + c * 3 + 2];
-                double y1 = y * cr - z * sr, z1 = y * sr + z * cr;        // roll about the rocket axis
-                sx[c] = x * ct + z1 * st;                                  // tilt about the view's vertical axis
-                sz[c] = -x * st + z1 * ct;
-                sy[c] = y1;
-            }
-            double ux = sx[1] - sx[0], uy = sy[1] - sy[0], uz = sz[1] - sz[0];
-            double vx = sx[2] - sx[0], vy = sy[2] - sy[0], vz = sz[2] - sz[0];
-            double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-            double len = Math.sqrt(nx * nx + ny * ny + nz * nz);
-            if (len < 1e-12 || nz <= 0) continue;                          // back-face
-            double lam = Math.max(0, (nx * lx + ny * ly + nz * lz) / len);
-            shade[i] = (float) (0.32 + 0.68 * lam);
-            for (int c = 0; c < 3; c++) {
-                px[i * 3 + c] = cx + sx[c] * scale;
-                py[i * 3 + c] = cy - sy[c] * scale;
-            }
-            double depth = (sz[0] + sz[1] + sz[2]) / 3.0;
-            order[visible++] = ((long) ((depth + 2000.0) * 1000.0) << 24) | i;
-        }
-        Arrays.sort(order, 0, visible);
-
-        int[] xs = new int[3], ys = new int[3];
-        for (int k = 0; k < visible; k++) {
-            int i = (int) (order[k] & 0xFFFFFF);
-            float sh = shade[i];
-            Color base = cls[i] == CadModel.CLASS_FIN ? new Color(214, 96, 64)
-                    : cls[i] == CadModel.CLASS_INTERNAL ? new Color(120, 124, 132) : new Color(196, 206, 222);
-            g.setColor(new Color(Math.min(255, (int) (base.getRed() * sh)), Math.min(255, (int) (base.getGreen() * sh)),
-                    Math.min(255, (int) (base.getBlue() * sh))));
-            for (int c = 0; c < 3; c++) {
-                xs[c] = (int) Math.round(px[i * 3 + c]);
-                ys[c] = (int) Math.round(py[i * 3 + c]);
-            }
-            g.fillPolygon(xs, ys, 3);
-        }
+        v.cx = getWidth() / 2.0 - ins.left + panX;
+        v.cy = getHeight() / 2.0 + 4 - ins.top + panY;
+        renderer.render(frame, v, Theme.CANVAS.getRGB() & 0xFFFFFF, interacting ? 1 : 2);
+        g.drawImage(frame, ins.left, ins.top, null);
+        // Keep the caption lines readable when the model is zoomed in behind them.
+        Color c = Theme.CANVAS;
+        g.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), 190));
+        g.fillRect(ins.left, ins.top, getWidth(), 22);
+        g.fillRect(ins.left, getHeight() - ins.bottom - 22, getWidth(), 22);
 
         g.setColor(Theme.CANVAS_TEXT);
         g.setFont(g.getFont().deriveFont(Font.PLAIN, 11f));
@@ -344,7 +343,7 @@ public class RocketPreviewPanel extends JPanel {
                 + String.format("%.1f", PrintMaterial.current().printedMassG) + " g, " + PrintMaterial.current().label + ")", margin, getInsets().top + 16);
         g.setFont(g.getFont().deriveFont(Font.ITALIC, 10f));
         g.setColor(Theme.CANVAS_AXIS);
-        g.drawString("ARC V2 CAD model. Drag to rotate, wheel to zoom, double-click to reset. Fins follow the loaded fin set.",
+        g.drawString("ARC V2 CAD model. Drag to rotate, right-drag (or Shift-drag) to pan, wheel to zoom at the cursor, double-click to reset.",
                 margin, getHeight() - getInsets().bottom - 8);
     }
 }
