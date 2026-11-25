@@ -265,7 +265,7 @@ public final class CrossSectionView extends JPanel {
             double t = k / (lut.length - 1.0);
             lut[k] = (diverging ? Colormap.diverging(t) : Colormap.turbo(t)).getRGB();
         }
-        java.util.stream.IntStream.range(0, h).parallel().forEach(py -> {
+        com.arc.sim.CpuLimit.parallelFor(0, h, py -> {
             for (int px = 0; px < w; px++) {
                 double y = (px - w / 2.0) / sc, z = (h / 2.0 - py) / sc;
                 int idx = py * w + px;

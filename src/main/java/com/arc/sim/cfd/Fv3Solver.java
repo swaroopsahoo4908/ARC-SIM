@@ -174,7 +174,7 @@ public final class Fv3Solver {
     }
 
     private void forEachPlane(CellBody body) {
-        IntStream.range(0, m.ni).parallel().forEach(body::run);
+        com.arc.sim.CpuLimit.parallelFor(0, m.ni, body::run);
     }
 
     /** The six faces of a cell: E W N S T B with the sign that makes the stored normal point out of the cell. */
@@ -413,7 +413,7 @@ public final class Fv3Solver {
         gradients(true);
         boolean fixedTop = farFieldFixed();
         double[] coef = new double[m.nf];
-        IntStream.range(0, m.nf).parallel().forEach(f -> {
+        com.arc.sim.CpuLimit.parallelFor(0, m.nf, f -> {
             byte t = m.type[f];
             if (t == Mesh3D.INTERIOR) {
                 int lo = m.low[f], hi = m.high[f];
@@ -486,7 +486,7 @@ public final class Fv3Solver {
         }
         double[] pc = new double[m.nc];
         pcg(bp, pc, s.pressureRelTol, s.pressureMaxIter);
-        IntStream.range(0, m.nf).parallel().forEach(f -> {
+        com.arc.sim.CpuLimit.parallelFor(0, m.nf, f -> {
             byte t = m.type[f];
             if (t == Mesh3D.INTERIOR) flux[f] -= coef[f] * (pc[m.high[f]] - pc[m.low[f]]);
             else if (t == Mesh3D.OUTLET) flux[f] -= coef[f] * (0 - pc[m.low[f]]);
@@ -612,7 +612,7 @@ public final class Fv3Solver {
         });
         double res = residualNorm(aP, bt, nt);
         lineGS(aP, bt, nt, s.momentumSweeps);
-        IntStream.range(0, m.nc).parallel().forEach(c -> {
+        com.arc.sim.CpuLimit.parallelFor(0, m.nc, c -> {
             if (nt[c] < 0) nt[c] = 0;
         });
         return res;
@@ -676,7 +676,7 @@ public final class Fv3Solver {
 
     private void updateNut() {
         double d0 = d0();
-        IntStream.range(0, m.nc).parallel().forEach(c -> {
+        com.arc.sim.CpuLimit.parallelFor(0, m.nc, c -> {
             if (m.kind[c] != Mesh3D.FLUID || !s.turbulent) {
                 nut[c] = 0;
                 return;
@@ -826,7 +826,7 @@ public final class Fv3Solver {
 
     private void sweepColor(double[] diag, double[] rhs, double[] phi, int color) {
         int ni = m.ni, nj = m.nj, nk = m.nk;
-        IntStream.range(0, ni).parallel().forEach(i -> {
+        com.arc.sim.CpuLimit.parallelFor(0, ni, i -> {
             double[] P = new double[nj], Q = new double[nj];
             for (int k = (i + color) & 1; k < nk; k += 2) {
                 int base = m.id(i, 0, k);
@@ -851,7 +851,7 @@ public final class Fv3Solver {
 
     private void matVec(double[] x, double[] y) {
         int ni = m.ni, nj = m.nj, nk = m.nk, plane = nk * nj;
-        IntStream.range(0, ni).parallel().forEach(i -> {
+        com.arc.sim.CpuLimit.parallelFor(0, ni, i -> {
             for (int k = 0; k < nk; k++) {
                 for (int j = 0; j < nj; j++) {
                     int c = m.id(i, j, k);
@@ -871,7 +871,7 @@ public final class Fv3Solver {
     private double residualNorm(double[] diag, double[] rhs, double[] phi) {
         int ni = m.ni, nj = m.nj, nk = m.nk, plane = nk * nj;
         double[] num = new double[ni], den = new double[ni];
-        IntStream.range(0, ni).parallel().forEach(i -> {
+        com.arc.sim.CpuLimit.parallelFor(0, ni, i -> {
             double a = 0, b = 0;
             for (int k = 0; k < nk; k++) {
                 for (int j = 0; j < nj; j++) {
@@ -902,7 +902,7 @@ public final class Fv3Solver {
     private double dot(double[] a, double[] b) {
         int ni = m.ni, plane = m.nk * m.nj;
         double[] part = new double[ni];
-        IntStream.range(0, ni).parallel().forEach(i -> {
+        com.arc.sim.CpuLimit.parallelFor(0, ni, i -> {
             double t = 0;
             for (int c = i * plane, e = c + plane; c < e; c++) t += a[c] * b[c];
             part[i] = t;
@@ -915,7 +915,7 @@ public final class Fv3Solver {
     private double norm1(double[] a) {
         int ni = m.ni, plane = m.nk * m.nj;
         double[] part = new double[ni];
-        IntStream.range(0, ni).parallel().forEach(i -> {
+        com.arc.sim.CpuLimit.parallelFor(0, ni, i -> {
             double t = 0;
             for (int c = i * plane, e = c + plane; c < e; c++) t += Math.abs(a[c]);
             part[i] = t;
@@ -937,7 +937,7 @@ public final class Fv3Solver {
         int n = m.nc;
         double[] r = new double[n], z = new double[n], pp = new double[n], q = new double[n];
         matVec(x, r);
-        IntStream.range(0, n).parallel().forEach(c -> r[c] = b[c] - r[c]);
+        com.arc.sim.CpuLimit.parallelFor(0, n, c -> r[c] = b[c] - r[c]);
         double r0 = norm1(r);
         if (r0 < 1e-300) return 0;
         precondition(r, z);
@@ -949,7 +949,7 @@ public final class Fv3Solver {
             double pq = dot(pp, q);
             if (Math.abs(pq) < 1e-300) break;
             double al = rz / pq;
-            IntStream.range(0, n).parallel().forEach(c -> {
+            com.arc.sim.CpuLimit.parallelFor(0, n, c -> {
                 x[c] += al * pp[c];
                 r[c] -= al * q[c];
             });
@@ -958,7 +958,7 @@ public final class Fv3Solver {
             double rzNew = dot(r, z);
             double beta = rzNew / rz;
             rz = rzNew;
-            IntStream.range(0, n).parallel().forEach(c -> pp[c] = z[c] + beta * pp[c]);
+            com.arc.sim.CpuLimit.parallelFor(0, n, c -> pp[c] = z[c] + beta * pp[c]);
         }
         return it;
     }

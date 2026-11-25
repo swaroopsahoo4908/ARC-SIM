@@ -421,7 +421,7 @@ public final class CfdStudy {
         log.accept(String.format(Locale.ROOT, "3D mesh: %d x %d x %d = %,d cells (%,d fluid), %s, first cell %.2f µm; "
                         + "%d cores.%n", mesh.ni, mesh.nj, mesh.nk, mesh.nc, mesh.fluidCells(),
                 half ? "half rocket (pitch-plane symmetry)" : "one-fin sector (" + Math.round(Math.toDegrees(mesh.thetaMax))
-                        + "°, symmetry both sides)", mesh.meridian.spec.firstCell * 1e6, rt.availableProcessors()));
+                        + "°, symmetry both sides)", mesh.meridian.spec.firstCell * 1e6, com.arc.sim.CpuLimit.cores()));
         FvSolver.Settings s = fvSettings(velocity, nu, maxIterations, true, body.refArea, body.length);
         s.secondOrder = secondOrder;
         s.roughness = roughness;

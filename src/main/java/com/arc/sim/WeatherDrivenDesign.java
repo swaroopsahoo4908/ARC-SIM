@@ -138,7 +138,7 @@ public class WeatherDrivenDesign {
         }
 
         if (!Thread.currentThread().isInterrupted() && mainSolve.savedOrkFile != null) {
-            ExecutorService marginPool = Executors.newFixedThreadPool(Math.min(4, MARGIN_SIGMA_MULTIPLIERS.length));
+            ExecutorService marginPool = Executors.newFixedThreadPool(CpuLimit.threads(Math.min(4, MARGIN_SIGMA_MULTIPLIERS.length)));
             List<Future<MarginFin>> marginFutures = new ArrayList<>();
             for (double mult : MARGIN_SIGMA_MULTIPLIERS) {
                 marginFutures.add(marginPool.submit(marginFinTask(

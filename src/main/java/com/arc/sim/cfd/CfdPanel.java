@@ -190,7 +190,7 @@ public final class CfdPanel extends JPanel {
             boolean half = num(aoa3d) > 0;
             long[] e = study.estimate3d(num(velocity), atm.kinematicViscosity, (CfdStudy.Density) density.getSelectedItem(),
                     num(yPlus), half, roll3d.getSelectedIndex() == 1);
-            int cores = Runtime.getRuntime().availableProcessors();
+            int cores = com.arc.sim.CpuLimit.cores();
             double perIt = e[0] * 5e-6 / cores;
             double hours = perIt * ((Number) maxIter.getValue()).intValue() / 3600;
             double maxGb = Runtime.getRuntime().maxMemory() / 1e9;

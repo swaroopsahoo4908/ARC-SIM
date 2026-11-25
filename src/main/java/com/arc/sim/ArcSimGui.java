@@ -23,6 +23,7 @@ public class ArcSimGui extends JFrame {
     private final JTextArea log = new JTextArea();
     private final JLabel statusLabel = new JLabel(" ");
     private final JobsPanel jobs = new JobsPanel(this::appendLog);
+    private final JButton cpuButton = new JButton();
 
     private static String weatherApiKey() {
         return AppConfig.get().weatherApiKey;
@@ -60,7 +61,7 @@ public class ArcSimGui extends JFrame {
         tabs.addTab("Geometry Exporter", buildGeometryExportTab());
         tabs.addTab("Rocket Builder", new RocketBuilderPanel());
         tabs.addTab("Data Viewer", new DataViewerPanel());
-        tabs.addTab("CFD", new com.arc.sim.cfd.CfdPanel(new com.arc.sim.cfd.CfdPanel.Host() {
+        com.arc.sim.cfd.CfdPanel.Host cfdHost = new com.arc.sim.cfd.CfdPanel.Host() {
             @Override
             public void run(String name, com.arc.sim.cfd.CfdPanel.Task task) {
                 runJob(name, task::run);
@@ -70,7 +71,11 @@ public class ArcSimGui extends JFrame {
             public void log(String text) {
                 appendLog(tagLines(text));
             }
-        }));
+        };
+        JTabbedPane cfdTabs = new JTabbedPane();
+        cfdTabs.addTab("Rocket", new com.arc.sim.cfd.CfdPanel(cfdHost));
+        cfdTabs.addTab("Active Control Fin", new com.arc.sim.cfd.ActiveFinPanel(cfdHost));
+        tabs.addTab("CFD", cfdTabs);
 
         log.setEditable(false);
         log.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
@@ -89,6 +94,7 @@ public class ArcSimGui extends JFrame {
         JPanel leftStatus = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         leftStatus.add(jobs.summaryLabel());
         leftStatus.add(jobs.concurrencyControl());
+        leftStatus.add(cpuButton);
         leftStatus.add(statusLabel);
         statusBar.add(leftStatus, BorderLayout.WEST);
 
@@ -120,6 +126,13 @@ public class ArcSimGui extends JFrame {
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tabs, bottom);
         split.setResizeWeight(0.55);
         setContentPane(split);
+        cpuButton.setMargin(new java.awt.Insets(1, 8, 1, 8));
+        cpuButton.setToolTipText("Limit how many CPU cores Arc-Sim uses, and on Windows/Linux which ones.");
+        cpuButton.addActionListener(e -> CpuLimitDialog.show(cpuButton, this::appendLog, this::refreshCpuButton));
+        String cpuMsg = CpuLimit.loadAndApply();
+        if (cpuMsg != null) appendLog(cpuMsg + "\n");
+        refreshCpuButton();
+
         // Rows in the job list take their room from the tabs above, not from the log.
         jobs.onHeightChange(delta -> SwingUtilities.invokeLater(() -> {
             int loc = split.getDividerLocation() - delta;
@@ -283,7 +296,7 @@ public class ArcSimGui extends JFrame {
                     System.out.println("Timing a few simulations on this machine to estimate the runtime...");
                     double secPerSim = FullFactorialSweep.calibrate(orkForTiming, cfg, Math.min(resumeFrom, total), total);
                     double estSec = remaining * secPerSim;
-                    int usable = Math.max(1, Math.min(cfg.threads, Runtime.getRuntime().availableProcessors()));
+                    int usable = CpuLimit.threads(Math.min(cfg.threads, CpuLimit.TOTAL));
                     System.out.printf("Measured %.0f ms per simulation on one thread.%n", secPerSim * 1000);
                     System.out.printf("Estimated time: ~%.1f hours single-threaded, ~%.1f hours across %d threads (assumes near-linear scaling)%n",
                             estSec / 3600.0, estSec / 3600.0 / usable, usable);
@@ -1340,6 +1353,12 @@ public class ArcSimGui extends JFrame {
     /** Queues a job in the job list at the bottom of the window; several run at once, each with its own row. */
     private void runJob(String name, Job job) {
         jobs.submit(name, job::run);
+    }
+
+    private void refreshCpuButton() {
+        cpuButton.setText(CpuLimit.enabled()
+                ? "CPU: " + CpuLimit.cores() + " of " + CpuLimit.TOTAL + " cores" + (CpuLimit.efficiencyOnly() ? " (efficiency)" : "")
+                : "CPU: all " + CpuLimit.TOTAL + " cores");
     }
 
     private final ThreadLocal<Boolean> atLineStart = ThreadLocal.withInitial(() -> true);

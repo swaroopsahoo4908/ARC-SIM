@@ -21,6 +21,17 @@ Not simulation engines — no target/atmosphere inputs, no Run button:
 
 Jobs no longer queue behind one another. Each run gets a row along the bottom of the window (status, progress bar with count, elapsed time, ETA, Cancel), and up to *Run at once* jobs run together, two by default on small machines and four on larger ones. The setting is remembered. Log lines from concurrent jobs are prefixed with the job number. CFD runs keep their solver settings per thread, so two CFD jobs with different settings don't interfere.
 
+## CPU limit
+
+The *CPU* button in the status bar (it reads *CPU: all 10 cores* while off) opens the limit, which you can switch on and off at any time.
+
+- *Use at most N cores* caps every engine's worker threads. The CFD solvers share one pool of N threads between all running jobs.
+- Windows and Linux: tick the exact cores to run on, and the whole process is pinned to them (Windows process affinity, Linux `taskset`), a hard cap whatever the thread count.
+- macOS: apps can't choose individual cores, so instead *Efficiency cores only* puts Arc-Sim in the background QoS band (`taskpolicy -b`), which Apple silicon runs on the efficiency cores and keeps off the performance cores.
+- *Lower priority* (nice 10, or *below normal* on Windows) lets other apps win whenever they want the CPU. On macOS and Linux it lasts until Arc-Sim restarts, since raising priority again needs admin rights.
+
+The settings are saved and applied again at start-up. New runs pick up a change; a run already going keeps the threads it started with.
+
 ## CFD tab
 
 Two solvers share one input form (rocket, airspeed, altitude, temperature, surface roughness, boundary-layer state). Roughness defaults to the finish in the `.ork`; the ARC V2 parts are *Unfinished* (150 µm). FDM layer lines usually trip the boundary layer, so *Fully turbulent* is the default.
@@ -67,6 +78,27 @@ Pick *Model: Full 3D, fins in the mesh* in the finite-volume box.
 | 3D solver, ARC V2 with fins, 4°, coarse half rocket, 150 to 600 iterations (not converged) | CN 1.28 to 1.35 against 0.935 from the fast solver: fins 0.83 to 0.89 against 0.75, body 0.44 to 0.51 against about 0.19; fin drag 0.17 to 0.19 against 0.157 |
 
 The 3D runs above stopped well short of convergence because they ran on a 2-core test machine; on a 4-fin rocket the half-rocket case needs a few thousand iterations, which is hours on a desktop. Treat the 3D normal force as provisional until a converged run has been checked against the fast solver and OpenRocket. Base drag is the least certain number in every method. Steady RANS behind a blunt base converges slowly: both solvers needed about 10,000 iterations for the base value to settle (at 4,000 it is still about 2% high), so the default is 8,000 and the solver reports forces averaged over the last window. Hoerner's correlation, used by the fast solver, gives about a third of the RANS base drag for this body and OpenRocket sits between the two. Treat absolute Cd as good to about 15% and differences between designs as much more reliable.
+
+### Active Control Fin (minutes)
+
+The second tab inside *CFD* models one fin section turning about its hinge, the simulation side of the WYVERN fin study: the four sections (2.4 mm flat plate, 6% double wedge, NACA 0006, NACA 0012), 40 mm chord (the mean chord of the 60 mm right-triangular fin), hinge at 45% chord, 11 m/s.
+
+- Solver (`AerofoilSolver`): 2D incompressible Navier-Stokes on a body-fitted O-grid (`OMesh2D`, 25 chords to the far field, clustered at the leading edge, ridges and trailing edge). The mesh turns with the fin, so the equations are solved for the absolute velocity in the rotating frame, with the frame's angular rate $\omega = -\dot\delta$ giving a source $-\boldsymbol{\Omega}\times\mathbf{U}$, convective fluxes relative to the grid velocity $\boldsymbol{\Omega}\times\mathbf{r}$, and a wall moving at $\boldsymbol{\Omega}\times\mathbf{r}$. The freestream is turned into fin axes, $U_\infty(\cos\delta\,\mathbf{i} + \sin\delta\,\mathbf{j})$. BDF2 time stepping with PIMPLE outer iterations, SIMPLEC pressure correction with Rhie-Chow fluxes, bounded upwind convection with a Barth-Jespersen limited correction.
+- *Laminar* solves the equations with no turbulence model. *Turbulent* adds Spalart-Allmaras resolved to the wall (first cell about one wall unit) with a fully turbulent inflow ($\tilde\nu/\nu = 3$).
+- *Run Static Sweep*: holds each deflection from 0 to the largest angle until the forces settle and averages them, then mirrors the polar (the sections are symmetric). If the flow sheds, the angle switches to a time-resolved average over 20 more chord transits and is flagged. Output: $C_N$, $C_A$, $C_L$, $C_D$, hinge moment $C_h$ (nose-up positive, on $q c^2$) and the $\pm 10°$ slope $C_{N\delta}$, next to the panel method (`PanelMethod2D`, Hess-Smith; the hinge moment is extrapolated from 400 and 800 panels because the pressure integral converges slowly at a sharp edge). *All four sections* runs one job per section side by side.
+- *Run Active Motion*: sine oscillation, servo step at a set slew rate, or doublet, time-accurate with the fin turning every step. The reference is thin-aerofoil theory for the same history: Wagner's indicial lift (R. T. Jones' fit) driven by the three-quarter-chord downwash plus the apparent-mass terms (Theodorsen 1935), which is Theodorsen's solution for a sine. Sine runs give $|C_N/\delta|$ and the phase over the last cycle; steps give the 10-90% rise time and overshoot. *Active Response* plots $C_N(t)$, $C_h(t)$ and the $C_N$-$\delta$ loop against the static polar. *Flow Field* animates speed, $C_p$ or vorticity with the fin drawn at its deflection.
+- *3D fin estimate*: the 2D slope through the Helmbold/DATCOM formula for a right-triangular fin of height $H$ on a wall, aspect ratio $2H^2/S$ and mid-chord sweep $\tan\Lambda = (c_r/2)/H$. A rough figure, not a 3D solve.
+- CSV export of the polar and of the time history.
+
+| Check | Result |
+|---|---|
+| Laminar NACA 0012, $Re = 5000$, $\alpha = 0$ | $C_D$ 0.0551 against 0.0555 in the literature (−0.7%) |
+| Spalart-Allmaras NACA 0012, $Re = 6 \times 10^6$, $\alpha = 10°$, medium mesh | $C_L$ 1.073 against 1.091 from NASA's turbulence-model resource (−1.6%); $C_D$ 0.0170 against 0.0123 (the 240-cell O-grid is coarse for drag) |
+| Theodorsen reference, $k$ = 0.2 and 0.5 | amplitude within 1.7% and phase within 0.8° of the exact Bessel-function solution |
+| NACA 0012 pitching about $c/4$, SA, $Re = 10^6$, $\pm 2°$, $k = 0.2$ | $|C_N/\delta|$ 4.60 /rad at +0.8°, against 4.66 at +4.5° from Theodorsen scaled to the CFD static slope (6.15 /rad) |
+| Same, $k = 0.5$ | 4.19 /rad at +28.6°, against 4.50 at +33.5° |
+
+The dynamic runs were checked for convergence inside each time step: at the defaults (8 PIMPLE iterations, continuity to $10^{-7}$) going to 20 iterations changes $|C_N/\delta|$ by 0.1%. Looser settings cut the amplitude by 5 to 12%, which is why the static sweep, which marches in pseudo-time with looser settings, switches to the tight ones when the flow sheds. At the tunnel's Reynolds number (about $3 \times 10^4$) the 2D flow separates early on the sharp sections; a 2D solver cannot carry the leading-edge vortex that the 3D triangular fin gets, so past about 5° the 2D polar sits under the 3D fin's.
 
 ### Fin sweep
 

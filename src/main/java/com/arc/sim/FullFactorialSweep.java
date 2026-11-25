@@ -83,7 +83,7 @@ public class FullFactorialSweep {
         long total = cfg.totalCombos();
         startIndex = Math.max(0, Math.min(startIndex, total));
         long remaining = total - startIndex;
-        int effectiveThreads = Math.max(1, Math.min(cfg.threads, Runtime.getRuntime().availableProcessors()));
+        int effectiveThreads = CpuLimit.threads(Math.min(cfg.threads, CpuLimit.TOTAL));
 
         System.out.printf("Grid: windAvg=%d x windStdDev=%d x turbulence=%d x windDir=%d x temp=%d x pressure=%d x rodAngle=%d x sites=%d%n",
                 cfg.windAvg.count(), cfg.windStdDev.count(), cfg.turbulencePct.count(),

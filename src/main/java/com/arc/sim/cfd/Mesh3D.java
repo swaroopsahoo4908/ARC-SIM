@@ -87,7 +87,7 @@ public final class Mesh3D {
         // Vertex angles
         theta = new double[(ni + 1) * (nk + 1) * (nj + 1)];
         double L = meridian.spec.bodyLength;
-        IntStream.rangeClosed(0, ni).parallel().forEach(i -> {
+        com.arc.sim.CpuLimit.parallelFor(0, ni + 1, i -> {
             double[] ks = new double[nk + 1];
             for (int j = 0; j <= nj; j++) {
                 double x = meridian.xv[i], r = meridian.rv[i][j];
@@ -410,7 +410,7 @@ public final class Mesh3D {
 
     private void computeFaceGeometry() {
         // I faces: normal +x
-        IntStream.rangeClosed(0, ni).parallel().forEach(i -> {
+        com.arc.sim.CpuLimit.parallelFor(0, ni + 1, i -> {
             for (int k = 0; k < nk; k++) {
                 for (int j = 0; j < nj; j++) {
                     quad(fI(i, j, k), v(i, j, k), v(i, j + 1, k), v(i, j + 1, k + 1), v(i, j, k + 1), 1, 0, 0);
@@ -418,7 +418,7 @@ public final class Mesh3D {
             }
         });
         // J faces: normal outward in r
-        IntStream.range(0, ni).parallel().forEach(i -> {
+        com.arc.sim.CpuLimit.parallelFor(0, ni, i -> {
             for (int k = 0; k < nk; k++) {
                 for (int j = 0; j <= nj; j++) {
                     double[] a = v(i, j, k), b = v(i + 1, j, k), c = v(i + 1, j, k + 1), d = v(i, j, k + 1);
@@ -428,7 +428,7 @@ public final class Mesh3D {
             }
         });
         // K faces: normal +theta
-        IntStream.range(0, ni).parallel().forEach(i -> {
+        com.arc.sim.CpuLimit.parallelFor(0, ni, i -> {
             for (int k = 0; k <= nk; k++) {
                 for (int j = 0; j < nj; j++) {
                     double[] a = v(i, j, k), b = v(i + 1, j, k), c = v(i + 1, j + 1, k), d = v(i, j + 1, k);
@@ -440,7 +440,7 @@ public final class Mesh3D {
     }
 
     private void computeCells() {
-        IntStream.range(0, ni).parallel().forEach(i -> {
+        com.arc.sim.CpuLimit.parallelFor(0, ni, i -> {
             int[] fs = new int[6];
             double[] sg = new double[6];
             for (int k = 0; k < nk; k++) {
@@ -503,7 +503,7 @@ public final class Mesh3D {
     }
 
     private void classifyFaces() {
-        IntStream.range(0, nf).parallel().forEach(f -> {
+        com.arc.sim.CpuLimit.parallelFor(0, nf, f -> {
             int lo, hi;
             byte bt;
             if (f < nI) {
@@ -571,7 +571,7 @@ public final class Mesh3D {
             double t = wrap(finAngles[n]);
             meshed[n] = t <= thetaMax + 1e-9 || Math.abs(t - 2 * Math.PI) < 1e-9;
         }
-        IntStream.range(0, ni).parallel().forEach(i -> {
+        com.arc.sim.CpuLimit.parallelFor(0, ni, i -> {
             for (int k = 0; k < nk; k++) {
                 for (int j = 0; j < nj; j++) {
                     int c = id(i, j, k);
