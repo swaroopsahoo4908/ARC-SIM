@@ -136,6 +136,22 @@ public final class FinLabPanel extends JPanel {
     private List<float[]> frames = new ArrayList<>();
     private OMesh2D frameMesh;
 
+    /** One run's flow-field frames, kept so the viewer can go back to it after later runs. */
+    private record FieldRun(String name, OMesh2D mesh2d, FinMesh3D mesh3d, List<float[]> frames) {
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    /** At most this many runs stay in the picker: a fine 3D run's frames can be hundreds of megabytes. */
+    private static final int KEEP_RUNS = 8;
+    private final javax.swing.DefaultComboBoxModel<FieldRun> runModel = new javax.swing.DefaultComboBoxModel<>();
+    private final JComboBox<FieldRun> runPicker = new JComboBox<>(runModel);
+    private final JCheckBox grid = new JCheckBox("Mesh lines");
+    private final JButton resetView = new JButton("Reset View");
+    private boolean pickingRun;
+
     public FinLabPanel(CfdPanel.Host host) {
         super(new BorderLayout());
         this.host = host;
@@ -296,19 +312,27 @@ public final class FinLabPanel extends JPanel {
         JTabbedPane t = new JTabbedPane();
         JPanel field = new JPanel(new BorderLayout(4, 4));
         JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
-        top.add(new JLabel("Show"));
+        top.add(new JLabel("Run"));
+        runPicker.setPrototypeDisplayValue(new FieldRun("3D NACA 0012, H 40 mm, sine", null, null, List.of()));
+        runPicker.setToolTipText("Every run this session keeps its frames; pick one to view it, 2D or 3D, while another plays or runs.");
+        runPicker.addActionListener(e -> {
+            if (!pickingRun && runPicker.getSelectedItem() instanceof FieldRun r) view(r);
+        });
+        top.add(runPicker);
+        top.add(new JLabel("  Show"));
         top.add(fieldQuantity);
-        JCheckBox grid = new JCheckBox("Mesh lines");
         grid.addActionListener(e -> {
             fieldView.showGrid = grid.isSelected();
             fieldView.repaint();
         });
         top.add(grid);
-        JButton reset = new JButton("Reset View");
-        reset.addActionListener(e -> fieldView.resetView());
-        top.add(reset);
+        resetView.addActionListener(e -> fieldView.resetView());
+        top.add(resetView);
         top.add(new JLabel("   3D plane"));
         top.add(plane3d);
+        grid.setEnabled(false);
+        resetView.setEnabled(false);
+        plane3d.setEnabled(false);
         field.add(top, BorderLayout.NORTH);
         fieldCardPanel.add(fieldView, "2d");
         fieldCardPanel.add(field3d, "3d");
@@ -369,6 +393,13 @@ public final class FinLabPanel extends JPanel {
             cycles.setValue(3);
         }
         updateLabels();
+        // Follow the 2D / 3D choice in the viewer too, with the latest run of that kind.
+        if (runPicker.getSelectedItem() instanceof FieldRun cur && (cur.mesh3d() != null) != is3D())
+            for (int i = 0; i < runModel.getSize(); i++)
+                if ((runModel.getElementAt(i).mesh3d() != null) == is3D()) {
+                    runPicker.setSelectedIndex(i);
+                    break;
+                }
     }
 
     private void updateLabels() {
@@ -504,7 +535,7 @@ public final class FinLabPanel extends JPanel {
                 SwingUtilities.invokeLater(() -> {
                     statics.put(key(cfg), r);
                     refreshStatic();
-                    showFrames(r.solver.m, r.snapshots);
+                    showFrames(key(cfg) + ", static sweep", r.solver.m, r.snapshots);
                 });
             });
         }
@@ -543,7 +574,7 @@ public final class FinLabPanel extends JPanel {
                 dynamic = r;
                 dynamic3 = null;
                 refreshDynamic();
-                showFrames(r.solver.m, r.snapshots);
+                showFrames(key(cfg) + ", " + cfg.motion.name().toLowerCase(Locale.ROOT), r.solver.m, r.snapshots);
             });
         });
     }
@@ -585,7 +616,7 @@ public final class FinLabPanel extends JPanel {
                 SwingUtilities.invokeLater(() -> {
                     statics3.put(key3(cfg), r);
                     refreshStatic();
-                    showFrames3D(r.solver.m, r.snapshots);
+                    showFrames3D(key3(cfg) + ", static sweep", r.solver.m, r.snapshots);
                 });
             });
         }
@@ -610,7 +641,7 @@ public final class FinLabPanel extends JPanel {
                 dynamic3 = r;
                 dynamic = null;
                 refreshDynamic();
-                showFrames3D(r.solver.m, r.snapshots);
+                showFrames3D(key3(cfg) + ", " + cfg.motion.name().toLowerCase(Locale.ROOT), r.solver.m, r.snapshots);
             });
         });
     }
@@ -897,30 +928,49 @@ public final class FinLabPanel extends JPanel {
 
     private FinMesh3D frameMesh3D;
 
-    private void showFrames3D(FinMesh3D mesh, List<float[]> f) {
-        playTimer.stop();
-        play.setText("Play");
-        frameMesh = null;
-        frameMesh3D = mesh;
-        frames = f;
-        field3d.mesh = mesh;
-        fieldCards.show(fieldCardPanel, "3d");
-        frameSlider.setMaximum(Math.max(0, f.size() - 1));
-        frameSlider.setValue(f.size() - 1);
-        showFrame();
+    private void showFrames3D(String name, FinMesh3D mesh, List<float[]> f) {
+        addRun(new FieldRun(name, null, mesh, f));
     }
 
-    private void showFrames(OMesh2D mesh, List<float[]> f) {
-        frameMesh3D = null;
-        fieldCards.show(fieldCardPanel, "2d");
+    private void showFrames(String name, OMesh2D mesh, List<float[]> f) {
+        addRun(new FieldRun(name, mesh, null, f));
+    }
+
+    /** Adds a finished run to the picker and shows it; the oldest run drops off past {@link #KEEP_RUNS}. */
+    private void addRun(FieldRun r) {
+        pickingRun = true;
+        try {
+            for (int i = runModel.getSize() - 1; i >= 0; i--)
+                if (runModel.getElementAt(i).name().equals(r.name())) runModel.removeElementAt(i);
+            runModel.insertElementAt(r, 0);
+            while (runModel.getSize() > KEEP_RUNS) runModel.removeElementAt(runModel.getSize() - 1);
+            runModel.setSelectedItem(r);
+        } finally {
+            pickingRun = false;
+        }
+        view(r);
+    }
+
+    /** Puts one run's frames in the viewer, switching between the 2D section view and the 3D fin view as needed. */
+    private void view(FieldRun r) {
+        boolean three = r.mesh3d() != null;
+        boolean wasPlaying = playTimer.isRunning();
         playTimer.stop();
-        play.setText("Play");
-        frameMesh = mesh;
-        frames = f;
-        fieldView.mesh = mesh;
-        frameSlider.setMaximum(Math.max(0, f.size() - 1));
-        frameSlider.setValue(f.size() - 1);
+        frameMesh = three ? null : r.mesh2d();
+        frameMesh3D = three ? r.mesh3d() : null;
+        frames = r.frames();
+        if (three) field3d.mesh = r.mesh3d();
+        else fieldView.mesh = r.mesh2d();
+        fieldCards.show(fieldCardPanel, three ? "3d" : "2d");
+        grid.setEnabled(!three);
+        resetView.setEnabled(!three);
+        plane3d.setEnabled(three);
+        frameSlider.setMaximum(Math.max(0, frames.size() - 1));
+        // A switch while playing keeps playing the new run from its start; otherwise show the last frame.
+        frameSlider.setValue(wasPlaying ? 0 : frames.size() - 1);
         showFrame();
+        if (wasPlaying && frames.size() > 1) playTimer.start();
+        else play.setText("Play");
     }
 
     private void showFrame() {

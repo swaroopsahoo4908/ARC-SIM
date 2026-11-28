@@ -29,7 +29,20 @@ public final class FvSolver {
         public boolean consistent = false;
         /** Equivalent sand-grain roughness of the wall, m (Aupoix-Spalart rough-wall extension of SA). 0 = smooth. */
         public double roughness = 0;
+        /**
+         * Roughness applies from this x on (cells by centroid, wall faces by centre). The rough-wall model assumes the
+         * grains sit inside a developed boundary layer; at the stagnation point of a rounded fin leading edge the layer
+         * is microns thick, the model does not hold and the solution diverges, so a fin section starts it where the
+         * leading-edge circle ends.
+         */
+        public double roughnessFromX = Double.NEGATIVE_INFINITY;
         public double continuityTol = 1e-5;   // residualControl, normalised
+        /**
+         * Optional: also require the total x-momentum imbalance ({@link #xMomentumResidual}) to be below this fraction
+         * of the drag. The wall force settles long before a large separated wake does; this holds the run until the
+         * wake carries its share of the momentum too. NaN to skip.
+         */
+        public double momentumTol = Double.NaN;
         public double forceTol = 2e-4;        // relative change of Cd over the averaging window
         public int averageWindow = 300;
         public int pressureMaxIter = 300;
@@ -117,7 +130,11 @@ public final class FvSolver {
             int w = s.averageWindow;
             if (it > s.firstOrderIterations + 2 * w && mon.continuity < s.continuityTol) {
                 double a1 = avg(cdHist, it - w + 1, it), a0 = avg(cdHist, it - 2 * w + 1, it - w);
-                if (Math.abs(a1 - a0) <= s.forceTol * Math.abs(a1)) {
+                if (Math.abs(a1 - a0) <= s.forceTol * Math.abs(a1) && (it % w == 0 || it == s.maxIterations)) {
+                    if (!Double.isNaN(s.momentumTol)) {
+                        momentumImbalance = momentumImbalanceCd() / Math.max(1e-12, Math.abs(a1));
+                        if (momentumImbalance > s.momentumTol) continue;
+                    }
                     converged = true;
                     break;
                 }
@@ -495,7 +512,7 @@ public final class FvSolver {
                     case AxiMesh.WALL: {
                         // Smooth wall: nuTilda = 0. Rough wall (Aupoix-Spalart): d(nuTilda)/dn = nuTilda / d0, so the
                         // wall value is nuTilda_P * d0 / (d0 + dn) and the flux shrinks by dn / (d0 + dn).
-                        double d0 = d0();
+                        double d0 = m.fx[f] >= s.roughnessFromX ? d0() : 0;
                         double g = (s.nu + Math.max(nuTilda[o], 0) * d0 / (d0 + m.dn[f])) / SIGMA * m.dcoef[f];
                         aP[o] += g * m.dn[f] / (d0 + m.dn[f]);
                         break;
@@ -512,8 +529,9 @@ public final class FvSolver {
                 continue;
             }
             double nt = Math.max(nuTilda[c], 0);
-            double d = m.wallDist[c] + d0();
-            double chiR = nt / s.nu + (s.roughness > 0 ? 0.5 * s.roughness / d : 0);
+            boolean rough = s.roughness > 0 && m.xc[c] >= s.roughnessFromX;
+            double d = m.wallDist[c] + (rough ? d0() : 0);
+            double chiR = nt / s.nu + (rough ? 0.5 * s.roughness / d : 0);
             double fv1 = chiR * chiR * chiR / (chiR * chiR * chiR + CV1 * CV1 * CV1);
             double chi = nt / s.nu;
             double fv2 = 1 - chi / (1 + chi * fv1);
@@ -544,7 +562,7 @@ public final class FvSolver {
 
     /** Eddy viscosity on a wall face under the rough-wall model (zero on a smooth wall). */
     private double wallNut(int f) {
-        if (s.roughness <= 0 || !s.turbulent) return 0;
+        if (s.roughness <= 0 || !s.turbulent || m.fx[f] < s.roughnessFromX) return 0;
         int o = m.own[f];
         double d0 = d0();
         double ntw = Math.max(nuTilda[o], 0) * d0 / (d0 + m.dn[f]);
@@ -559,7 +577,8 @@ public final class FvSolver {
                 nut[c] = 0;
                 continue;
             }
-            double chi = nuTilda[c] / s.nu + (s.roughness > 0 ? 0.5 * s.roughness / (m.wallDist[c] + d0()) : 0);
+            double chi = nuTilda[c] / s.nu + (s.roughness > 0 && m.xc[c] >= s.roughnessFromX
+                    ? 0.5 * s.roughness / (m.wallDist[c] + d0()) : 0);
             double c3 = chi * chi * chi;
             nut[c] = nuTilda[c] * c3 / (c3 + CV1 * CV1 * CV1);
         }
@@ -600,6 +619,99 @@ public final class FvSolver {
         double den = q * s.refArea;
         return new double[]{(fp + fv) * ring / den, fp * ring / den, fv * ring / den, fb * ring / den};
     }
+
+    /**
+     * Diagnostic: residual of the steady x-momentum equation in each fluid cell, assembled from the same face terms as
+     * the solver (upwind convection with the linear-upwind correction when second order, diffusion with the explicit
+     * transpose part, interpolated face pressure, the boundary conditions) and no under-relaxation. It is the net
+     * outflow of x-momentum plus the x-force the faces exert, per radian in axisymmetric meshes, so its sum over any
+     * group of cells is that group's momentum imbalance; at convergence every entry is zero to rounding.
+     */
+    public double[] xMomentumResidual() {
+        gradients();
+        double[] r = new double[m.nc];
+        for (int f = 0; f < m.nf; f++) {
+            double out = faceXMomentum(f);
+            r[m.own[f]] += out;
+            if (m.nei[f] >= 0) r[m.nei[f]] -= out;
+        }
+        for (int c = 0; c < m.nc; c++) if (m.solid[c]) r[c] = 0;
+        return r;
+    }
+
+    /**
+     * Control-volume drag coefficient on the box of cells i1 <= i < i2, j < J: the x-momentum leaving through the box
+     * faces, with each face term exactly as the solver discretises it, so D = (inflow - outflow) of momentum + face
+     * forces. By construction it equals the momentum-equation wall force inside the box minus the residual summed over
+     * the box's cells, which tests the scheme's conservation to rounding error; at convergence it equals the drag.
+     *
+     * @return {box drag, wall force inside the box from the momentum equation, residual summed over the box}, as Cd
+     */
+    public double[] controlVolumeDrag(int i1, int i2, int J) {
+        gradients();
+        double box = 0, wall = 0, res = 0;
+        for (int f = 0; f < m.nf; f++) {
+            int o = m.own[f], q = m.nei[f];
+            boolean in = inBox(o, i1, i2, J), qin = q >= 0 && inBox(q, i1, i2, J);
+            double out = faceXMomentum(f);
+            if (q < 0) {
+                if (!in) continue;
+                if (m.type[f] == AxiMesh.WALL) wall += out;
+                else box += out;
+            } else if (in && !qin) box += out;
+            else if (!in && qin) box -= out;
+            if (in) res += out;
+            if (qin) res -= out;
+        }
+        double ring = m.axisym ? 2 * Math.PI : 1, den = 0.5 * s.velocity * s.velocity * s.refArea;
+        // Drag on the body = -(momentum out + force through the box surface) + residual: written with signs so that
+        // box + wall force = residual.
+        return new double[]{-box * ring / den, wall * ring / den, res * ring / den};
+    }
+
+    private boolean inBox(int c, int i1, int i2, int J) {
+        int i = c / m.nj, j = c % m.nj;
+        return i >= i1 && i < i2 && j < J && !m.solid[c];
+    }
+
+    /** x-momentum leaving the face's owner through it (convection, diffusion with the transpose part, pressure). */
+    private double faceXMomentum(int f) {
+            int o = m.own[f], q = m.nei[f];
+            double F = flux[f], sxf = m.sx[f], srf = m.sr[f];
+            if (q >= 0) {
+                double l = m.lam[f];
+                double nuf = s.nu + l * nut[o] + (1 - l) * nut[q];
+                int up = F >= 0 ? o : q;
+                double uf = u[up];
+                if (s.secondOrder) uf += gux[up] * (m.fx[f] - m.xc[up]) + gur[up] * (m.fr[f] - m.rc[up]);
+                double gx_ux = l * gux[o] + (1 - l) * gux[q], gx_vx = l * gvx[o] + (1 - l) * gvx[q];
+                return F * uf - nuf * m.dcoef[f] * (u[q] - u[o]) - nuf * (gx_ux * sxf + gx_vx * srf)
+                        + (l * p[o] + (1 - l) * p[q]) * sxf;
+            }
+            byte t = m.type[f];
+            double nuf = s.nu + (t == AxiMesh.WALL ? wallNut(f) : nut[o]);
+            double D = nuf * m.dcoef[f];
+            double[] b = boundaryValues(f);
+            double out = b[2] * sxf;
+            switch (t) {
+                case AxiMesh.INLET -> out += F * s.velocity - D * (s.velocity - u[o]);
+                case AxiMesh.OUTLET -> out += F * u[o];
+                case AxiMesh.WALL -> out += D * u[o];
+                default -> { }
+            }
+            return out;
+    }
+
+    /** Total x-momentum imbalance as a drag coefficient (absolute value), from {@link #xMomentumResidual}. */
+    public double momentumImbalanceCd() {
+        double t = 0;
+        for (double x : xMomentumResidual()) t += x;
+        double ring = m.axisym ? 2 * Math.PI : 1;
+        return Math.abs(t) * ring / (0.5 * s.velocity * s.velocity * s.refArea);
+    }
+
+    /** Last momentum imbalance checked by the convergence test, as a fraction of the drag (NaN if never checked). */
+    public double momentumImbalance = Double.NaN;
 
     /** Surface rows (x, r, Cp, Cf, nx, nr) for every wall face, sorted along the body. */
     public List<double[]> surface() {

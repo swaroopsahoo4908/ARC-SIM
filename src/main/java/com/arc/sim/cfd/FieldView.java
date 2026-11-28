@@ -227,11 +227,23 @@ public final class FieldView extends JPanel {
         for (int k = 0; k < bx.length; k++) outline.lineTo(sxp(bx[k], w), syp(br[k], h));
         for (int k = bx.length - 1; k >= 0; k--) outline.lineTo(sxp(bx[k], w), syp(-br[k], h));
         outline.closePath();
-        g.setColor(new Color(0x2a, 0x2a, 0x33));
-        g.fill(outline);
-        g.setColor(Color.WHITE);
-        g.setStroke(new BasicStroke(1.2f));
-        g.draw(outline);
+        if (body.hollow) {
+            // A canopy shell: its cells are drawn by the raster; trace only the outer surface, top and bottom.
+            g.setColor(Color.WHITE);
+            g.setStroke(new BasicStroke(1.2f));
+            for (int side = -1; side <= 1; side += 2) {
+                Path2D p = new Path2D.Double();
+                p.moveTo(sxp(bx[0], w), syp(side * br[0], h));
+                for (int k = 1; k < bx.length; k++) p.lineTo(sxp(bx[k], w), syp(side * br[k], h));
+                g.draw(p);
+            }
+        } else {
+            g.setColor(new Color(0x2a, 0x2a, 0x33));
+            g.fill(outline);
+            g.setColor(Color.WHITE);
+            g.setStroke(new BasicStroke(1.2f));
+            g.draw(outline);
+        }
         if (streamlines && lines != null) {
             g.setColor(new Color(255, 255, 255, 150));
             g.setStroke(new BasicStroke(1f));
@@ -386,6 +398,11 @@ public final class FieldView extends JPanel {
     }
 
     private float[] vertexValuesOf(FlowField field) {
+        return vertexValues(field, quantity);
+    }
+
+    /** Value of q at each mesh vertex: the mean of the fluid cells around it (NaN where all are solid). */
+    static float[] vertexValues(FlowField field, FlowField.Quantity quantity) {
         AxiMesh m = field.mesh;
         int nv = m.nj + 1;
         float[] vertexValues = new float[(m.ni + 1) * nv];
@@ -415,7 +432,7 @@ public final class FieldView extends JPanel {
         return ((int) (ar + (br - ar) * t) << 16) | ((int) (ag + (bg - ag) * t) << 8) | (int) (ab + (bb - ab) * t);
     }
 
-    private static double niceStep(double v) {
+    static double niceStep(double v) {
         double p = Math.pow(10, Math.floor(Math.log10(v)));
         for (double m : new double[]{1, 2, 2.5, 5}) if (m * p >= v) return m * p;
         return 10 * p;

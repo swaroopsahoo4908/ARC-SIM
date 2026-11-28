@@ -33,6 +33,33 @@ public final class FlowField {
     }
 
     /** Cell containing (x, r), or -1 outside the fluid. */
+    /** True where (x, r) lies inside the mesh in a solid cell (a body or a canopy shell). */
+    public boolean solidAt(double x, double r) {
+        return cellAt(x, Math.abs(r)) == -2;
+    }
+
+    /** Cell index at (x, r): the fluid cell, -2 for a solid cell, -1 outside the mesh. */
+    public int cellAt(double x, double r) {
+        AxiMesh m = mesh;
+        if (x < m.xv[0] || x > m.xv[m.ni] || r < 0) return -1;
+        int lo = 0, hi = m.ni;
+        while (hi - lo > 1) {
+            int mid = (lo + hi) >>> 1;
+            if (m.xv[mid] <= x) lo = mid; else hi = mid;
+        }
+        int i = lo;
+        double t = (x - m.xv[i]) / Math.max(m.xv[i + 1] - m.xv[i], 1e-30);
+        if (r > m.rv[i][m.nj] + t * (m.rv[i + 1][m.nj] - m.rv[i][m.nj])) return -1;
+        int jl = 0, jh = m.nj;
+        while (jh - jl > 1) {
+            int mid = (jl + jh) >>> 1;
+            double rm = m.rv[i][mid] + t * (m.rv[i + 1][mid] - m.rv[i][mid]);
+            if (rm <= r) jl = mid; else jh = mid;
+        }
+        int c = m.id(i, jl);
+        return solid[c] ? -2 : c;
+    }
+
     public int locate(double x, double r) {
         AxiMesh m = mesh;
         if (x < m.xv[0] || x > m.xv[m.ni] || r < 0) return -1;

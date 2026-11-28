@@ -2,7 +2,48 @@
 
 ## Unreleased
 
+### Fixed (Fin Lab flow field)
+- The *Flow Field* viewer could not switch views once a run had loaded its frames: each run replaced the last, and the 2D section view and the 3D fin view only changed when a run finished. A *Run* picker now keeps the last eight runs (2D and 3D, static and active) and switches the view to match, keeping playback going. Changing the 2D / 3D model also brings up the latest run of that kind. *Mesh lines* and *Reset View* are enabled for 2D runs and *3D plane* for 3D runs.
+- An active 2D run no longer throws away the frames of the last active 3D run, or the reverse.
+- `LaunchStudy.Config.canopyColdIterations` (default 25,000) replaces a hard-coded limit.
+
+### Changed (Live Launch frame density)
+- A frame every 0.25 s by default (was 1 s), plus adaptive frames wherever the airspeed would change by more than 8% between neighbouring frames of the same model (`Config.maxSpeedStep`, relative to the larger airspeed or a quarter of the model's peak, gaps no shorter than 10 ms). Eight frames through the canopy fill (was four), at 0.5 to 1.0 of $t_f$. `CSWARCMOD1E.ork`: 183 frames (was 45).
+- Frames solve in parallel: the body, the fin section and the canopy each run their own warm-start chain on a pool sized by the CPU limit, and spare cores split the canopy descent into blocks warm-started from one cold deployment frame. 183 frames in 22.7 min on 2 cores, against 45 in 18.8 min before. `Listener.frame` may now arrive out of time order and from several threads.
+- *Follow the solver* moves to the end of the unbroken run of solved frames, so it steps forward while frames finish out of order.
+- New *Max airspeed change per frame (%)* control. The frame-interval setting is stored under a new key, so an old saved 1 s does not hide the new default.
+- Integrated results unchanged to the digits reported (apogee 207.2 m, descent 7.81 m/s, peak opening 19.7 N); the rail frames now resolve the low-speed Cd (0.448 at 8.1 m/s).
+- 1 more test in `LaunchTest` (airspeed step between neighbouring frames, frame count against the 1 s schedule); the fill test now wants seven frames inside $t_f$. 94 tests.
+
+### Fixed (Live Launch physics audit, see PHYSICS_AUDIT.md)
+- Fin-section leading edge under-resolved: the first wall face carried Cp 1.35 (the bound is 1) and the section 3 times its friction in pressure drag. The leading-edge spacing now follows the leading-edge radius; four-fin Cd 0.152 to 0.093 smooth, 0.162 to 0.113 rough. Affects the *Rocket* tab too. Fin sections use SIMPLE 0.5 / 0.2, which the fine leading edge needs.
+- Rough-wall SA diverged at a resolved rounded leading edge, where the boundary layer is thinner than the grains; roughness now starts where the leading-edge circle ends (`Settings.roughnessFromX`). The formulation was checked against NASA's Turbulence Modeling Resource and is unchanged.
+- Convergence: a frame now also needs its total x-momentum imbalance under 5% of its drag. The canopy's wall Cd had settled while its wake held 27% of the momentum; canopy C_D0 now 0.782 to 0.785 across the descent (was 0.797 drifting to 0.785). New `FvSolver.xMomentumResidual`, `controlVolumeDrag`, `momentumImbalanceCd`.
+- Rocket-frame drag force on the axial dynamic pressure the CFD solved (was full airspeed).
+- Fin and lug air from OpenRocket's logged temperature and pressure (was ISA at the height above ground).
+- Opening-frame loads at the re-flown airspeed (OpenRocket's instant opening had already slowed the rocket).
+- 3-DOF integrator rebuilt on a `Vehicle` interface: RK4 rail phase, exact time grid, interpolated touchdown, parabolic apogee; finer samples through the opening.
+- Tracers: Ito drift grad K and K = nu_t / 0.7, so a dye stays well mixed.
+- One Sutherland constant throughout.
+- `PhysicsTest`: standard atmosphere, powered ascent, terminal velocity, ballistic arc and wind drift, Pflanz opening, step-size convergence, well-mixed tracers, discrete momentum conservation, fin leading-edge resolution. 93 tests.
+- Results: ascent Cd 0.422 to 0.439 against OpenRocket's 0.436 to 0.445; apogee with the CFD drag 210.2 m against OpenRocket's 208.3 m.
+
+### Changed (Live Launch fidelity)
+- Canopy solved as a thin shell open at the mouth, so the air inside it is part of the solution, with an optional spill hole. Flat-area C_D0 0.786 to 0.796, inside Knacke's measured 0.75 to 0.80 for flat circular canopies; the old closed-body model gave 0.70 and is still selectable. Validated on Hoerner's hemispherical cup (1.587 against 1.42) and hemisphere (1.376 against 1.17). `AxiMesh.Spec.solidRule` lets any thin solid be meshed.
+- Canopy opening follows Knacke: fill time t_f = n D0 / V_s with n = 8, drag area as (t / t_f)^6, with four frames inside the fill. Peak opening load 20.1 N against 25.7 N for an instant opening.
+- Body CFD uses the .ork finish as wall roughness; fins are solved with the planar fin-section CFD at every frame, warm-started.
+- Every frame iterates until Cd settles (0.05% between successive 100-iteration means) instead of a fixed 400 iterations.
+- Base drag anchored to Rigas et al. (J. Fluid Mech. 2014): this solver gives base Cp -0.240 (coarse) and -0.221 (medium) on their blunt-based body at Re_D 1.88e5 against about -0.117 measured; the raw value is kept and exported. Ascent Cd 0.474 to 0.490 against OpenRocket's 0.436 to 0.445 (was 0.506 to 0.537).
+- New `CfdTrajectory`: the flight re-flown in 3-DOF with the CFD drag (thrust, mass, density and wind from OpenRocket; thrust along OpenRocket's attitude in the burn). With OpenRocket's own Cd it reproduces OpenRocket's 6-DOF apogee and flight time within 1.5%. New *Results* tab with the drag breakdown, the re-flown trajectory and the validation table; the CSV gains the breakdown columns and the re-flown trajectory.
+- `LaunchTrajectory` reads OpenRocket's wind log; an event is labelled only on its nearest frame.
+- Docs corrected: under the parachute OpenRocket counts only the canopy's drag, not the body's.
+- 3 more tests in `LaunchTest` (canopy shell watertight, 3-DOF re-flight against OpenRocket, Knacke inflation).
+
 ### Added
+- *Live Launch* sub-tab in the CFD tab (`LaunchTrajectory`, `LaunchStudy`, `LaunchPanel`): flies the `.ork` in OpenRocket and solves a CFD frame every interval (1 s default) and at rail clear, burnout, ejection, deployment, apogee and landing. Body frames use the axisymmetric finite-volume solver at the frame's airspeed and atmosphere, warm-started from the previous frame with velocity, flux and turbulence scaled by the speed ratio and pressure by its square (about 8.5 s a frame instead of 79 s cold). From deployment the inflated canopy is solved as a body of revolution ($D_p = 0.70\,D_0$, crown 0.6 $R_p$ deep, vent at 0.25 $R_p$) and reported on the flat and projected areas with the canopy-only descent rate. Trajectory view with rocket and parachute icons, flight-phase timeline with seek, flow-field playback that can follow the solver as frames arrive, Cd, drag, altitude and airspeed plots against OpenRocket, frames CSV export. *Flight View* (`FlightView`): the CFD heatmap of the *Rocket* tab's flow-field viewer (any quantity, contours, streamlines) around the rocket at its flight angle, or around the canopy with the rocket hanging below, blended in time between solved frames so it changes continuously during playback, with moving tracers (eddy-viscosity random walk in the boundary layer and wake), wheel zoom, and the ground at the pad and touchdown. `FieldView.vertexValues` is shared by both views. 4 tests in `LaunchTest`.
+- The CFD tab is split into *Rocket* and *Live Launch* sub-tabs.
+
+### Added (Fin Lab)
 - *Fin Lab* tab (package `com.arc.sim.fin`) for the WYVERN fin study, split out of the CFD tab. One fin turning about its hinge, laminar, Spalart-Allmaras or transitional (SA-BCM, with the freestream turbulence intensity as an input), static sweeps and commanded motions (sine, servo step, doublet), CSV export.
   - 2D section model: rotating-frame Navier-Stokes on a body-fitted O-grid (`OMesh2D`, `AerofoilSolver`, `AerofoilStudy`) against a Hess-Smith panel method and Theodorsen/Wagner theory. Point-vortex far field from the enclosed circulation, Venkatakrishnan limiter, a 480 × 180 preset and a 40-chord far field on the fine meshes.
   - 3D model: the right-triangular fin on a reflection plane or no-slip wall, turning about a hinge axis normal to the wall (`FinPlanform`, `FinMesh3D`, `FinSolver3D`, `FinStudy3D`). Sheared H-grid fitted to the fin's faces, alternating-direction line solvers, chordwise and crossflow slices, surface Cp, spanwise loading and centre of pressure. Vortex-lattice reference with the wall image (`VortexLattice`).

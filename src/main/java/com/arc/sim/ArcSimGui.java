@@ -72,7 +72,10 @@ public class ArcSimGui extends JFrame {
                 appendLog(tagLines(text));
             }
         };
-        tabs.addTab("CFD", new com.arc.sim.cfd.CfdPanel(cfdHost));
+        JTabbedPane cfdTabs = new JTabbedPane();
+        cfdTabs.addTab("Rocket", new com.arc.sim.cfd.CfdPanel(cfdHost));
+        cfdTabs.addTab("Live Launch", new com.arc.sim.cfd.LaunchPanel(cfdHost));
+        tabs.addTab("CFD", cfdTabs);
         tabs.addTab("Fin Lab", new com.arc.sim.fin.FinLabPanel(cfdHost));
 
         log.setEditable(false);

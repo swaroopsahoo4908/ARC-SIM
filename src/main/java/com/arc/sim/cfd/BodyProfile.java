@@ -13,6 +13,8 @@ public final class BodyProfile {
     public final double baseRadius;
     public final double refArea;
     public final List<Double> joints = new ArrayList<>();
+    /** A thin shell open at x = 0 (a parachute canopy): the profile is its outer surface, with fluid inside. */
+    public boolean hollow;
     private final double[] xs, rs;
 
     public BodyProfile(double[] xs, double[] rs) {

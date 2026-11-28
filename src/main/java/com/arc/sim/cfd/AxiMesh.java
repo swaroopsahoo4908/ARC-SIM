@@ -42,6 +42,16 @@ public final class AxiMesh {
         public boolean smoothTipRamp = false;
         /** Planar flat-plate test: the symmetry line y = 0 is a no-slip wall for x in [0, plateLength]. */
         public double plateLength = 0;
+        /**
+         * Optional solid region that replaces the default rule (inside the profile between x = 0 and L). Lets a
+         * thin shell such as a parachute canopy be meshed with fluid on both sides of it.
+         */
+        public SolidRule solidRule;
+    }
+
+    /** Decides whether a cell is solid from its centroid, its extents in x and r, and whether it lies below the body line. */
+    public interface SolidRule {
+        boolean solid(double x, double r, double dx, double dr, boolean belowBodyLine);
     }
 
     public final Spec spec;
@@ -118,7 +128,10 @@ public final class AxiMesh {
                 rc[c] = cr;
                 vol[c] = axisym ? a * Math.max(cr, 1e-12) : a;
                 double xm = 0.5 * (xv[i] + xv[i + 1]);
-                solid[c] = j < jb && xm > 0 && xm < L && s.plateLength <= 0;
+                if (s.solidRule != null) {
+                    double dr = 0.5 * (rv[i][j + 1] - rv[i][j] + rv[i + 1][j + 1] - rv[i + 1][j]);
+                    solid[c] = s.solidRule.solid(cx, cr, xv[i + 1] - xv[i], dr, j < jb);
+                } else solid[c] = j < jb && xm > 0 && xm < L && s.plateLength <= 0;
             }
         }
         buildFaces();

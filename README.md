@@ -79,6 +79,70 @@ Pick *Model: Full 3D, fins in the mesh* in the finite-volume box. (For one contr
 
 The 3D runs above stopped well short of convergence because they ran on a 2-core test machine; on a 4-fin rocket the half-rocket case needs a few thousand iterations, which is hours on a desktop. Treat the 3D normal force as provisional until a converged run has been checked against the fast solver and OpenRocket. Base drag is the least certain number in every method. Steady RANS behind a blunt base converges slowly: both solvers needed about 10,000 iterations for the base value to settle (at 4,000 it is still about 2% high), so the default is 8,000 and the solver reports forces averaged over the last window. Hoerner's correlation, used by the fast solver, gives about a third of the RANS base drag for this body and OpenRocket sits between the two. Treat absolute Cd as good to about 15% and differences between designs as much more reliable.
 
+### Live Launch
+
+The CFD tab now has two sub-tabs, *Rocket* (everything above) and *Live Launch*. *Live Launch* flies the loaded `.ork` in OpenRocket, then runs a CFD frame at every interval of the flight (0.25 s by default) and at each flight event: rail clear, burnout, ejection, deployment, apogee and landing. Where the airspeed moves fast it adds frames until no two neighbouring frames of the same model differ in airspeed by more than 8% (of the larger airspeed, or of a quarter of that model's peak, whichever is more, so the first few m/s off the pad don't eat a dozen solves). On `CSWARCMOD1E.ork` that is 183 frames: 49 on the rocket, 132 under the parachute, with 21 of the rocket frames packed into the first 1.4 s of the boost. Frames play back on a trajectory view (altitude against downrange at equal scale, rocket icon pitched to the flight angle, flame while thrust is above 0.5 N, parachute icon after deployment) beside the flow field of the current frame. A timeline under both shows the flight phases, the events, and which frames are solved; click or drag it to seek. The body, the fin section and the canopy are solved on separate threads (up to the *CPU Limit* setting). Each keeps its own warm-start chain in time order, so a frame's answer does not depend on how many cores ran it. The canopy chain starts from one cold solution at deployment and, when cores are free, splits the rest of the descent into blocks that each warm-start from it. With *Follow the solver while it runs* on, playback moves to the end of the unbroken run of solved frames from launch, so it steps forward even though frames finish out of order. *Plots* shows Cd, drag force, altitude and airspeed against time with OpenRocket alongside, and *Export Frames CSV* writes `OpenRocket/CFD/live_launch_frames.csv`.
+
+*Flight View* puts the vehicle inside its CFD field. It uses the same heatmap as the *Rocket* tab's flow-field viewer (velocity magnitude, axial velocity, pressure coefficient or eddy-viscosity ratio, on the same colour scales, with contour lines and optional streamlines), mirrored about the axis and rotated onto OpenRocket's flight angle. Up to deployment the rocket is drawn from the `.ork` at that angle, with the flame while the motor burns. From deployment it is the inflated canopy, with the shroud lines and the rocket hanging below. Between two solved frames on the same mesh the field is blended linearly in time, so the heatmap changes continuously as the launch plays. The view prints the blend weights and the two frame times, and it never blends across a frame that has not been solved yet. Each screen pixel keeps its mesh cell and bilinear weights, so recolouring for a new blend weight costs one pass over the raster.
+
+Moving tracers ride on top. They follow the frame's cell velocity, rescaled to the current airspeed and slowed by the factor the view prints (about 20× under the parachute, 40× to 50× in boost). In the boundary layer and wake each tracer also takes a random walk with diffusivity equal to the local eddy viscosity $\nu_t$, which is how the RANS solution models the turbulent mixing it does not resolve. The mouse wheel zooms in on the vehicle (up to 12×) and a double-click resets. The ground scrolls into view on the pad and over the last few metres before touchdown, when the view zooms out to the whole system.
+
+Each frame uses one of two models.
+- Rail, boost and coast: the axisymmetric finite-volume solver on the body at the frame's airspeed (OpenRocket's Mach times speed of sound, times $\cos\alpha$), with density and viscosity from the frame's atmosphere (Sutherland's law) and the `.ork` finish as sand-grain roughness (Aupoix-Spalart rough-wall SA; 150 µm on `CSWARCMOD1E.ork`). The fins are solved as the planar fin section at the mean aerodynamic chord, the same case the *Rocket* tab runs, with the leading edge resolved to a small fraction of its radius and the roughness starting where the leading-edge circle ends (see `PHYSICS_AUDIT.md` §9 and §10); lugs and rail buttons come from the fast model. The first frame starts cold. The rest start from the previous frame's field rescaled to the new speed: with $r = U_\text{new}/U_\text{old}$, velocity, face flux, $\tilde\nu$ and $\nu_t$ scale by $r$ and pressure by $r^2$. A frame stops when the mean Cd over the last 100 iterations differs from the 100 before by less than 0.05% and its total x-momentum imbalance is under 5% of its drag; the second test matters for the canopy, whose wall force settles long before its wake does. The force on the rocket uses the dynamic pressure of the axial speed the CFD solved.
+- Deployment to landing: the inflated canopy as a thin shell of revolution, open at the mouth, so the air inside the canopy is solved along with the wake. The inflated diameter is $D_p = 0.70\,D_0$ (flat circular canopies run $D_p/D_0 = 0.67$ to $0.70$ in Knacke, *Parachute Recovery Systems Design Manual*, NWC TP 6575, 1991), and the crown is a half ellipsoid $0.6\,R_p$ deep with an optional spill hole at the apex. The mesh hugs the outer crown, and the cloth is a band of solid cells at least $0.02\,R_p$ thick and never less than about 1.6 cells across, so it is watertight on any mesh (a test walks 60 paths through it). The domain is sized in canopy radii (8 upstream, 24 in the wake, 10 to the far field). The panel reports Cd on the projected area and on the flat area $\pi D_0^2/4$, which is how OpenRocket and manufacturers quote it. *Canopy model* switches back to the older closed-body canopy.
+- Canopy opening: the canopy fills over Knacke's fill time $t_f = n\,D_0/V_s$ with $n = 8$ for a solid flat circular canopy, its drag area growing as $(t/t_f)^6$ (the solid-cloth exponent in NSWC TR 86-142). Eight frames fall inside the fill, at 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95 and 1.0 of $t_f$, which puts them at 1.6%, 4.7%, 12%, 26%, 38%, 53%, 74% and 100% of the full drag area, and the opening load in each is the CFD canopy drag times that fraction. Set the fill constant to 0 for OpenRocket's instant opening.
+
+Pad frames and frames below 2 m/s airspeed are shown as still air.
+
+#### Base drag, and why it is anchored
+
+Steady RANS over-predicts the suction behind a blunt base, because it cannot shed the unsteady vortices that pump the base region in a real wake. To size the error, this solver was run on the body Rigas, Oxlade, Morgans and Morrison measured at Imperial College ("Low-dimensional dynamics of a turbulent axisymmetric wake", *J. Fluid Mech.* 2014): a blunt-based body of revolution, $D$ = 196.5 mm, $L/D$ = 6.48, $Re_D = 1.88\times10^5$, turbulent at separation, meshed with the rocket recipe. They measured a nearly uniform base $C_p$ of about $-0.11$ to $-0.12$; the solver gives $-0.240$ on the coarse mesh and $-0.221$ on the medium one. The rocket at 4.5 s flies at $Re_D = 1.85\times10^5$, so the same factor applies: with *Anchor base pressure to wind-tunnel data* on (the default), each frame's base drag is scaled by $-0.117/C_{p,\text{CFD}}$ for its mesh (0.49 coarse, 0.53 medium). The raw base drag is logged beside the anchored value and exported in the CSV. For reference, OpenRocket uses $C_{p_b} = -(0.12 + 0.13M^2)$ on the full base (`BarrowmanCalculator.calculateBaseCD`), which happens to sit on the measured value, and Hoerner's correlation $C_{D_b} = 0.029/\sqrt{C_{D_f}}$ gives about 0.07 here, which is too low for this body.
+
+#### Re-flying the trajectory with the CFD drag
+
+Once every frame is solved, the flight is flown again in a point-mass 3-DOF model (`CfdTrajectory`): thrust and mass from OpenRocket's run against time, air density from its run against altitude, and its logged wind projected on the downrange axis and averaged in 5 m altitude bands (OpenRocket forms airspeed as velocity plus its wind vector, so the air moves against that vector). The rocket rides the rail, then flies with its thrust along OpenRocket's logged attitude during the burn and its drag along the relative wind, and the canopy deploys at OpenRocket's deployment time, since an ejection charge fires on a timer. RK4 at 5 ms. Flying OpenRocket's own Cd through this model lands within 1.5% of OpenRocket's 6-DOF apogee and flight time, which is the model's own error. The *Results* tab lists OpenRocket, the 3-DOF with OpenRocket's Cd, the 3-DOF with the CFD drag, and OpenRocket's figures scaled by the CFD/OpenRocket ratio from the same 3-DOF model, which cancels most of that error.
+
+#### Results on `CSWARCMOD1E.ork`
+
+Wind 3 m/s, 15 °C, 1013 mbar, coarse mesh, defaults: 183 frames in 22.7 minutes on 2 cores (the cold body and fin frame 468 s for 12,300 iterations, warm rocket frames 20 to 28 s of solver time split over the two threads, the cold canopy frame 442 s for 21,000 iterations, warm canopy frames about 5 s). The previous default, a frame a second, solved 45 frames in 18.8 minutes on one thread. Denser frames did not move the integrated answers: apogee, descent rate, flight time and peak opening load agree with the 45-frame run to the last digit shown, which says the drag curve between the old frames was already close to linear in time. What they add is a resolved low-speed end of the boost (Cd 0.448 at 8.1 m/s on the rail, which the old schedule never sampled) and a twelve-point opening curve.
+
+| Quantity | Live Launch CFD | OpenRocket |
+|---|---|---|
+| Ascent Cd, rail clear to apogee | 0.422 to 0.439 (0.448 at 8.1 m/s on the rail) | 0.436 to 0.445 |
+| Body friction (rough wall) | 0.180 to 0.192 | |
+| Base drag | 0.083 to 0.085 anchored (raw CFD 0.170 to 0.174) | 0.122 |
+| Fins (fin-section CFD) plus lugs and buttons | 0.153 to 0.160 | |
+| 18 in. canopy $C_{D0}$, on the flat area | 0.782 to 0.785 (1.60 projected) | 0.80 |
+| Opening load at 12%, 26%, 53%, 74%, 100% of the drag area | 2.8, 6.0, 11.6, 15.5, 19.5 N; peak 19.7 N (Knacke fill, $t_f$ = 0.207 s) | 25.2 N, instant opening, same 3-DOF model |
+| Apogee | 207.2 m in 3-DOF; 210.2 m as OpenRocket × CFD ratio | 208.3 m (6-DOF); 205.3 m (3-DOF) |
+| Descent rate, last 30% of the descent | 7.81 m/s | 7.73 m/s |
+| Flight time | 35.0 s in 3-DOF; 35.3 s as OpenRocket × ratio | 35.2 s |
+
+Under the parachute OpenRocket counts only the canopy's drag (`BasicLandingStepper.computeCD`), so both descent rates are canopy-only.
+
+#### Validation
+
+| Case | This solver | Measured |
+|---|---|---|
+| Hemispherical cup, open side into the flow, $Re = 1.3\times10^5$ | 1.587 | 1.42 (Hoerner, *Fluid-Dynamic Drag*) |
+| Hemisphere, flat face forward | 1.376 | 1.17 (Hoerner) |
+| Flat disk | 1.42 | 1.17 (Hoerner) |
+| Flat circular canopy $C_{D0}$, shell model, 0.6 R crown, coarse / medium / fine grid | 0.783 / 0.787 / 0.792 | 0.75 to 0.80 (Knacke) |
+| Blunt-based body of revolution, base $C_p$, coarse / medium | $-0.240$ / $-0.221$ | about $-0.117$ (Rigas et al. 2014) |
+| 3-DOF re-flight with OpenRocket's Cd: apogee, flight time | 205.3 m, 34.9 s | 208.3 m, 35.2 s (OpenRocket 6-DOF) |
+
+Every model in this pipeline was also checked against closed-form solutions, conservation laws, flat-plate correlations and grid and iteration convergence; the checks, the defects they found and the fixes are in [`PHYSICS_AUDIT.md`](PHYSICS_AUDIT.md).
+
+The bluff-body cases run 12 to 21% high, which is steady RANS's known bias. The canopy is left as computed, since the whole canopy lands inside Knacke's measured range. The base is anchored because its error is a factor of two, and there is a measured case at the rocket's Reynolds number.
+
+Limits:
+- Each frame is quasi-steady: a converged flow at that instant's speed, with no unsteady or added-mass effects.
+- No exhaust plume. During the burn the base carries power-off base drag, as in OpenRocket, which overstates it.
+- The body is axisymmetric at zero angle of attack. Weathercocking on the rail and any coning are not in the flow field, though $\cos\alpha$ sets the axial speed.
+- The canopy is rigid at its fully inflated shape; during the fill the drag area follows Knacke's law but the field drawn is the open canopy's. There is no overinflation, so the peak opening load is a lower bound (the canopy's mass ratio, 0.114, is close to the infinite-mass regime). The cloth is impermeable, and the shroud lines and the rocket hanging below are not in the mesh.
+- The canopy $C_{D0}$ moves 1.2% across three grids without settling into the asymptotic range; treat it as uncertain by at least that much.
+- The 3-DOF re-flight takes the CFD drag at the frames' (OpenRocket's) airspeeds. Cd changes little with Reynolds number here, so one pass is enough.
+
 ### Fin Lab
 
 *Fin Lab* is its own tab (package `com.arc.sim.fin`), the simulation side of the WYVERN fin study: the four sections (2.4 mm flat plate, 6% double wedge, NACA 0006, NACA 0012) on a right-triangular fin, 60 mm root, heights 20 to 40 mm, hinged at 45%, 11 m/s. It has two models.
@@ -88,6 +152,8 @@ The 3D runs above stopped well short of convergence because they ran on a 2-core
 *3D fin on a wall* (tens of minutes to hours) solves the actual triangular fin on a reflection plane (`FinMesh3D`, `FinSolver3D`), so the tip vortex, the swept leading edge and any leading-edge vortex are in the flow. The fin turns about a hinge axis normal to the wall at 45% of the root chord.
 
 Both use the same formulation. The mesh turns with the fin, and the equations are solved for the absolute velocity in the rotating frame: the frame rate $\omega = -\dot\delta$ gives a source $-\boldsymbol{\Omega}\times\mathbf{U}$, convective fluxes are taken relative to the grid velocity $\boldsymbol{\Omega}\times\mathbf{r}$, and the fin surface moves at $\boldsymbol{\Omega}\times\mathbf{r}$. The freestream is turned into fin axes, $U_\infty(\cos\delta\,\mathbf{i} + \sin\delta\,\mathbf{j})$. In 3D the rotation axis is normal to the wall, so the wall maps onto itself as the fin turns. Time stepping is BDF2 with PIMPLE outer iterations, SIMPLEC pressure correction with Rhie-Chow fluxes, and upwind convection with a Venkatakrishnan-limited linear correction.
+
+The *Flow Field* tab keeps the frames of the last eight runs, 2D and 3D, in its *Run* picker. Picking one switches the viewer to the 2D section or the 3D fin as needed, and keeps playing if it was playing. Switching the *Model* between 2D and 3D also brings up the latest run of that kind.
 
 Flow models:
 - *Laminar*: the Navier-Stokes equations with no model.
@@ -154,7 +220,7 @@ At 30% turbulence and 5 m/s wind, different seeds move apogee by about 6.5 m (st
 
 ## Building and testing
 
-`mvn test` runs 77 tests (unit tests, the CFD and Fin Lab validation cases, and end-to-end sweep runs on a 12-combination grid; the physics and sweep tests need `OpenRocket/CSWARCMOD1E.ork` and skip themselves if it is missing). `mvn package` builds the shaded jar.
+`mvn test` runs 94 tests (unit tests, the CFD, Live Launch and Fin Lab validation cases, and end-to-end sweep runs on a 12-combination grid; the physics and sweep tests need `OpenRocket/CSWARCMOD1E.ork` and skip themselves if it is missing). `mvn package` builds the shaded jar.
 
 ## Settings file
 

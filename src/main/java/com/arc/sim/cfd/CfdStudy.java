@@ -161,6 +161,11 @@ public final class CfdStudy {
     }
 
     public AxiMesh bodyMesh(double velocity, double nu, Density d, double yPlus) {
+        return bodyMeshFor(body, velocity, nu, d, yPlus);
+    }
+
+    /** The rocket-body mesh recipe for any body of revolution (also used by the validation cases). */
+    public static AxiMesh bodyMeshFor(BodyProfile body, double velocity, double nu, Density d, double yPlus) {
         AxiMesh.Spec sp = new AxiMesh.Spec();
         sp.profile = body::radius;
         sp.bodyLength = body.length;
@@ -177,6 +182,11 @@ public final class CfdStudy {
 
     /** Planar mesh around the upper half of the fin section at the mean aerodynamic chord. */
     public AxiMesh finSectionMesh(FinSpec f, double velocity, double nu, Density d, double yPlus) {
+        return finSectionMeshFor(f, velocity, nu, d, yPlus);
+    }
+
+    /** Planar mesh of the fin section at the mean aerodynamic chord (upper half, symmetric about the chord line). */
+    public static AxiMesh finSectionMeshFor(FinSpec f, double velocity, double nu, Density d, double yPlus) {
         double c = f.mac();
         AxiMesh.Spec sp = new AxiMesh.Spec();
         sp.axisymmetric = false;
@@ -189,7 +199,13 @@ public final class CfdStudy {
         sp.lowerCells = Math.max(10, d.lower - 6);
         sp.upperCells = d.upper - 10;
         sp.clusterX.add(f.flatFraction * c);
-        sp.tipSpacing = 1.5e-3 * d.spacing;
+        // The leading edge is a circle of radius t/2 (1.5 mm on a 3 mm fin): the first columns must be a small fraction
+        // of that radius, or the stagnation pressure lands on one near-vertical face and the section carries a
+        // spurious pressure drag. Refining from 0.234 mm to 0.004 mm on CSWARCMOD1E's fin took the per-side Cd from
+        // 0.0117 to 0.0072 and the peak Cp from 1.35 to 1.02 (it cannot exceed 1); 1.6e-3 radii per spacing unit is the
+        // finest of those steps.
+        double leRadius = 0.5 * f.thickness / c;
+        sp.tipSpacing = Math.min(1.5e-3, 1.6e-3 * leRadius) * d.spacing;
         sp.baseSpacing = 2e-3 * d.spacing;
         sp.bodyMaxSpacing = 1.2e-2 * d.spacing;
         sp.farMaxSpacing = 0.15;
@@ -280,7 +296,7 @@ public final class CfdStudy {
             FvSolver.Settings fs = fvSettings(velocity, nu, Math.max(1, s.maxIterations * 2 / 3), true, fins.mac(), fins.mac());
             fs.secondOrder = secondOrder;
             fs.roughness = s.roughness;
-            applyAlgorithm(fs);
+            finSectionRelaxation(fs, fins);
             log.accept(String.format(Locale.ROOT, "Fin section (mean chord %.1f mm, planar): %d x %d cells.%n",
                     fins.mac() * 1000, fm.ni, fm.nj));
             FvSolver fsol = new FvSolver(fm, fs);
@@ -305,6 +321,23 @@ public final class CfdStudy {
     }
 
     /** SIMPLEC (consistent) with its usual relaxation, or plain SIMPLE. */
+    /**
+     * Relaxation for the fin section: plain SIMPLE at 0.5 / 0.2 with 600 first-order iterations. The finely resolved
+     * leading edge makes the SIMPLEC settings diverge; the converged answer does not depend on the relaxation.
+     */
+    static void finSectionRelaxation(FvSolver.Settings s) {
+        finSectionRelaxation(s, null);
+    }
+
+    /** As above, and with roughness starting where the fin's leading-edge circle ends (see Settings.roughnessFromX). */
+    static void finSectionRelaxation(FvSolver.Settings s, FinSpec f) {
+        if (f != null) s.roughnessFromX = 0.5 * f.thickness;
+        s.consistent = false;
+        s.relaxU = 0.5;
+        s.relaxP = 0.2;
+        s.firstOrderIterations = Math.max(s.firstOrderIterations, 600);
+    }
+
     static void applyAlgorithm(FvSolver.Settings s) {
         s.consistent = CfdStudyHooks.CONSISTENT.get();
         if (s.consistent) {
