@@ -1,44 +1,547 @@
 {
- "source": "ARC_V2_1.zip (Onshape, STEP AP242, millimetres)",
+ "source": "ARC_V2_1.zip rev 2026-12-04 (Onshape, STEP AP242, millimetres): nose_cone, upper, mid, lower_body, motor_mount, retainer_cap, fin_1..4",
  "material": {
   "name": "Bambu Lab PLA Basic",
   "densityGcm3": 1.24,
   "reference": "Bambu Lab, PLA Basic Technical Data Sheet V2.0, ISO 1183"
  },
- "assumption": "Per-part mass is CAD volume x 1.24 g/cm3 (raw, 332.76 g total), then every part is scaled by measured/raw so the printed parts total the weighed 306 g (scale 0.9196, effective density 1.140 g/cm3). PLA Aero: weighed 180.6 g (ratio 0.5902 to PLA Basic). No electronics, ballast, motor or recovery gear included.",
- "totalLengthMm": 735.0,
- "rawCadMassG": 332.76,
- "measuredPrintedMassG": 306.0,
- "measuredPrintedMassAeroG": 180.6,
+ "assumption": "Per-part mass = extruded volume x material factor. Extruded volume comes from slicing each part at 0.20 mm in its print orientation with Bambu Studio 0.20 mm Standard settings (2 walls, 5 top / 3 bottom layers, 15% sparse infill): walls and solid layers count fully, sparse regions at 15%. The same model applied to the V2 parts reproduces the 306 g PLA Basic weigh-in at 1.2406 g/cm3 (TDS filament density 1.24) and gives 0.7322 g/cm3 for the 180.6 g PLA Aero weigh-in. CG = centroid of the extruded material. Electronics, payload, recovery gear, ballast and motor are not included.",
+ "totalLengthMm": 726.84,
+ "rawCadMassG": 335.46,
+ "estimatedPrintedMassG": 308.34,
+ "estimatedPrintedMassAeroG": 181.97,
+ "materialFactorGcm3": {
+  "basic": 1.2406,
+  "aero": 0.7322
+ },
+ "calibration": {
+  "v2ExtrudedCm3": 246.65,
+  "weighedBasicG": 306.0,
+  "weighedAeroG": 180.6
+ },
  "nose": {
   "lengthMm": 152.0,
   "baseRadiusMm": 27.0,
-  "thicknessMm": 1.85,
-  "shape": "ellipsoid"
+  "thicknessMm": 1.3,
+  "profileFromTipMm": [
+   [
+    149.5,
+    27.0
+   ],
+   [
+    147.0,
+    26.995
+   ],
+   [
+    144.5,
+    26.982
+   ],
+   [
+    142.0,
+    26.962
+   ],
+   [
+    139.5,
+    26.934
+   ],
+   [
+    137.0,
+    26.898
+   ],
+   [
+    134.5,
+    26.855
+   ],
+   [
+    132.0,
+    26.805
+   ],
+   [
+    129.5,
+    26.747
+   ],
+   [
+    127.0,
+    26.68
+   ],
+   [
+    124.5,
+    26.606
+   ],
+   [
+    122.0,
+    26.525
+   ],
+   [
+    119.5,
+    26.435
+   ],
+   [
+    117.0,
+    26.338
+   ],
+   [
+    114.5,
+    26.231
+   ],
+   [
+    112.0,
+    26.118
+   ],
+   [
+    109.5,
+    25.996
+   ],
+   [
+    107.0,
+    25.866
+   ],
+   [
+    104.5,
+    25.727
+   ],
+   [
+    102.0,
+    25.58
+   ],
+   [
+    99.5,
+    25.424
+   ],
+   [
+    97.0,
+    25.258
+   ],
+   [
+    94.5,
+    25.084
+   ],
+   [
+    92.0,
+    24.9
+   ],
+   [
+    89.5,
+    24.707
+   ],
+   [
+    87.0,
+    24.503
+   ],
+   [
+    84.5,
+    24.29
+   ],
+   [
+    82.0,
+    24.066
+   ],
+   [
+    79.5,
+    23.832
+   ],
+   [
+    77.0,
+    23.587
+   ],
+   [
+    74.5,
+    23.33
+   ],
+   [
+    72.0,
+    23.062
+   ],
+   [
+    69.5,
+    22.782
+   ],
+   [
+    67.0,
+    22.49
+   ],
+   [
+    64.5,
+    22.184
+   ],
+   [
+    62.0,
+    21.865
+   ],
+   [
+    59.5,
+    21.532
+   ],
+   [
+    57.0,
+    21.184
+   ],
+   [
+    54.5,
+    20.82
+   ],
+   [
+    52.0,
+    20.44
+   ],
+   [
+    49.5,
+    20.043
+   ],
+   [
+    47.0,
+    19.628
+   ],
+   [
+    44.5,
+    19.192
+   ],
+   [
+    42.0,
+    18.737
+   ],
+   [
+    39.5,
+    18.258
+   ],
+   [
+    37.0,
+    17.756
+   ],
+   [
+    34.5,
+    17.227
+   ],
+   [
+    32.0,
+    16.668
+   ],
+   [
+    29.5,
+    16.079
+   ],
+   [
+    27.0,
+    15.453
+   ],
+   [
+    24.5,
+    14.788
+   ],
+   [
+    22.0,
+    14.076
+   ],
+   [
+    19.5,
+    13.311
+   ],
+   [
+    17.0,
+    12.484
+   ],
+   [
+    14.5,
+    11.58
+   ],
+   [
+    12.0,
+    10.581
+   ],
+   [
+    9.5,
+    9.456
+   ],
+   [
+    7.0,
+    8.151
+   ],
+   [
+    4.5,
+    6.563
+   ],
+   [
+    2.0,
+    4.394
+   ],
+   [
+    1.0,
+    3.112
+   ],
+   [
+    0.5,
+    2.202
+   ],
+   [
+    0.1,
+    0.986
+   ]
+  ]
  },
  "upper": {
-  "lengthMm": 163.0,
+  "lengthMm": 160.0,
   "radiusMm": 27.0,
-  "thicknessMm": 0.85
+  "thicknessMm": 0.84
  },
  "transition": {
-  "lengthMm": 115.0,
+  "lengthMm": 114.84,
   "foreRadiusMm": 27.0,
   "aftRadiusMm": 33.0,
-  "thicknessMm": 0.85
+  "thicknessMm": 0.84,
+  "profileFromForeEndMm": [
+   [
+    114.34,
+    32.999
+   ],
+   [
+    112.34,
+    32.994
+   ],
+   [
+    110.34,
+    32.981
+   ],
+   [
+    108.34,
+    32.962
+   ],
+   [
+    106.34,
+    32.934
+   ],
+   [
+    104.34,
+    32.9
+   ],
+   [
+    102.34,
+    32.858
+   ],
+   [
+    100.34,
+    32.808
+   ],
+   [
+    98.34,
+    32.753
+   ],
+   [
+    96.34,
+    32.689
+   ],
+   [
+    94.34,
+    32.619
+   ],
+   [
+    92.34,
+    32.541
+   ],
+   [
+    90.34,
+    32.456
+   ],
+   [
+    88.34,
+    32.364
+   ],
+   [
+    86.34,
+    32.264
+   ],
+   [
+    84.34,
+    32.157
+   ],
+   [
+    82.34,
+    32.043
+   ],
+   [
+    80.34,
+    31.922
+   ],
+   [
+    78.34,
+    31.793
+   ],
+   [
+    76.34,
+    31.657
+   ],
+   [
+    74.34,
+    31.513
+   ],
+   [
+    72.34,
+    31.363
+   ],
+   [
+    70.34,
+    31.205
+   ],
+   [
+    68.34,
+    31.041
+   ],
+   [
+    66.34,
+    30.868
+   ],
+   [
+    64.34,
+    30.687
+   ],
+   [
+    62.34,
+    30.497
+   ],
+   [
+    60.34,
+    30.301
+   ],
+   [
+    58.34,
+    30.101
+   ],
+   [
+    56.34,
+    29.902
+   ],
+   [
+    54.34,
+    29.706
+   ],
+   [
+    52.34,
+    29.51
+   ],
+   [
+    50.34,
+    29.313
+   ],
+   [
+    48.34,
+    29.142
+   ],
+   [
+    46.34,
+    28.972
+   ],
+   [
+    44.34,
+    28.802
+   ],
+   [
+    42.34,
+    28.641
+   ],
+   [
+    40.34,
+    28.497
+   ],
+   [
+    38.34,
+    28.353
+   ],
+   [
+    36.34,
+    28.21
+   ],
+   [
+    34.34,
+    28.086
+   ],
+   [
+    32.34,
+    27.968
+   ],
+   [
+    30.34,
+    27.851
+   ],
+   [
+    28.34,
+    27.738
+   ],
+   [
+    26.34,
+    27.646
+   ],
+   [
+    24.34,
+    27.555
+   ],
+   [
+    22.34,
+    27.463
+   ],
+   [
+    20.34,
+    27.382
+   ],
+   [
+    18.34,
+    27.311
+   ],
+   [
+    16.34,
+    27.247
+   ],
+   [
+    14.34,
+    27.191
+   ],
+   [
+    12.34,
+    27.142
+   ],
+   [
+    10.34,
+    27.103
+   ],
+   [
+    8.34,
+    27.069
+   ],
+   [
+    6.34,
+    27.04
+   ],
+   [
+    4.34,
+    27.019
+   ],
+   [
+    2.34,
+    27.006
+   ],
+   [
+    0.34,
+    27.001
+   ],
+   [
+    0.34,
+    27.001
+   ]
+  ]
  },
  "lower": {
-  "lengthMm": 305.0,
+  "lengthMm": 300.0,
   "radiusMm": 33.0,
-  "thicknessMm": 1.26
+  "thicknessMm": 1.11,
+  "note": "mid straight 110 mm at 0.84 mm wall + lower 190 mm at 1.26 mm"
  },
  "fin": {
   "count": 4,
   "rootChordMm": 130.0,
-  "tipChordMm": 55.2,
+  "tipChordMm": 55.0,
   "sweepMm": 55.0,
   "heightMm": 70.0,
-  "thicknessMm": 2.4,
+  "thicknessMm": 2.66,
+  "rootThicknessMm": 2.41,
+  "tipThicknessMm": 3.0,
   "azimuthsDeg": [
    45,
    135,
@@ -51,71 +554,84 @@
   "boreRadiusMm": 14.75,
   "lengthMm": 118.75,
   "aftOffsetMm": -12.0,
-  "motorOverhangMm": 10.5
+  "motorOverhangMm": 12.0,
+  "forwardStopFromAftMm": 102.0
  },
  "railButtons": {
   "centersFromAftMm": [
-   37.5,
-   172.5
+   40.0,
+   175.0
   ],
-  "lengthMm": 25.0,
-  "protrusionMm": 6.44,
-  "azimuthDeg": 0
+  "lengthMm": 24.3,
+  "protrusionMm": 6.2,
+  "azimuthDeg": 180
  },
  "parts": [
   {
    "id": "nose",
    "name": "Nose cone",
    "orComponent": "NoseCone",
-   "volumeMm3": 27085.0,
-   "massG": 33.59,
-   "cgFromNoseTipMm": 83.9,
-   "note": "ellipsoid, 152 mm, base r 27.0 mm"
+   "volumeMm3": 27098.2,
+   "extrudedVolumeMm3": 26964.2,
+   "massG": 33.45,
+   "massAeroG": 19.74,
+   "cgFromNoseTipMm": 84.33,
+   "note": "ellipsoid-like, 152 mm, base r 27.0 mm, threaded socket for the upper"
   },
   {
    "id": "upper",
-   "name": "Upper airframe (incl. bulkhead ring and spigots)",
+   "name": "Upper airframe (incl. threaded shoulder, coupler and conical bulkhead)",
    "orComponent": "BodyTube \"Upper\"",
-   "volumeMm3": 39468.2,
-   "massG": 48.94,
-   "cgFromNoseTipMm": 250.34,
-   "note": "r 27.0 mm, 163 mm exposed, 0.85 mm wall"
+   "volumeMm3": 39251.1,
+   "extrudedVolumeMm3": 38680.1,
+   "massG": 47.99,
+   "massAeroG": 28.32,
+   "cgFromNoseTipMm": 246.48,
+   "note": "r 27.0 mm, 160 mm exposed, 0.84 mm wall"
   },
   {
    "id": "transition",
-   "name": "Mid section, transition half",
+   "name": "Mid section, transition half (incl. shock cord plate)",
    "orComponent": "Transition",
-   "volumeMm3": 20231.1,
-   "massG": 25.09,
-   "cgFromNoseTipMm": 375.38,
-   "note": "115 mm, r 27.0 -> 33.0 mm"
+   "volumeMm3": 19776.6,
+   "extrudedVolumeMm3": 19599.6,
+   "massG": 24.32,
+   "massAeroG": 14.35,
+   "cgFromNoseTipMm": 372.68,
+   "note": "114.84 mm, r 27.0 -> 33.0 mm"
   },
   {
    "id": "lower",
-   "name": "Lower airframe + mid straight half (rail buttons included)",
+   "name": "Mid straight half + lower airframe (rail guides, fin slots, coupler)",
    "orComponent": "BodyTube \"Lower\"",
-   "volumeMm3": 77263.3,
-   "massG": 95.81,
-   "cgFromNoseTipMm": 586.49,
-   "note": "r 33.0 mm, 305 mm"
+   "volumeMm3": 77267.1,
+   "extrudedVolumeMm3": 75601.5,
+   "massG": 93.79,
+   "massAeroG": 55.36,
+   "cgFromNoseTipMm": 580.44,
+   "note": "r 33.0 mm, 110 + 190 mm exposed"
   },
   {
    "id": "fins",
-   "name": "Fins x4 (airfoil, 2.4 mm)",
+   "name": "Fins x4 (through-the-wall, 2.41 -> 3.00 mm)",
    "orComponent": "TrapezoidFinSet",
-   "volumeMm3": 62176.6,
-   "massG": 77.1,
-   "cgFromNoseTipMm": 668.31,
-   "note": "root 130 / tip 55.2 / sweep 55 / height 70 mm"
+   "volumeMm3": 64970.0,
+   "extrudedVolumeMm3": 49691.5,
+   "massG": 61.65,
+   "massAeroG": 36.38,
+   "cgFromNoseTipMm": 663.03,
+   "note": "root 130 / tip 55 / sweep 55 / span 70 mm, root tab to the motor mount"
   },
   {
    "id": "motor_mount",
    "name": "Motor mount + retainer cap",
    "orComponent": "InnerTube \"Engine Mount\"",
-   "volumeMm3": 42118.7,
-   "massG": 52.23,
-   "cgFromNoseTipMm": 693.88,
-   "note": "29.5 mm bore, 118.75 mm, aft end 12 mm behind the airframe"
+   "volumeMm3": 42167.8,
+   "extrudedVolumeMm3": 37996.7,
+   "massG": 47.14,
+   "massAeroG": 27.82,
+   "cgFromNoseTipMm": 684.48,
+   "note": "29.5 mm bore, 118.75 mm tube, aft end 12 mm behind the airframe, cap to 14.5 mm"
   }
  ]
 }

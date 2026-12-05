@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Changed (ARC V2.1 CAD and print masses)
+- CAD template updated to the 2026-12-04 `ARC_V2_1` export: 726.84 mm airframe (upper 160 mm, transition 114.84 mm, lower 300 mm), through-the-wall fins tapering 2.41 to 3.00 mm (2.66 mm area-weighted in OpenRocket), meshes regenerated from the STEP files.
+- Print masses re-estimated by slicing every part (0.20 mm, 2 walls, 5/3 solid layers, 15% infill) instead of scaling raw CAD volume; the model reproduces the 306 g PLA Basic weigh-in at 1.2406 g/cm³ (TDS 1.24) and the 180.6 g PLA Aero weigh-in at 0.7322 g/cm³. V2.1: Basic 308.34 g, Aero 181.97 g. CG overrides at the centroid of the extruded material.
+- B-rep volumes use adaptive integration: OpenCascade's default overstated the airfoil fin by 2.3%.
+- Templates built from the 2026-12-04 CSWARCMOD1E (eggs, altimeter, parachute, shock cord masses kept), nose and transition shapes fitted to the CAD profiles, two printed rail guides added for drag.
+- Fixed: the template's motor mount sat 12 mm inside the airframe (OpenRocket's BOTTOM offset is positive aft); it now stands 12 mm proud as in the CAD.
+- Templates tuned to ARC 2027 (800 ft, 37 to 40 s): PLA Basic on F42T-4 with 47.3 g ballast and a 20 in chute; PLA Aero on F20W-4 with 113.3 g ballast and a 470 mm chute.
+
+
 ### Fixed (Fin Lab flow field)
 - The *Flow Field* viewer could not switch views once a run had loaded its frames: each run replaced the last, and the 2D section view and the 3D fin view only changed when a run finished. A *Run* picker now keeps the last eight runs (2D and 3D, static and active) and switches the view to match, keeping playback going. Changing the 2D / 3D model also brings up the latest run of that kind. *Mesh lines* and *Reset View* are enabled for 2D runs and *3D plane* for 3D runs.
 - An active 2D run no longer throws away the frames of the last active 3D run, or the reverse.

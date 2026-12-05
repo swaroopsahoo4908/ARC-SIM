@@ -17,29 +17,25 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The ARC V2 template rocket: an OpenRocket file whose airframe, fins and masses come from the CAD, and whose
- * motor, parachute, shock cord, payload and ballast come from CSWARCMOD1E.
+ * The ARC V2 template rocket: an OpenRocket file whose airframe, fins and masses come from the CAD (ARC_V2_1, the
+ * 2026-12-04 revision), and whose motors, parachute, shock cord, eggs, altimeter and ballast come from CSWARCMOD1E.
  *
- * Masses: every printed part carries a mass override equal to (CAD volume x Bambu Lab PLA Basic density), with the CG
- * override set to the CAD centroid. Non-printed items keep the MOD1E values.
+ * Masses: every printed part carries a mass override equal to its estimated print mass and a CG override at the
+ * centroid of the extruded material (see {@code /cad/arc_v2_parts.json}: each part is sliced at 0.20 mm with Bambu
+ * Studio's Standard settings, walls and solid layers count fully and sparse regions at 15%; the material factor is
+ * calibrated on the weighed V2 prints). Non-printed items keep the MOD1E masses.
  *
  * Solver structure is the one Engines 2 and 3 expect (see {@link RocketComponents}): the ballast MassComponent sits
  * inside the lowest body tube of the last stage, there is one main Parachute, and the fins are a TrapezoidFinSet.
  * No other MassComponent may be added to the lowest tube, because the solver scales every MassComponent found there.
  *
- * Run {@code CadTemplate <CSWARCMOD1E.ork> <out.ork>} to regenerate the file from the CAD part table.
+ * Run {@code CadTemplate <CSWARCMOD1E.ork> <out.ork> [basic|aero]} to regenerate the file from the CAD part table.
  */
 public final class CadTemplate {
 
     public static final String RESOURCE = "/cad/ARC_V2_template.ork";
-    public static final String DISPLAY_NAME = "ARC V2 (CAD template)";
+    public static final String DISPLAY_NAME = "ARC V2.1 (CAD template)";
 
-    /**
-     * Scales every printed-part mass. 1.0 means each part is printed solid as modelled. Use a smaller value (for
-     * example 0.8) if a sliced print with sparse infill weighs less; regenerate the template with the third argument
-     * of {@link #main(String[])}.
-     */
-    private static double massScale = 1.0;
     private static PrintMaterial buildMaterial = PrintMaterial.BASIC;
 
     private CadTemplate() {
@@ -63,37 +59,33 @@ public final class CadTemplate {
 
     public static final class PartMass {
         public final String id, name, orComponent;
-        public final double volumeMm3, massG, cgFromNoseTipMm;
+        public final double volumeMm3, extrudedVolumeMm3, massG, cgFromNoseTipMm;
 
-        PartMass(String id, String name, String orComponent, double volumeMm3, double massG, double cg) {
+        PartMass(String id, String name, String orComponent, double volumeMm3, double extrudedVolumeMm3, double massG, double cg) {
             this.id = id;
             this.name = name;
             this.orComponent = orComponent;
             this.volumeMm3 = volumeMm3;
+            this.extrudedVolumeMm3 = extrudedVolumeMm3;
             this.massG = massG;
             this.cgFromNoseTipMm = cg;
         }
     }
 
-    @SuppressWarnings("unchecked")
     public static List<PartMass> partTable() {
         return partTable(PrintMaterial.BASIC);
     }
 
+    /** The printed parts with their estimated print mass in the given filament. */
+    @SuppressWarnings("unchecked")
     public static List<PartMass> partTable(PrintMaterial material) {
         Object root = MiniJson.parse(CadModel.partsJson());
-        double raw = 0;
-        for (Object o : (List<Object>) ((Map<String, Object>) root).get("parts")) {
-            raw += MiniJson.asDouble(((Map<String, Object>) o).get("massG"), 0);
-        }
-        // Calibrate to the weighed print: every part scales by measured / raw so the printed total matches the scale.
-        double measured = material.printedMassG;
-        double k = raw > 0 ? measured / raw : 1.0;
         List<PartMass> out = new ArrayList<>();
         for (Object o : (List<Object>) ((Map<String, Object>) root).get("parts")) {
             Map<String, Object> m = (Map<String, Object>) o;
+            double mass = MiniJson.asDouble(m.get(material == PrintMaterial.AERO ? "massAeroG" : "massG"), 0);
             out.add(new PartMass((String) m.get("id"), (String) m.get("name"), (String) m.get("orComponent"),
-                    MiniJson.asDouble(m.get("volumeMm3"), 0), MiniJson.asDouble(m.get("massG"), 0) * k,
+                    MiniJson.asDouble(m.get("volumeMm3"), 0), MiniJson.asDouble(m.get("extrudedVolumeMm3"), 0), mass,
                     MiniJson.asDouble(m.get("cgFromNoseTipMm"), 0)));
         }
         return out;
@@ -117,11 +109,28 @@ public final class CadTemplate {
     private static void override(RocketComponent c, PartMass p) {
         double startMm = c.getComponentLocations()[0].x * 1000.0;
         c.setMassOverridden(true);
-        c.setOverrideMass(p.massG * massScale / 1000.0);
+        c.setOverrideMass(p.massG / 1000.0);
         c.setSubcomponentsOverriddenMass(false);
         c.setCGOverridden(true);
         c.setOverrideCGX((p.cgFromNoseTipMm - startMm) / 1000.0);
         c.setSubcomponentsOverriddenCG(false);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static double[][] profile(String section, String key) {
+        Map<String, Object> root = (Map<String, Object>) MiniJson.parse(CadModel.partsJson());
+        List<Object> pts = (List<Object>) ((Map<String, Object>) root.get(section)).get(key);
+        double[][] out = new double[pts.size()][];
+        for (int i = 0; i < out.length; i++) {
+            List<Object> q = (List<Object>) pts.get(i);
+            out[i] = new double[]{MiniJson.asDouble(q.get(0), 0), MiniJson.asDouble(q.get(1), 0)};
+        }
+        return out;
+    }
+
+    private static void place(RocketComponent c, AxialMethod m, double offsetM) {
+        c.setAxialMethod(m);
+        c.setAxialOffset(offsetM);
     }
 
     /** Builds the template document from CSWARCMOD1E. Returns a short report in {@code log}. */
@@ -129,7 +138,7 @@ public final class CadTemplate {
         OpenRocketCore.initialize();
         OpenRocketDocument doc = new GeneralRocketLoader(mod1eOrk).load();
         Rocket rocket = doc.getRocket();
-        rocket.setName(buildMaterial == PrintMaterial.BASIC ? DISPLAY_NAME : "ARC V2 (CAD template, " + buildMaterial.label + ")");
+        rocket.setName(buildMaterial == PrintMaterial.BASIC ? DISPLAY_NAME : "ARC V2.1 (CAD template, " + buildMaterial.label + ")");
         List<PartMass> table = partTable(buildMaterial);
 
         RocketComponent stage = rocket.getChild(rocket.getChildCount() - 1);
@@ -137,34 +146,58 @@ public final class CadTemplate {
         BodyTube upper = (BodyTube) stage.getChild(1);
         Transition trans = (Transition) stage.getChild(2);
         BodyTube lower = (BodyTube) stage.getChild(3);
+        upper.setName("Upper");
+        lower.setName("Lower");
 
         nose.setLength(CadModel.NOSE_LEN_M);
         nose.setAftRadius(CadModel.UPPER_RADIUS_M);
-        nose.setThickness(0.00185);
-        nose.setShapeType(Transition.Shape.ELLIPSOID);
+        nose.setThickness(0.0013);
+        fitShape(nose, profile("nose", "profileFromTipMm"), "Nose cone", log);
 
         upper.setOuterRadiusAutomatic(true);
         upper.setLength(CadModel.UPPER_LEN_M);
-        upper.setThickness(0.00085);
+        upper.setThickness(0.00084);
 
         trans.setLength(CadModel.TRANSITION_LEN_M);
         trans.setForeRadiusAutomatic(true);
         trans.setAftRadius(CadModel.LOWER_RADIUS_M);
-        trans.setThickness(0.00085);
-        fitTransitionShape(trans, log);
+        trans.setThickness(0.00084);
+        fitShape(trans, profile("transition", "profileFromForeEndMm"), "Transition", log);
 
         lower.setOuterRadius(CadModel.LOWER_RADIUS_M);
         lower.setLength(CadModel.LOWER_LEN_M);
-        lower.setThickness(0.00126);
-        lower.setMotorOverhang(0.0105);
+        lower.setThickness(0.00111);
+        // The retainer cap holds the motor's aft end 12 mm behind the airframe; the 102 mm stop takes a 114 mm motor.
+        lower.setMotorOverhang(0.012);
 
-        // The CAD upper tube already contains its bulkhead ring, so the MOD1E bulkhead would be counted twice.
+        // Payload and electronics: masses from MOD1E, positions in the V2.1 bays.
+        for (int i = nose.getChildCount() - 1; i >= 0; i--) {
+            RocketComponent c = nose.getChild(i);
+            // Altimeter sled ends at the nose's threaded socket (18 mm deep), 134 mm from the tip.
+            if (c instanceof MassComponent) place(c, AxialMethod.TOP, 0.134 - c.getLength());
+        }
+        int egg = 0;
         for (int i = upper.getChildCount() - 1; i >= 0; i--) {
-            if (upper.getChild(i) instanceof Bulkhead) {
-                log.append("Removed MOD1E bulkhead from the upper tube (mass is inside the CAD upper tube).\n");
+            RocketComponent c = upper.getChild(i);
+            if (c instanceof Bulkhead) {
+                log.append("Removed MOD1E bulkhead from the upper tube (the CAD upper has its own conical bulkhead).\n");
                 upper.removeChild(i);
             }
         }
+        for (RocketComponent c : upper.getChildren()) {
+            if (c instanceof MassComponent && c.getName().toLowerCase().contains("egg")) {
+                // Eggs stack on the upper's bulkhead (coupler top at 312 mm from the tip) with MOD1E's 58 mm pitch and
+                // 7 mm clearance: 260 to 305 mm and 202 to 247 mm.
+                double topFromTip = c.getName().contains("1") ? 0.202 : 0.260;
+                place(c, AxialMethod.TOP, topFromTip - CadModel.NOSE_LEN_M);
+                egg++;
+            } else if (c instanceof ShockCord) {
+                place(c, AxialMethod.TOP, 0.392 - CadModel.NOSE_LEN_M);   // MOD1E: 80 mm aft of the upper/mid joint
+            } else if (c instanceof Parachute) {
+                place(c, AxialMethod.TOP, 0.412 - CadModel.NOSE_LEN_M);   // MOD1E: 100 mm aft of the joint
+            }
+        }
+        if (egg != 2) log.append("Warning: expected two eggs in the upper tube, found ").append(egg).append(".\n");
 
         TrapezoidFinSet fins = null;
         InnerTube mount = null;
@@ -178,19 +211,37 @@ public final class CadTemplate {
 
         fins.setFilletRadius(0.0);
         fins.setFinShape(CadModel.FIN_ROOT_M, CadModel.FIN_TIP_M, CadModel.FIN_SWEEP_M, CadModel.FIN_HEIGHT_M, CadModel.FIN_THICKNESS_M);
+        fins.setCrossSection(FinSet.CrossSection.AIRFOIL);
+        place(fins, AxialMethod.BOTTOM, 0.0);
 
         mount.setOuterRadius(0.01643);
         mount.setThickness(0.01643 - 0.01475);
         mount.setLength(0.11875);
-        mount.setAxialMethod(AxialMethod.BOTTOM);
-        mount.setAxialOffset(-0.012);
+        place(mount, AxialMethod.BOTTOM, 0.012);   // positive = aft: the mount's threaded end sits 12 mm behind the airframe
 
-        double[] buttonCentreFromAftM = {0.0375, 0.1725};
-        for (int i = 0; i < buttons.size() && i < 2; i++) {
+        // Printed rail guides (oblong, 24.3 mm long, 6.2 mm proud): drag only, their mass is inside the lower print.
+        while (buttons.size() < 2) {
+            RailButton rb = new RailButton();
+            lower.addChild(rb);
+            buttons.add(rb);
+        }
+        double[] buttonCentreFromAftM = {0.040, 0.175};
+        for (int i = 0; i < buttons.size(); i++) {
             RailButton rb = buttons.get(i);
-            rb.setAxialMethod(AxialMethod.MIDDLE);
-            rb.setAxialOffset(CadModel.LOWER_LEN_M / 2.0 - buttonCentreFromAftM[i]);
-            rb.setMassOverridden(true);   // printed into the CAD lower tube
+            if (i >= 2) {
+                lower.removeChild(rb);
+                continue;
+            }
+            rb.setName("Rail guide " + (i + 1));
+            rb.setOuterDiameter(0.00866);
+            rb.setInnerDiameter(0.006);
+            rb.setTotalHeight(0.0062);
+            rb.setBaseHeight(0.0005);
+            rb.setFlangeHeight(0.0024);
+            rb.setScrewHeight(0.0);
+            rb.setAngleOffset(Math.PI);
+            place(rb, AxialMethod.MIDDLE, CadModel.LOWER_LEN_M / 2.0 - buttonCentreFromAftM[i]);
+            rb.setMassOverridden(true);
             rb.setOverrideMass(0.0);
         }
 
@@ -214,21 +265,16 @@ public final class CadTemplate {
         return doc;
     }
 
-    /** Picks the OpenRocket transition shape that best matches the CAD profile (the CAD curve is an S-curve). */
-    private static void fitTransitionShape(Transition t, StringBuilder log) {
-        // Outer radius (mm) measured from the CAD mid section, as distance from the small end.
-        double[][] cad = {{5, 27.03}, {11, 27.12}, {17, 27.28}, {23, 27.52}, {29, 27.79}, {35, 28.16}, {41, 28.55},
-                {47, 29.05}, {53, 29.61}, {59, 30.17}, {65, 30.73}, {71, 31.24}, {77, 31.69}, {83, 32.07},
-                {89, 32.39}, {95, 32.64}, {101, 32.82}, {107, 32.94}, {113, 33.0}};
+    /** Picks the OpenRocket shape and parameter that best match a CAD radius profile (x from the fore end, mm). */
+    static void fitShape(Transition t, double[][] cad, String label, StringBuilder log) {
         Transition.Shape[] shapes = {Transition.Shape.CONICAL, Transition.Shape.OGIVE, Transition.Shape.ELLIPSOID,
                 Transition.Shape.POWER, Transition.Shape.PARABOLIC, Transition.Shape.HAACK};
-        double bestErr = Double.MAX_VALUE;
+        double bestErr = Double.MAX_VALUE, bestParam = 0;
         Transition.Shape bestShape = Transition.Shape.CONICAL;
-        double bestParam = 0;
         for (Transition.Shape s : shapes) {
             t.setShapeType(s);
             double lo = s.minParameter(), hi = s.maxParameter();
-            int steps = (s.usesParameter() && hi > lo) ? 40 : 1;
+            int steps = (s.usesParameter() && hi > lo) ? 201 : 1;
             for (int k = 0; k < steps; k++) {
                 double p = steps == 1 ? s.defaultParameter() : lo + (hi - lo) * k / (steps - 1);
                 if (s.usesParameter()) t.setShapeParameter(p);
@@ -247,24 +293,22 @@ public final class CadTemplate {
         }
         t.setShapeType(bestShape);
         if (bestShape.usesParameter()) t.setShapeParameter(bestParam);
-        log.append(String.format("Transition shape: %s (parameter %.3f), RMS error vs CAD profile %.2f mm.%n",
+        log.append(String.format("%s shape: %s (parameter %.3f), RMS error vs CAD profile %.2f mm.%n", label,
                 bestShape.name(), bestParam, bestErr));
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length < 2 || args.length > 4) {
-            System.err.println("usage: CadTemplate <CSWARCMOD1E.ork> <out.ork> [basic|aero, default basic] [massScale, default 1.0]");
+        if (args.length < 2 || args.length > 3) {
+            System.err.println("usage: CadTemplate <CSWARCMOD1E.ork> <out.ork> [basic|aero, default basic]");
             System.exit(2);
         }
-        if (args.length >= 3) buildMaterial = PrintMaterial.fromId(args[2]);
-        if (args.length == 4) massScale = Double.parseDouble(args[3]);
+        if (args.length == 3) buildMaterial = PrintMaterial.fromId(args[2]);
         StringBuilder log = new StringBuilder();
         OpenRocketDocument doc = build(new File(args[0]), log);
         File out = new File(args[1]);
         new GeneralRocketSaver().save(out, doc);
         System.out.print(log);
-        System.out.printf("Printed-part mass (%s, weighed %.1f g, extra scale %.2f): %.2f g%n", buildMaterial.label,
-                buildMaterial.printedMassG, massScale, printedMassG(buildMaterial) * massScale);
+        System.out.printf("Printed-part mass (%s, estimated): %.2f g%n", buildMaterial.label, printedMassG(buildMaterial));
         System.out.println("Wrote " + out.getAbsolutePath());
     }
 }

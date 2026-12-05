@@ -4,15 +4,17 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * The filament the ARC V2 airframe is printed in. The mass is the weighed total of the printed parts (nose, upper,
- * mid, lower, motor mount, retainer, four fins); the per-part masses scale from the CAD volumes to match it.
+ * The filament the ARC V2.1 airframe is printed in. The mass is the estimated total of the printed parts (nose, upper,
+ * mid, lower, motor mount, retainer cap, four fins) from the sliced CAD; per-part values are in
+ * {@code /cad/arc_v2_parts.json}.
  *
- * <p>PLA Basic: 306 g weighed. PLA Aero: 180.6 g weighed (ratio 0.590, effective density 0.673 g/cm3, inside the
- * 0.55 to 1.05 g/cm3 print-density range Bambu Lab lists for Aero, TDS V4.0, filament 1.21 g/cm3).
+ * <p>The slicer model (0.20 mm Standard, 2 walls, 5/3 solid layers, 15% infill) reproduces the weighed V2 prints:
+ * PLA Basic 306 g at 1.2406 g per cm3 of extruded volume (Bambu TDS: 1.24), PLA Aero 180.6 g at 0.7322 g/cm3 (inside
+ * the 0.55 to 1.05 g/cm3 print-density range Bambu lists for Aero, TDS V4.0). V2.1: 248.53 cm3 extruded.
  */
 public enum PrintMaterial {
-    BASIC("basic", "PLA Basic", 306.0),
-    AERO("aero", "PLA Aero", 180.6);
+    BASIC("basic", "PLA Basic", 308.34),
+    AERO("aero", "PLA Aero", 181.97);
 
     public static final String CONFIG_KEY = "print.material";
     private static volatile PrintMaterial current;

@@ -42,25 +42,27 @@ class CadModelTest {
     }
 
     @Test
-    void partTableMatchesPlaBasicDensity() {
+    void partTableMatchesTheSlicedPrintModel() {
         List<CadTemplate.PartMass> parts = CadTemplate.partTable();
         assertEquals(6, parts.size());
         for (CadTemplate.PartMass p : parts) {
-            assertEquals(p.volumeMm3 * 1.24e-3 * (306.0 / 332.76), p.massG, 0.02, p.id);
+            // print mass = sliced extruded volume x 1.2406 g/cm3 (the factor that reproduces the 306 g V2 weigh-in)
+            assertEquals(p.extrudedVolumeMm3 * 1.2406e-3, p.massG, 0.02, p.id);
+            assertTrue(p.extrudedVolumeMm3 <= p.volumeMm3 + 1e-6, p.id + ": sparse infill can only remove material");
         }
-        assertEquals(306.0, CadTemplate.printedMassG(), 0.05);
+        assertEquals(308.34, CadTemplate.printedMassG(), 0.05);
     }
 
     @Test
     void plaAeroTemplateCarriesTheWeighedAeroMass() throws Exception {
-        assertEquals(180.6, CadTemplate.printedMassG(PrintMaterial.AERO), 0.05);
+        assertEquals(181.97, CadTemplate.printedMassG(PrintMaterial.AERO), 0.05);
         File aero = CadTemplate.extractBundled(PrintMaterial.AERO);
         Rocket rocket = new SimRunner(aero).getDocument().getRocket();
         double overridden = 0;
         for (var c : rocket.getSelectedConfiguration().getActiveComponents()) {
             if (c.isMassOverridden()) overridden += c.getMass();
         }
-        assertEquals(0.1806, overridden, 1e-6);
+        assertEquals(0.18197, overridden, 1e-6);
         RocketGeometryExtractor.Geometry g = RocketGeometryExtractor.extract(rocket);
         assertNull(CadModel.get().mismatch(g), "Aero template uses the same CAD airframe");
         assertEquals(1, RocketComponents.findBallastComponents(rocket).size());
@@ -74,7 +76,7 @@ class CadModelTest {
         CadModel m = CadModel.get();
         CadModel.Flat airframe = m.build(null, true);
         // Signed volume is positive only if every part kept outward winding through the frame change.
-        double expected = 27085.0 + 39468.2 + 40464.2 + 57037.5 + 37749.3 + 4369.4;
+        double expected = 27098.2 + 39251.1 + 40125.8 + 56917.9 + 37793.9 + 4374.0;   // V2.1 B-rep volumes
         assertEquals(expected, signedVolumeMm3(airframe), expected * 0.02);
 
         double minX = 1e9, maxX = -1e9, maxR = 0;
@@ -84,8 +86,8 @@ class CadModelTest {
             maxR = Math.max(maxR, Math.hypot(airframe.xyz[i + 1], airframe.xyz[i + 2]));
         }
         assertEquals(0.0, minX, 0.5);                         // nose tip at x = 0
-        assertEquals(749.5, maxX, 0.5);                       // retainer cap stands 14.5 mm past the airframe
-        assertEquals(39.44, maxR, 0.2);                       // rail button, the widest feature without fins
+        assertEquals(741.34, maxX, 0.5);                      // retainer cap stands 14.5 mm past the 726.84 mm airframe
+        assertEquals(39.21, maxR, 0.3);                       // rail guide, the widest feature without fins
     }
 
     @Test
@@ -94,7 +96,7 @@ class CadModelTest {
         Rocket rocket = runner.getDocument().getRocket();
         RocketGeometryExtractor.Geometry g = RocketGeometryExtractor.extract(rocket);
         assertNull(CadModel.get().mismatch(g), "template must match the CAD airframe");
-        assertEquals(0.735, g.totalLength, 1e-6);
+        assertEquals(0.72684, g.totalLength, 1e-6);
         assertEquals(1, RocketComponents.findBallastComponents(rocket).size(), "exactly one ballast MassComponent");
         assertNotNull(RocketComponents.findMainParachute(rocket));
         assertEquals(0.070, RocketComponents.findFinSet(rocket).getHeight(), 1e-9);

@@ -19,19 +19,19 @@ import java.util.zip.GZIPInputStream;
  */
 public final class CadModel {
 
-    public static final double LENGTH_MM = 735.0;
+    public static final double LENGTH_MM = 726.84;
 
     public static final double NOSE_LEN_M = 0.152;
-    public static final double UPPER_LEN_M = 0.163;
-    public static final double TRANSITION_LEN_M = 0.115;
-    public static final double LOWER_LEN_M = 0.305;
+    public static final double UPPER_LEN_M = 0.160;
+    public static final double TRANSITION_LEN_M = 0.11484;
+    public static final double LOWER_LEN_M = 0.300;
     public static final double UPPER_RADIUS_M = 0.027;
     public static final double LOWER_RADIUS_M = 0.033;
     public static final double FIN_ROOT_M = 0.130;
-    public static final double FIN_TIP_M = 0.0552;
+    public static final double FIN_TIP_M = 0.055;
     public static final double FIN_SWEEP_M = 0.055;
     public static final double FIN_HEIGHT_M = 0.070;
-    public static final double FIN_THICKNESS_M = 0.0024;
+    public static final double FIN_THICKNESS_M = 0.00266;
 
     private static final double LENGTH_TOL_MM = 0.75;
     private static final double RADIUS_TOL_MM = 0.4;
