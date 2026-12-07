@@ -365,105 +365,52 @@ public class RocketBuilderModel {
         if (idx < parent.getChildCount() - 1) parent.moveChild(c, idx + 1);
     }
 
+    /**
+     * Material lists for the builder's dropdowns. Delegates to {@link com.arc.sim.lib.MaterialLibrary}, which holds
+     * OpenRocket's material database, extra rocketry stock and the user's custom materials (saved between sessions).
+     */
     public static final class MaterialCatalog {
-        private static final List<Material> BULK = new ArrayList<>();
-        private static final List<Material> SURFACE = new ArrayList<>();
-        private static final List<Material> LINE = new ArrayList<>();
-
-        static {
-            bulk("Carbon Fiber, Woven (CFRP)", 1550.0);
-            bulk("Fiberglass, G10/FR4", 1850.0);
-            bulk("Aircraft Plywood, Birch", 630.0);
-            bulk("Kraft Phenolic Tubing", 950.0);
-            bulk("Basswood", 450.0);
-            bulk("Balsa", 170.0);
-            bulk("Cardboard, Spiral-Wound", 680.0);
-            bulk("Aluminum 6061-T6", 2700.0);
-            bulk("Aluminum 7075-T6", 2810.0);
-            bulk("Titanium, Ti-6Al-4V", 4430.0);
-            bulk("Stainless Steel, 17-4 PH", 7750.0);
-            bulk("ABS Plastic", 1050.0);
-            bulk("PLA (3D-Printed)", 1250.0);
-            bulk("Nylon 6/6", 1150.0);
-            bulk("Polycarbonate", 1200.0);
-
-            surface("Ripstop Nylon", 0.067);
-            surface("Mylar (thin)", 0.019);
-            surface("Icarex Polyester", 0.038);
-            surface("Silicone-Coated Nylon", 0.085);
-
-            line("Kevlar Cord, 1/8 in", 0.0049);
-            line("Kevlar Cord, 1/4 in", 0.0098);
-            line("Tubular Nylon, 1/2 in", 0.0085);
-            line("Paracord, 550", 0.0068);
-            line("Braided Nylon Shock Cord", 0.0060);
-        }
-
-        private static void bulk(String name, double densityKgM3) {
-            BULK.add(Material.newMaterial(Material.Type.BULK, name, densityKgM3, true));
-        }
-
-        private static void surface(String name, double densityKgM2) {
-            SURFACE.add(Material.newMaterial(Material.Type.SURFACE, name, densityKgM2, true));
-        }
-
-        private static void line(String name, double densityKgM) {
-            LINE.add(Material.newMaterial(Material.Type.LINE, name, densityKgM, true));
+        private MaterialCatalog() {
         }
 
         public static List<Material> bulkMaterials() {
-            return List.copyOf(BULK);
+            return com.arc.sim.lib.MaterialLibrary.list(Material.Type.BULK);
         }
 
         public static List<Material> surfaceMaterials() {
-            return List.copyOf(SURFACE);
+            return com.arc.sim.lib.MaterialLibrary.list(Material.Type.SURFACE);
         }
 
         public static List<Material> lineMaterials() {
-            return List.copyOf(LINE);
+            return com.arc.sim.lib.MaterialLibrary.list(Material.Type.LINE);
         }
 
         public static Material defaultBulk() {
-            return BULK.get(0);
+            Material m = com.arc.sim.lib.MaterialLibrary.find(Material.Type.BULK, "Carbon Fiber, Woven (CFRP)");
+            return m != null ? m : bulkMaterials().get(0);
         }
 
         public static Material defaultSurface() {
-            return SURFACE.get(0);
+            Material m = com.arc.sim.lib.MaterialLibrary.find(Material.Type.SURFACE, "Ripstop nylon");
+            return m != null ? m : surfaceMaterials().get(0);
         }
 
         public static Material defaultLine() {
-            return LINE.get(0);
+            Material m = com.arc.sim.lib.MaterialLibrary.find(Material.Type.LINE, "Kevlar 12-strand (3.2 mm, 1/8 in)");
+            return m != null ? m : lineMaterials().get(0);
         }
 
         public static Material addCustom(Material.Type type, String name, double density) {
-            if (name == null || name.isBlank()) {
-                throw new IllegalArgumentException("Material name can't be blank.");
-            }
-            if (density <= 0) {
-                throw new IllegalArgumentException("Density must be positive.");
-            }
-            Material mat = Material.newMaterial(type, name.trim(), density, true);
-            switch (type) {
-                case BULK -> BULK.add(mat);
-                case SURFACE -> SURFACE.add(mat);
-                case LINE -> LINE.add(mat);
-                default -> throw new IllegalArgumentException("Unsupported material type: " + type);
-            }
-            return mat;
+            return com.arc.sim.lib.MaterialLibrary.addCustom(type, name, density);
         }
 
         public static List<Material> materialsFor(Material.Type type) {
-            return switch (type) {
-                case BULK -> bulkMaterials();
-                case SURFACE -> surfaceMaterials();
-                case LINE -> lineMaterials();
-                default -> List.of();
-            };
+            return com.arc.sim.lib.MaterialLibrary.list(type);
         }
     }
 
     public List<ThrustCurveMotorSet> searchMotorSets(String query, Double mountDiameterM, double diameterToleranceM) {
-        ThrustCurveMotorSetDatabase motorDb = Application.getThrustCurveMotorSetDatabase();
+        ThrustCurveMotorSetDatabase motorDb = com.arc.sim.lib.MotorLibrary.db();
         String needle = query == null ? "" : query.trim().toLowerCase();
         List<ThrustCurveMotorSet> matches = new ArrayList<>();
         for (ThrustCurveMotorSet ms : motorDb.getMotorSets()) {
@@ -539,20 +486,10 @@ public class RocketBuilderModel {
         Application.getThrustCurveMotorSetDatabase().addMotor(motor);
     }
 
+    /** Imports a .eng/.rse/zip file. A copy goes into the motors/ folder next to the app, so it loads again on restart. */
     public static List<ThrustCurveMotor> importMotorFile(File file) throws Exception {
-        GeneralMotorLoader loader = new GeneralMotorLoader();
-        List<ThrustCurveMotor> motors = new ArrayList<>();
-        try (FileInputStream fis = new FileInputStream(file)) {
-            List<ThrustCurveMotor.Builder> builders = loader.load(fis, file.getName());
-            for (ThrustCurveMotor.Builder builder : builders) {
-                ThrustCurveMotor built = builder.build();
-                motors.add(built);
-                registerMotor(built);
-            }
-        }
-        if (motors.isEmpty()) {
-            throw new IllegalStateException("No motors found in " + file.getName() + " -- expected a .eng, .rse, or zipped thrust-curve file.");
-        }
+        List<ThrustCurveMotor> motors = com.arc.sim.lib.MotorLibrary.importFile(file);
+        CUSTOM_MOTORS.addAll(motors);
         return motors;
     }
 

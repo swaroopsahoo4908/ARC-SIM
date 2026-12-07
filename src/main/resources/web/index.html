@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arc-Sim</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header>
+  <div class="brand">Arc-Sim <span id="version" class="muted"></span></div>
+  <nav id="tabs">
+    <button data-tab="builder" class="active">Rocket Builder</button>
+    <button data-tab="flight">Flight</button>
+    <button data-tab="sweep">Engine 1: Sweep</button>
+    <button data-tab="design">Engine 2: Design Solver</button>
+    <button data-tab="weather">Engine 3: Weather Design</button>
+    <button data-tab="library">Component Library</button>
+    <button data-tab="data">Data Viewer</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+  <div id="rocketPicker"></div>
+</header>
+
+<main>
+  <!-- ======================================================== builder -->
+  <section id="tab-builder" class="tab active">
+    <div class="toolbar">
+      <button id="btnOpen">Open...</button>
+      <button id="btnSave">Save</button>
+      <button id="btnSaveAs">Save as...</button>
+      <button id="btnDownload">Download .ork</button>
+      <span class="sep"></span>
+      <button id="btnUndo">Undo</button>
+      <button id="btnRedo">Redo</button>
+      <span class="sep"></span>
+      <button id="btnAdd">Add component</button>
+      <button id="btnRemove">Remove</button>
+      <button id="btnUp">Up</button>
+      <button id="btnDown">Down</button>
+      <span class="sep"></span>
+      <button id="btnApplyOptions">Apply library options...</button>
+      <button id="btnExportStl">Export STL</button>
+      <button id="btnExportObj">Export OBJ</button>
+      <span class="sep"></span>
+      <label>Config <select id="configSelect"></select></label>
+    </div>
+    <div id="stability" class="stability muted">Open a rocket to start.</div>
+    <div class="builder">
+      <div class="panel tree-panel"><h3>Components</h3><div id="tree"></div></div>
+      <div class="panel props-panel"><h3 id="propsTitle">Properties</h3><div id="props"></div></div>
+    </div>
+    <div class="panel"><h3>Profile <span class="muted">(side view, to scale; dots are point masses, the circle is the CG and the cross the CP)</span></h3>
+      <svg id="profile" viewBox="0 0 1000 200" preserveAspectRatio="xMidYMid meet"></svg></div>
+  </section>
+
+  <!-- ======================================================== flight -->
+  <section id="tab-flight" class="tab">
+    <div class="cols">
+      <div class="panel">
+        <h3>Single flight</h3>
+        <p class="muted">Simulates the open rocket in OpenRocket with the shear-profile wind model the engines use.</p>
+        <div id="flightEnv" class="form"></div>
+        <h4>Rocket options for this flight</h4>
+        <div id="flightOptions" class="form"></div>
+        <button class="primary" id="btnFly">Simulate</button>
+      </div>
+      <div class="panel grow">
+        <h3>Result</h3>
+        <div id="flightResult" class="kv"></div>
+        <canvas id="flightChart" width="900" height="380"></canvas>
+        <div class="chart-legend"><label><input type="checkbox" data-series="altitude" checked> altitude (m)</label>
+          <label><input type="checkbox" data-series="velocity" checked> velocity (m/s)</label>
+          <label><input type="checkbox" data-series="acceleration"> acceleration (m/s²)</label>
+          <label><input type="checkbox" data-series="thrust"> thrust (N)</label>
+          <label><input type="checkbox" data-series="stability"> stability (cal)</label></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================== sweep -->
+  <section id="tab-sweep" class="tab">
+    <div class="cols">
+      <div class="panel">
+        <h3>Engine 1: Full factorial sweep</h3>
+        <div id="sweepRocket" class="form"></div>
+        <h4>Rocket options</h4>
+        <div id="sweepOptions" class="form"></div>
+        <h4>Grid</h4>
+        <div class="form"><label>Preset <select id="sweepPreset"><option value="0">Quick (~675 per site)</option><option value="1" selected>Standard (~72.8k per site)</option><option value="2">Fine (~1.6M per site)</option></select></label></div>
+        <div id="sweepAxes" class="form"></div>
+        <h4>Sites</h4>
+        <div id="sweepSites" class="form"></div>
+        <h4>Targets</h4>
+        <div id="sweepTargets" class="form"></div>
+        <div class="form"><label><input type="checkbox" id="sweepForce"> run even if over the safety cap</label>
+          <label>Resume from index <input id="sweepResume" type="number" value="0"></label></div>
+        <button id="btnSweepPreview">Preview size</button>
+        <button class="primary" id="btnSweep">Run sweep</button>
+        <button id="btnSweepReport">PDF report of last sweep</button>
+      </div>
+      <div class="panel grow"><h3>Job</h3><div class="jobview"></div></div>
+    </div>
+  </section>
+
+  <!-- ======================================================== design -->
+  <section id="tab-design" class="tab">
+    <div class="cols">
+      <div class="panel">
+        <h3>Engine 2: Design solver</h3>
+        <p class="muted">Solves ballast mass, fin height and parachute spill-hole radius for one fixed atmosphere.</p>
+        <div id="designRocket" class="form"></div>
+        <h4>Rocket options</h4>
+        <div id="designOptions" class="form"></div>
+        <h4>Targets and atmosphere</h4>
+        <div id="designTargets" class="form"></div>
+        <div id="designEnv" class="form"></div>
+        <h4>Bounds</h4>
+        <div id="designBounds" class="form"></div>
+        <button class="primary" id="btnDesign">Solve</button>
+      </div>
+      <div class="panel grow"><h3>Job</h3><div class="jobview"></div></div>
+    </div>
+  </section>
+
+  <!-- ======================================================== weather -->
+  <section id="tab-weather" class="tab">
+    <div class="cols">
+      <div class="panel">
+        <h3>Engine 3: Weather-driven design</h3>
+        <p class="muted">Design solve at the given weather, local-conditions sweep, CAD export and four margin fin sets.</p>
+        <div id="weatherRocket" class="form"></div>
+        <h4>Rocket options</h4>
+        <div id="weatherOptions" class="form"></div>
+        <h4>Weather</h4>
+        <div class="form"><button id="btnFetchWeather">Fetch current weather at the site</button>
+          <label>or forecast for <input id="wxDate" type="date"> at hour <input id="wxHour" type="number" value="12" min="0" max="23" style="width:4em"></label>
+          <button id="btnFetchForecast">Fetch forecast</button></div>
+        <div id="weatherVals" class="form"></div>
+        <h4>Targets and bounds</h4>
+        <div id="weatherTargets" class="form"></div>
+        <div id="weatherBounds" class="form"></div>
+        <button class="primary" id="btnWeather">Run weather design</button>
+        <button id="btnWeatherReport">PDF report of last run</button>
+      </div>
+      <div class="panel grow"><h3>Job</h3><div class="jobview"></div></div>
+    </div>
+  </section>
+
+  <!-- ======================================================== library -->
+  <section id="tab-library" class="tab">
+    <nav class="subtabs" id="libTabs">
+      <button data-lib="motors" class="active">Motors</button>
+      <button data-lib="print">3D Print</button>
+      <button data-lib="materials">Materials</button>
+      <button data-lib="parachutes">Parachutes</button>
+      <button data-lib="cords">Shock Cords</button>
+      <button data-lib="payloads">Payloads</button>
+      <button data-lib="designs">ARC Designs</button>
+    </nav>
+    <div id="lib-motors" class="lib active">
+      <div class="form row">
+        <label>Search <input id="mq" placeholder="F42, AeroTech, Estes..."></label>
+        <label>Class <select id="mclass"><option value="">any</option></select></label>
+        <label>Diameter <select id="mdia"><option value="">any</option><option>6</option><option>10.5</option><option>13</option><option>18</option><option>24</option><option>29</option><option>38</option><option>54</option><option>75</option><option>98</option></select></label>
+        <label><input type="checkbox" id="mcurrent"> in production only</label>
+        <button id="btnMotorSearch">Search</button>
+        <label class="file">Import .eng/.rse <input type="file" id="motorFile" accept=".eng,.rse,.zip" multiple></label>
+        <button id="btnMotorSync">Sync from ThrustCurve.org</button>
+          <label title="For motors OpenRocket already has, also download the NAR/TMT certification curve as another curve choice"><input type="checkbox" id="mcert"> also cert curves</label>
+        <span id="motorCount" class="muted"></span>
+      </div>
+      <div class="cols"><div class="panel grow tablewrap"><table id="motorTable"></table></div>
+        <div class="panel"><canvas id="motorCurve" width="420" height="260"></canvas><div id="motorInfo" class="kv"></div></div></div>
+    </div>
+    <div id="lib-print" class="lib">
+      <div class="cols">
+        <div class="panel grow"><h3>Filaments</h3><div class="tablewrap"><table id="filamentTable"></table></div>
+          <div class="form row"><label>Name <input id="filName"></label><label>Density g/cm³ <input id="filDensity" type="number" step="0.01" value="1.24"></label>
+            <label>Foam factor <input id="filFoam" type="number" step="0.005" value="1"></label><button id="btnAddFilament">Add filament</button></div>
+          <h3>Print profiles</h3><div class="tablewrap"><table id="profileTable"></table></div></div>
+        <div class="panel"><h3>Print density calculator</h3>
+          <div class="form" id="printCalc"></div>
+          <div id="printCalcOut" class="kv"></div>
+          <button id="btnSaveProfile">Save as profile</button>
+          <h4>Calibrate from a weighed part</h4>
+          <div class="form"><label>CAD volume (cm³) <input id="calVol" type="number" value="10"></label>
+            <label>Wall thickness (mm) <input id="calT" type="number" value="1.26"></label>
+            <label>Weighed mass (g) <input id="calMass" type="number" value="12"></label>
+            <button id="btnCalibrate">Set calibration</button></div>
+          <p class="muted">Density = filament x foam factor x solid fraction x calibration. Walls thinner than two skins print solid; thicker parts get two skins plus infill. The default skin (walls x line width x 1.112) reproduces the ARC V2 weigh-ins.</p>
+        </div>
+      </div>
+    </div>
+    <div id="lib-materials" class="lib"><div class="form row"><label>Type <select id="matType"><option>BULK</option><option>SURFACE</option><option>LINE</option></select></label>
+      <label>Name <input id="matName"></label><label>Density <input id="matDensity" type="number" step="any"></label><button id="btnAddMaterial">Add custom material</button>
+      <label>Filter <input id="matFilter"></label></div><div class="tablewrap"><table id="materialTable"></table></div></div>
+    <div id="lib-parachutes" class="lib"><div class="form row"><label>Brand <input id="chBrand" value="Custom"></label><label>Model <input id="chName"></label>
+      <label>Diameter (in) <input id="chDia" type="number" value="18"></label><label>Cd (blank = auto) <input id="chCd" type="number" step="0.01"></label>
+      <label>Mass g (blank = computed) <input id="chMass" type="number" step="0.1"></label><label>Spill hole (in) <input id="chSpill" type="number" value="0"></label>
+      <button id="btnAddChute">Add parachute</button></div><div class="tablewrap"><table id="chuteTable"></table></div></div>
+    <div id="lib-cords" class="lib"><div class="form row"><label>Name <input id="cordName"></label><label>Sample length (m) <input id="cordLen" type="number" value="1"></label>
+      <label>Sample mass (g) <input id="cordMass" type="number" value="5"></label><button id="btnAddCord">Add shock cord</button><label>Filter <input id="cordFilter"></label></div>
+      <div class="tablewrap"><table id="cordTable"></table></div></div>
+    <div id="lib-payloads" class="lib"><div class="form row"><label>Name <input id="plName"></label>
+      <label>Items (name=grams, comma separated) <input id="plItems" size="40" value="Egg 1=61, Egg 2=61, Foam cradle=9"></label><button id="btnAddPayload">Add payload preset</button></div>
+      <div class="tablewrap"><table id="payloadTable"></table></div></div>
+    <div id="lib-designs" class="lib"><div class="tablewrap"><table id="designTable"></table></div></div>
+  </section>
+
+  <!-- ======================================================== data -->
+  <section id="tab-data" class="tab">
+    <div class="cols">
+      <div class="panel files"><h3>Output files</h3><div class="form row"><button id="btnRefreshFiles">Refresh</button>
+        <label class="file">Upload <input type="file" id="uploadFile"></label></div><div id="fileList"></div></div>
+      <div class="panel grow"><h3 id="dataTitle">Data</h3>
+        <div class="form row"><label>Row cap <input id="dataCap" type="number" value="5000"></label><label>Filter <input id="dataFilter"></label>
+          <label id="sheetWrap" style="display:none">Sheet <select id="dataSheet"></select></label>
+          <label>Plot x <select id="plotX"></select></label><label>y <select id="plotY"></select></label><button id="btnPlot">Plot</button></div>
+        <div id="dataInfo" class="muted"></div>
+        <canvas id="dataChart" width="900" height="300" style="display:none"></canvas>
+        <div class="tablewrap tall"><table id="dataTable"></table></div></div>
+    </div>
+  </section>
+
+  <!-- ======================================================== settings -->
+  <section id="tab-settings" class="tab">
+    <div class="panel">
+      <h3>Settings</h3>
+      <div class="form"><label>Weather API key (weatherapi.com) <input id="cfgKey" type="password" size="40"></label>
+        <label><input type="checkbox" id="cfgCad"> use the ARC V2 CAD mesh for STL/OBJ export when the airframe matches</label>
+        <button id="btnSaveCfg">Save</button></div>
+      <div id="infoBox" class="kv"></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div id="jobBar"><span id="jobName" class="muted">Idle</span> <progress id="jobProgress" max="100" value="0"></progress>
+    <span id="jobEta" class="muted"></span> <button id="btnCancel" disabled>Cancel</button> <button id="btnToggleLog">Log</button></div>
+  <pre id="log" class="hidden"></pre>
+</footer>
+
+<dialog id="dlg"><form method="dialog"><h3 id="dlgTitle"></h3><div id="dlgBody"></div>
+  <div class="dlg-buttons"><button value="cancel">Cancel</button><button value="ok" class="primary" id="dlgOk">OK</button></div></form></dialog>
+
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # ARC-SIM
 
-Rocket flight simulation and design toolkit, built on top of the OpenRocket core engine (RK4 integration, Barrowman aerodynamics). Three engines, a rocket builder, and a couple of utility tabs, all in one desktop app.
+Rocket flight simulation and design toolkit, built on top of the OpenRocket core engine (RK4 integration, Barrowman aerodynamics). Three engines, a rocket builder, a component library and a couple of utility tabs. Runs as a desktop app or, with the same features, in a web browser on the same computer (browser mode).
 
 ## Engines
 
@@ -12,7 +12,7 @@ Rocket flight simulation and design toolkit, built on top of the OpenRocket core
 
 Not simulation engines — no target/atmosphere inputs, no Run button:
 
-- *Rocket Builder* — a from-scratch `.ork` editor built directly on OpenRocket core's component model. Tree editor for stages, nose cones, body tubes, transitions, fin sets, internal structure, recovery hardware, ballast — geometry/material/position fields per component, plus a live schematic preview and a live stability-margin readout (calibers, color-coded, updates as you edit). Any body tube or inner tube can be flagged as a motor mount and assigned a real motor from the bundled ~3,300-motor thrust-curve database (`Application.getThrustCurveMotorSetDatabase()`), or a custom one — hand-define a motor from designation/impulse/burn-time/mass specs (idealized trapezoidal thrust curve, exact impulse match) or import a real `.eng`/`.rse`/zipped thrust-curve file. Both register into the live motor database so a saved `.ork` referencing them reloads correctly within that session (custom/imported motors don't survive an app restart — re-define or re-import them if you need to reopen a rocket that uses one). Every material dropdown has a "+" to define a custom material by name and density, which then shows up everywhere for the rest of the session. Full undo/redo (Ctrl+Z / Ctrl+Y) across every edit — geometry, materials, motors, adding/removing/reordering components. New, never-saved rockets default their first Save into `OpenRocket/Rocket Builder/` next to the app, alongside the other tools' output folders. Saves plain `.ork` files usable anywhere else in Arc-Sim — component drag, mass, and small appendages (rail buttons, launch lugs, etc.) all flow straight into every engine's physics automatically, since Arc-Sim hands the real component tree to OpenRocket's own simulation engine. No special-casing needed, and none of it is faked.
+- *Rocket Builder* — a from-scratch `.ork` editor built directly on OpenRocket core's component model. Tree editor for stages, nose cones, body tubes, transitions, fin sets, internal structure, recovery hardware, ballast — geometry/material/position fields per component, plus a live schematic preview and a live stability-margin readout (calibers, color-coded, updates as you edit). Any body tube or inner tube can be flagged as a motor mount and assigned a real motor from OpenRocket's thrust-curve database (1,452 curves for 1,088 motors in OpenRocket 24.12, plus anything in the `motors/` folder), or a custom one — hand-define a motor from designation/impulse/burn-time/mass specs (idealized trapezoidal thrust curve, exact impulse match) or import a real `.eng`/`.rse`/zipped thrust-curve file. Imported files are copied into `motors/` next to the app and load again at every start, so a saved `.ork` that uses one reopens correctly; hand-defined motors still last only for the session. Every material dropdown has a "+" to define a custom material by name and density; it is saved in `arc-sim-library.json` and shows up everywhere. Parachute and shock-cord editors have a *From catalog* row, printed parts have a *3D print* row that sets the material from a print profile, and the *Library* menu opens an ARC design, applies a print profile to every printed part, or swaps the payload. Full undo/redo (Ctrl+Z / Ctrl+Y) across every edit — geometry, materials, motors, adding/removing/reordering components. New, never-saved rockets default their first Save into `OpenRocket/Rocket Builder/` next to the app, alongside the other tools' output folders. Saves plain `.ork` files usable anywhere else in Arc-Sim — component drag, mass, and small appendages (rail buttons, launch lugs, etc.) all flow straight into every engine's physics automatically, since Arc-Sim hands the real component tree to OpenRocket's own simulation engine. No special-casing needed, and none of it is faked.
 - *Geometry Exporter* — exports an STL/OBJ mesh of the rocket's outer shape, including rail buttons and launch lugs as simple protruding boxes (a CAD sanity-check shape, not to spec). Its preview (and Weather-Driven Design's) skips internal mass callouts like ballast/altimeter/recovery hardware to keep the schematic clean — those still show up in Rocket Builder's preview.
 - *Data Viewer* — sort/filter/highlight for browsing `.parquet`/`.csv`/`.xlsx` output.
 - *CFD* — aerodynamics of the loaded rocket from two solvers (a fast panel / boundary-layer / vortex-lattice method and a finite-volume RANS solver written in the style of OpenFOAM's simpleFoam), a flow-field viewer, surface plots, drag and stability curves, fin design sweeps, a PDF report and OpenFOAM case export. See *CFD tab* below. It reads the `.ork` and does not change the other engines.
@@ -206,6 +206,58 @@ The dynamic 2D runs were checked for convergence inside each time step. At the d
 
 Ranges for root chord, tip chord, span and sweep (plus 3 or 4 fins) generate every combination. Each design gets the fast solver's drag curve, CN-alpha and CP, launch and burnout margins with the fin mass scaled by volume from the loaded fin set, and a 1-DOF apogee. Designs inside the margin band rank first, by closest apogee to the target, lowest drag or highest apogee. *Save Selected Design as .ork* writes a copy of the rocket with that fin set; the CFD output goes in `OpenRocket/CFD/` next to the rocket file.
 
+- *Component Library* — motors (search, thrust curve, import, ThrustCurve.org sync), 3D-print filaments and print profiles with a density calculator, materials, parachutes, shock cords, payload presets and the bundled ARC designs. See below.
+
+## Rocket options
+
+Engines 1, 2 and 3 each have a *Rocket options* group that changes the rocket for that run only: motor and delay, payload preset, parachute, shock cord and length, ballast, and print profile. The engine writes a modified copy to `OpenRocket/Prepared/` (the input `.ork` is never touched) and logs every change. The same options work in browser mode and on the command line (`prepare`).
+
+## Component library
+
+Everything below lives in the *Component Library* tab. Built-in entries are read-only; your own are kept in `arc-sim-library.json` next to the app.
+
+- *Motors.* OpenRocket's database plus every `.eng`/`.rse` in `motors/`. *Sync from ThrustCurve.org* lists every motor on ThrustCurve.org that has data files (all impulse classes, in and out of production), downloads the ones OpenRocket lacks into `motors/thrustcurve/` (RockSim format preferred, certification data preferred over manufacturer and user data), and loads them. With *also cert curves* it fetches the certification curve for motors already present too.
+- *Thrust curves.* 333 of OpenRocket's 1,088 motors have more than one curve, and they can disagree: the AeroTech F20W/L has a 60.6 Ns curve listed first and a 51.7 Ns curve made from NAR data, a 31 % difference in apogee for MOD3B (949 ft against 726 ft in calm air). A motor named by designation (`F20W`, `AeroTech|F42T`) uses the curve made from certification data when the first curve does not say where its data came from (13 motors in 24.12), otherwise the first. The motor tables show one row per curve with its point count and source, and picking a row pins that exact curve by digest. The run log names the curve used and lists the others.
+- *3D print.* Filaments with densities from the Bambu Lab technical data sheets (PLA Basic 1.24, PLA Matte 1.31, PLA Glow 1.26, PLA-CF 1.22, PLA Aero 1.21 with a 0.605 foam factor, PETG Basic 1.25, PETG HF 1.28, ABS 1.05, ASA 1.05, TPU 95A HF 1.22, TPU for AMS 1.26, Support for PLA/PETG 1.28 g/cm³). A print profile turns a filament, wall count, line width and infill into a density that depends on part thickness $t$:
+$$f(t) = \begin{cases} 1 & t \le 2s \\ \dfrac{2s + i\,(t - 2s)}{t} & t > 2s \end{cases}, \qquad s = n_{walls}\, w_{line} \times 1.112$$
+  where $i$ is the infill fraction. The 1.112 factor calibrates the model to the weighed V2 fins (0.747 of solid at 2.66 mm with 2 walls, 0.42 mm lines, 15 % infill). The calculator gives $f$ and the density for any thickness, and you can save a profile with your own calibration factor from a weighed print.
+- *Materials.* OpenRocket's bulk, surface and line materials plus solid-printed filaments and 1.1, 1.7 and 1.9 oz/yd² ripstop.
+- *Parachutes.* Fruity Chutes Classic Elliptical (CFC-12, -15, -24-S, -36, -48, published mass and $C_d$ 1.5), TFR X-type, PML, Rocketman and generic flat and hex chutes. A blank mass or $C_d$ means OpenRocket computes it.
+- *Shock cords.* Rocketman 5/8 in and 1.25 in tubular nylon (weighed per 5 ft) and every OpenRocket line material, by linear density.
+- *Payloads.* ARC 2027 egg presets (2 x 55 g, 2 x 59 g, 2 x 63 g, 2 x 80 g with holders), a single egg, and none. Applying one replaces mass components typed as payload or named "Egg...".
+
+## ARC designs
+
+Six team rockets ship inside the jar and open from *ARC designs* in any engine's rocket row, from the Rocket Builder's *Library* menu, or from the browser. Opening one copies it to `OpenRocket/Designs/`; the copies in `OpenRocket/` are the same files.
+
+| Design | What it is | Motors in the file |
+|---|---|---|
+| MOD1E | V2 baseline, team mass model, 132 g ballast | Estes F15-4 |
+| MOD2A | Shorter V2 with a 56 mm upper section | Estes F15-4, F20W, F25W, F26FJ |
+| MOD2B | MOD2A with a 100 mm transition and PLA Basic masses (305.2 g printed, internals included) | AeroTech F42T-4 (52.3 g ballast, 20.1 in chute), F20W-4, F15-4 |
+| MOD3A | Boattail layout, team mass model | Estes F15-4 |
+| MOD3B | MOD3A with PLA Basic skins and the MOD2B internal mounts | AeroTech F42T-4 (59.4 g ballast, 20.0 in chute), F20W-4, F15-4 |
+| MOD3C | MOD3B light build: 0.84 mm ribbed skins, 273.8 g printed, 15 in chute, no ballast | Estes F15-4, F20W-4, F42T-4 |
+
+The ballast and chute sizes in MOD2B and MOD3B were tuned in OpenRocket 24.12 for 800 ft on the F42T-4.
+
+## Browser mode
+
+`java -jar ArcSim.jar --web` (or *File > Open Browser Mode* in the desktop app) starts a small web server on `127.0.0.1:8765` and opens the page. It has every desktop feature: the Rocket Builder with undo/redo, a to-scale profile and live stability, flight simulation with plots, Engines 1 to 3 with progress, cancel and PDF reports, the Component Library, the Data Viewer and settings. Jobs run one at a time and their console output streams into the page. The server listens on this computer only, refuses requests from other sites, and only reads and writes files inside the Arc-Sim folder.
+
+## Command line
+
+```
+java -jar ArcSim.jar fullsweep <input.ork> <sweep_grid.properties> [outputDir] [--force] [--resume=N]
+java -jar ArcSim.jar design <input.ork> <apogeeM> <timeMinS> <timeMaxS> <site> <wind> <windSd> <turbPct> <windDir> <tempC> <mbar>
+java -jar ArcSim.jar web [port] [--no-browser]
+java -jar ArcSim.jar motors [search text]
+java -jar ArcSim.jar motorsync [--cert]
+java -jar ArcSim.jar prepare <input.ork> '{"motor":"F42T","delayS":4,"payload":"arc2027-eggs-max"}' [outDir]
+```
+
+`prepare` keys: `motor` (designation, `Maker|Designation` or a `digest:` key from `motors`), `delayS`, `payload`, `parachute`, `cord`, `cordLengthM`, `ballastG`, `printProfile`, `printReplacesOverrides`.
+
 ## Wind noise and repeatability
 
 Wind gusts come from OpenRocket's pink-noise model and are random. ARC-SIM fixes the seed so results can be reproduced:
@@ -220,7 +272,7 @@ At 30% turbulence and 5 m/s wind, different seeds move apogee by about 6.5 m (st
 
 ## Building and testing
 
-`mvn test` runs 94 tests (unit tests, the CFD, Live Launch and Fin Lab validation cases, and end-to-end sweep runs on a 12-combination grid; the physics and sweep tests need `OpenRocket/CSWARCMOD1E.ork` and skip themselves if it is missing). `mvn package` builds the shaded jar.
+`mvn test` runs TESTCOUNT tests: unit tests, the CFD, Live Launch and Fin Lab validation cases, end-to-end sweep runs on a 12-combination grid, every bundled ARC design flown once, the rocket options, the component catalogs and print model, motor lookup and a ThrustCurve.org sync against a fake server, and a browser-mode smoke test on a free port. The physics and sweep tests need `OpenRocket/CSWARCMOD1E.ork` and skip themselves if it is missing. `mvn package` builds the shaded jar.
 
 ## Settings file
 

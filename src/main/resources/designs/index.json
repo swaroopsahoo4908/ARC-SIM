@@ -1,0 +1,64 @@
+{
+  "designs": [
+    {
+      "id": "MOD1E",
+      "file": "CSWARCMOD1E.ork",
+      "date": "2026-11",
+      "title": "V2 baseline",
+      "layout": "Ellipsoid nose, 54 mm upper, S-curve transition, 66 mm lower; 726.84 mm",
+      "massModel": "Team model (PLA at 420 kg/m3 bulk, 2 mm walls), 132 g ballast",
+      "motors": "Estes F15-4",
+      "summary": "The design the ARC V2 CAD template was built from. 665 ft on the F15 in OpenRocket 24.12 with its 132 g ballast."
+    },
+    {
+      "id": "MOD2A",
+      "file": "CSWARCMOD2A.ork",
+      "date": "2026-12-06",
+      "title": "Shorter V2, 56 mm upper",
+      "layout": "Nose 130, upper 120 (56 mm), 86 mm ogive transition, 300 mm x 66 mm; 636 mm airframe, below the 650 mm ARC minimum",
+      "massModel": "Team model (PLA at 420 kg/m3 bulk, 2 mm walls), about 175 g lighter than the printed rocket",
+      "motors": "Estes F15-4 (plus F20W, F25W, F26FJ configurations)",
+      "summary": "As drawn by the team. Its F15 result (820 ft) relies on the light mass model; with printed PLA Basic masses the same airframe reaches about 580 ft."
+    },
+    {
+      "id": "MOD2B",
+      "file": "CSWARCMOD2B.ork",
+      "date": "2026-12-06",
+      "title": "MOD2A with a 100 mm transition and printed masses",
+      "layout": "Nose 130, upper 120 (56 mm), 100 mm ogive transition, 300 mm x 66 mm; 650 mm airframe",
+      "massModel": "PLA Basic masses from the MOD2B CAD, internals included (305.2 g printed); motor overhang 12 mm",
+      "motors": "AeroTech F42T-4 (default: 52.3 g ballast, 20.1 in chute), F20W-4, Estes F15-4",
+      "summary": "800.0 ft and 38.5 s on the F42T-4 in OpenRocket 24.12 (10 deg rail, calm). Zero the ballast before running the F20W and F15 configurations."
+    },
+    {
+      "id": "MOD3A",
+      "file": "CSWARCMOD3A.ork",
+      "date": "2026-12-06",
+      "title": "Boattail layout",
+      "layout": "Nose 100 (66 mm), 300 mm x 66 mm payload tube, 115 mm ogive boattail to 40 mm, 150 mm x 40 mm fin can; 665 mm",
+      "massModel": "Team model (PLA at 420 kg/m3 bulk, 2 mm walls)",
+      "motors": "Estes F15-4",
+      "summary": "As drawn by the team. The boattail cuts base drag from 0.12 to 0.045 (Cd 0.356 overall)."
+    },
+    {
+      "id": "MOD3B",
+      "file": "CSWARCMOD3B.ork",
+      "date": "2026-12-06",
+      "title": "MOD3A with printed masses",
+      "layout": "As MOD3A",
+      "massModel": "PLA Basic skins from the MOD3A dimensions plus every MOD2B internal mount at its CAD mass (316.7 g printed); motor overhang 12 mm",
+      "motors": "AeroTech F42T-4 (default: 59.4 g ballast, 20.0 in chute), F20W-4, Estes F15-4",
+      "summary": "800.0 ft and 38.5 s on the F42T-4 in OpenRocket 24.12. The 66 mm motor-mount flanges are carried over unchanged and need redrawing for the 40 mm tube."
+    },
+    {
+      "id": "MOD3C",
+      "file": "CSWARCMOD3C.ork",
+      "date": "2026-12-06",
+      "title": "MOD3B light build, 15 in chute",
+      "layout": "As MOD3A, fin span 60 mm at 2.66 mm, 2 mm fillets, aft tube 138 mm; 653 mm",
+      "massModel": "0.84 mm skins with ribs throughout, 0.84 mm nose; 273.8 g printed; no ballast",
+      "motors": "Estes F15-4 (default), F20W-4, AeroTech F42T-4",
+      "summary": "F15-4 reaches 684 ft (short of 800); F20W 899 ft and F42T 992 ft unballasted. A 15 in chute gives 31 to 40 s depending on motor."
+    }
+  ]
+}

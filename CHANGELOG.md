@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (2026-12-07)
+
+### Added (component library, ARC designs, browser mode)
+- Browser mode: `java -jar ArcSim.jar --web` or *File > Open Browser Mode* serves the whole app (Rocket Builder with undo/redo and live stability, flight simulation, Engines 1 to 3 with progress, cancel and PDF reports, Component Library, Data Viewer, settings) at `127.0.0.1:8765`. Local only, same-origin writes only, file access confined to the Arc-Sim folder. No external web libraries.
+- Component Library tab and `com.arc.sim.lib`: motor browser with thrust curves, `.eng`/`.rse` import into `motors/` (loaded at every start) and ThrustCurve.org sync of every motor OpenRocket lacks; filaments from the Bambu Lab data sheets; print profiles with a thickness-dependent density model calibrated to the weighed V2 fins; extra materials (solid filaments, ripstop); a parachute catalog (Fruity Chutes, TFR, PML, Rocketman, generic) with published masses; a shock-cord catalog (Rocketman tubular nylon plus every OpenRocket line material); payload presets for the ARC 2027 eggs. User entries persist in `arc-sim-library.json`.
+- Rocket options group in Engines 1, 2 and 3 (motor and delay, payload, parachute, shock cord, ballast, print profile). Runs on a modified copy in `OpenRocket/Prepared/`.
+- ARC designs MOD1E, MOD2A, MOD2B, MOD3A, MOD3B and MOD3C bundled in the jar and in `OpenRocket/`, with an *ARC designs* menu in every engine and in the Rocket Builder.
+- Rocket Builder: *From catalog* rows for parachutes and shock cords, a *3D print* row for printed parts, and a *Library* menu (open ARC design, apply a print profile to every printed part, replace the payload).
+- CLI commands `web`, `motors`, `motorsync [--cert]` and `prepare`.
+- Tests: `ComponentLibraryTest`, `DesignsAndOptionsTest`, `WebServerSmokeTest` (17 tests).
 
 ### Changed (ARC V2.1 CAD and print masses)
 - CAD template updated to the 2026-12-04 `ARC_V2_1` export: 726.84 mm airframe (upper 160 mm, transition 114.84 mm, lower 300 mm), through-the-wall fins tapering 2.41 to 3.00 mm (2.66 mm area-weighted in OpenRocket), meshes regenerated from the STEP files.
@@ -77,6 +86,9 @@
 - Windows setup: `Install-Windows.bat` (Java 17+ check, optional Java 21 install via winget, Desktop and Start-menu shortcuts, `uninstall`), `ArcSim-Debug.bat`, `WINDOWS.md`, and the Maven wrapper (`mvnw`, `mvnw.cmd`) so the project builds without a separate Maven install.
 
 ### Fixed
+- Name lookups for motors with several thrust curves now use the curve made from certification data when OpenRocket's first curve gives no source. Affects 13 motors, among them the AeroTech F20W/L (first curve 60.6 Ns, NAR-data curve 51.7 Ns): MOD3B on the F20W-4 drops from 949 ft to 726 ft in calm air. Motor tables show every curve with its point count and source, and the run log names the curve used.
+- Custom materials and imported motors no longer vanish when the app closes.
+- OpenRocket's DEBUG logging no longer floods the console (new `logback.xml`, OpenRocket at WARN), which also speeds up long sweeps.
 - CFD math audit:
   - Body normal-force slope was divided by the Prandtl-Glauert factor; slender-body $C_{N\alpha}$ is Mach-independent, so the division is gone.
   - Launch-lug frontal area used the full lug diameter squared; it is now $\pi h^2/4$. Rail buttons use height times diameter.

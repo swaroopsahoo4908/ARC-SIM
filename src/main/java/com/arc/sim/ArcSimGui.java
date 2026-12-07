@@ -24,6 +24,8 @@ public class ArcSimGui extends JFrame {
     private final JLabel statusLabel = new JLabel(" ");
     private final JobsPanel jobs = new JobsPanel(this::appendLog);
     private final JButton cpuButton = new JButton();
+    private final java.util.List<RocketOptionsPanel> optionPanels = new java.util.ArrayList<>();
+    private RocketBuilderPanel builderPanel;
 
     private static String weatherApiKey() {
         return AppConfig.get().weatherApiKey;
@@ -31,7 +33,7 @@ public class ArcSimGui extends JFrame {
 
     private static File lastDir = AppConfig.appDir();
 
-    public static final String APP_VERSION = "1.1.0";
+    public static final String APP_VERSION = "1.3.0";
 
     public ArcSimGui() {
         super("Arc-Sim -- Rocket Simulation Toolkit");
@@ -59,7 +61,16 @@ public class ArcSimGui extends JFrame {
         tabs.addTab("Engine 2: Design Solver", buildDesignTab());
         tabs.addTab("Engine 3: Weather-Driven Design", buildWeatherTab());
         tabs.addTab("Geometry Exporter", buildGeometryExportTab());
-        tabs.addTab("Rocket Builder", new RocketBuilderPanel());
+        builderPanel = new RocketBuilderPanel();
+        tabs.addTab("Rocket Builder", builderPanel);
+        LibraryPanel libraryPanel = new LibraryPanel(f -> {
+            builderPanel.openFile(f);
+            tabs.setSelectedComponent(builderPanel);
+        });
+        libraryPanel.addChangeListener(() -> {
+            for (RocketOptionsPanel op : optionPanels) op.reloadChoices();
+        });
+        tabs.addTab("Component Library", libraryPanel);
         tabs.addTab("Data Viewer", new DataViewerPanel());
         com.arc.sim.cfd.CfdPanel.Host cfdHost = new com.arc.sim.cfd.CfdPanel.Host() {
             @Override
@@ -166,6 +177,8 @@ public class ArcSimGui extends JFrame {
 
         FormBuilder form = new FormBuilder();
         form.addFileRow("Rocket (.ork) file:", orkField, true, "OpenRocket files (*.ork)", "ork");
+        RocketOptionsPanel rocketOptions = newOptionsPanel("engine1");
+        form.addRow("", rocketOptions);
         form.addRow("Launch sites (swept over all checked):", siteSelector);
 
         JComboBox<String> presetCombo = new JComboBox<>(new String[]{
@@ -333,7 +346,8 @@ public class ArcSimGui extends JFrame {
             long finalResumeFrom = resumeFrom;
             runJob("Engine 1: Full Factorial Sweep", listener -> {
                 GridAxis.SweepConfig cfg = buildSweepConfig(configFile, axes, siteSelector.getSelectedSites());
-                File out = FullFactorialSweep.run(ork, cfg, finalResumeFrom, outDir, force, listener, leaderboardPanel::update);
+                File runOrk = prepareRocket(rocketOptions, ork);
+                File out = FullFactorialSweep.run(runOrk, cfg, finalResumeFrom, outDir, force, listener, leaderboardPanel::update);
                 if (out != null) {
                     openFileLocation(out);
                     lastOutputFile[0] = out;
@@ -364,7 +378,15 @@ public class ArcSimGui extends JFrame {
         });
 
         JPanel panel = new JPanel(new BorderLayout());
-        panel.add(verticalSplit(form.panel(), leaderboardPanel, 0.35), BorderLayout.CENTER);
+        // Scrolls so the rocket row and options stay reachable at the default 960 x 780 window.
+        JScrollPane formScroll = new JScrollPane(new WidthTrackingPanel(form.panel()));
+        formScroll.setBorder(null);
+        formScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        formScroll.getVerticalScrollBar().setUnitIncrement(16);
+        leaderboardPanel.setMinimumSize(new Dimension(100, 90));
+        JSplitPane formSplit = verticalSplit(formScroll, leaderboardPanel, 0.8);
+        formSplit.setDividerLocation(0.72);
+        panel.add(formSplit, BorderLayout.CENTER);
         panel.add(buttonRow(previewButton, runButton, reportButton), BorderLayout.SOUTH);
         return withPadding(panel);
     }
@@ -514,6 +536,8 @@ public class ArcSimGui extends JFrame {
 
         FormBuilder rocketForm = new FormBuilder();
         rocketForm.addFileRow("Rocket (.ork) file:", orkField, true, "OpenRocket files (*.ork)", "ork");
+        RocketOptionsPanel rocketOptions = newOptionsPanel("engine2");
+        rocketForm.addRow("", rocketOptions);
         rocketForm.addRow("", inspectButton);
         rocketForm.addRow("Ballast component:", ballastCombo);
         rocketForm.addRow("Parachute (held fixed):", parachuteCombo);
@@ -578,8 +602,13 @@ public class ArcSimGui extends JFrame {
             File outDir = resolveOutDir(outDirField, ork, OutputNaming.OPENROCKET_SOLVES_FOLDER);
 
             leaderboardPanel.clear();
-            runJob("Engine 2: Design Solver", listener -> DesignSolver.run(
-                    runner, ork,
+            runJob("Engine 2: Design Solver", listener -> {
+                File runOrk = prepareRocket(rocketOptions, ork);
+                SimRunner runRunner = runOrk.equals(ork) ? runner : new SimRunner(runOrk);
+                DesignSolver.ComponentSelection runSel = runOrk.equals(ork) ? selection
+                        : RocketOptionsPanel.remap(selection, runRunner.getDocument().getRocket());
+                DesignSolver.run(
+                    runRunner, runOrk,
                     (Double) targetApogee.getValue(),
                     (Double) targetTimeMin.getValue(),
                     (Double) targetTimeMax.getValue(),
@@ -590,8 +619,9 @@ public class ArcSimGui extends JFrame {
                     (Double) windDir.getValue(),
                     (Double) tempC.getValue(),
                     (Double) pressureMbar.getValue(),
-                    selection, bounds, outDir, listener, leaderboardPanel::update
-            ));
+                    runSel, bounds, outDir, listener, leaderboardPanel::update
+                );
+            });
         });
 
         stylePrimaryButton(runButton);
@@ -712,6 +742,7 @@ public class ArcSimGui extends JFrame {
     }
 
     private JPanel buildWeatherTab() {
+        RocketOptionsPanel rocketOptions3 = newOptionsPanel("engine3");
         WeatherClient weatherClient = new WeatherClient(weatherApiKey());
         SiteSelector weatherSiteSelector = new SiteSelector();
 
@@ -899,6 +930,7 @@ public class ArcSimGui extends JFrame {
 
         FormBuilder rocketForm = new FormBuilder();
         rocketForm.addFileRow("Rocket (.ork) file:", orkField, true, "OpenRocket files (*.ork)", "ork");
+        rocketForm.addRow("", rocketOptions3);
         rocketForm.addRow("", inspectButton);
         rocketForm.addRow("Ballast component:", ballastCombo);
         rocketForm.addRow("Parachute (held fixed):", parachuteCombo);
@@ -1036,10 +1068,14 @@ public class ArcSimGui extends JFrame {
                     });
                 };
                 try {
+                    File runOrk = prepareRocket(rocketOptions3, ork);
+                    SimRunner runRunner = runOrk.equals(ork) ? runner : new SimRunner(runOrk);
+                    DesignSolver.ComponentSelection runSel = runOrk.equals(ork) ? selection
+                            : RocketOptionsPanel.remap(selection, runRunner.getDocument().getRocket());
                     WeatherDrivenDesign.Result result = WeatherDrivenDesign.run(
-                            runner, ork, effective, windStdDevMs, turbulencePct,
+                            runRunner, runOrk, effective, windStdDevMs, turbulencePct,
                             (Double) targetApogee.getValue(), (Double) targetTimeMin.getValue(), (Double) targetTimeMax.getValue(),
-                            site, selection, bounds, sweepSamples, outDir, combined, mainLeaderboard::update, localLeaderboard::update
+                            site, runSel, bounds, sweepSamples, outDir, combined, mainLeaderboard::update, localLeaderboard::update
                     );
                     if (result != null && result.runDir != null) openDirectory(result.runDir);
                     if (result != null) {
@@ -1351,6 +1387,20 @@ public class ArcSimGui extends JFrame {
         void run(ProgressListener listener) throws Exception;
     }
 
+    private RocketOptionsPanel newOptionsPanel(String prefix) {
+        RocketOptionsPanel p = new RocketOptionsPanel(prefix);
+        optionPanels.add(p);
+        return p;
+    }
+
+    /** Applies the tab's rocket options to a copy of {@code ork} (or returns {@code ork} if none are set). */
+    private File prepareRocket(RocketOptionsPanel panel, File ork) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        File f = panel.options().prepare(ork, null, sb);
+        if (sb.length() > 0) appendLog(sb.toString());
+        return f;
+    }
+
     /** Queues a job in the job list at the bottom of the window; several run at once, each with its own row. */
     private void runJob(String name, Job job) {
         jobs.submit(name, job::run);
@@ -1596,12 +1646,26 @@ public class ArcSimGui extends JFrame {
             });
             buttonsPanel.add(browse);
             if (open && "ork".equals(ext)) {
-                JButton arc = new JButton("ARC V2 template \u25BE");
-                arc.setToolTipText("Use the bundled ARC V2 CAD rocket, printed in PLA Basic or PLA Aero");
+                JButton arc = new JButton("ARC designs \u25BE");
+                arc.setToolTipText("Use a bundled ARC rocket: the V2 CAD template or one of the CSW designs MOD1E to MOD3C");
                 arc.addActionListener(e -> {
                     javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
+                    for (com.arc.sim.lib.Designs.Design d : com.arc.sim.lib.Designs.all()) {
+                        javax.swing.JMenuItem item = new javax.swing.JMenuItem(d.id + " - " + d.title);
+                        item.setToolTipText("<html><div style='width:360px'>" + d.summary + "<br><i>" + d.motors + "</i></div></html>");
+                        item.addActionListener(ev -> {
+                            try {
+                                field.setText(com.arc.sim.lib.Designs.extract(d).getPath());
+                            } catch (Exception ex) {
+                                javax.swing.JOptionPane.showMessageDialog(ArcSimGui.this, "Could not write the design: " + ex.getMessage(),
+                                        "ARC designs", javax.swing.JOptionPane.ERROR_MESSAGE);
+                            }
+                        });
+                        menu.add(item);
+                    }
+                    menu.addSeparator();
                     for (PrintMaterial m : PrintMaterial.values()) {
-                        javax.swing.JMenuItem item = new javax.swing.JMenuItem(m.toString());
+                        javax.swing.JMenuItem item = new javax.swing.JMenuItem("ARC V2 CAD template, " + m.toString());
                         item.addActionListener(ev -> {
                             try {
                                 File dir = new File(AppConfig.appDir(), "OpenRocket");
@@ -1714,9 +1778,22 @@ public class ArcSimGui extends JFrame {
         JMenu fileMenu = new JMenu("File");
         JMenuItem prefsItem = new JMenuItem("Preferences...");
         prefsItem.addActionListener(e -> showPreferencesDialog(this, false));
+        JMenuItem webItem = new JMenuItem("Open Browser Mode");
+        webItem.setToolTipText("Serves the full app at http://127.0.0.1:" + com.arc.sim.web.WebServer.DEFAULT_PORT + "/ and opens it");
+        webItem.addActionListener(e -> {
+            try {
+                String url = com.arc.sim.web.WebServer.start(com.arc.sim.web.WebServer.DEFAULT_PORT);
+                appendLog("Browser mode running at " + url + "\n");
+                com.arc.sim.web.WebServer.openBrowser(url);
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "Could not start browser mode: " + ex.getMessage(), "Browser mode",
+                        JOptionPane.ERROR_MESSAGE);
+            }
+        });
         JMenuItem exitItem = new JMenuItem("Exit");
         exitItem.addActionListener(e -> dispose());
         fileMenu.add(prefsItem);
+        fileMenu.add(webItem);
         fileMenu.addSeparator();
         fileMenu.add(exitItem);
 
@@ -1834,6 +1911,15 @@ public class ArcSimGui extends JFrame {
 
     public static void main(String[] args) {
         System.setProperty("log4j2.loggerContextFactory", "org.apache.logging.log4j.simple.SimpleLoggerContextFactory");
+        if (java.util.Arrays.asList(args).contains("--web")) {
+            try {
+                com.arc.sim.web.WebServer.main(args);
+            } catch (Exception e) {
+                e.printStackTrace();
+                System.exit(1);
+            }
+            return;
+        }
         installDockIcon(loadAppIcon());
         if (!AppConfig.get().firstRunComplete) {
             SwingUtilities.invokeLater(() -> {

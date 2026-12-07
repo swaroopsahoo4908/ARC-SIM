@@ -33,6 +33,12 @@ public class SimRunner {
         this.document = loader.load();
     }
 
+    /** Runs on an already-loaded document (browser mode edits rockets in memory). */
+    public SimRunner(OpenRocketDocument document) {
+        OpenRocketCore.initialize();
+        this.document = document;
+    }
+
     public OpenRocketDocument getDocument() {
         return document;
     }

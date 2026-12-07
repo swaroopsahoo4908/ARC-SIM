@@ -38,22 +38,26 @@ Click *Get Started*. This only happens once.
 
 Every file dialog in the app (open `.ork`, grid config, output folders, Data Viewer) starts in the same folder as `ArcSim.jar`/`ArcSim.command` on each launch, then follows you to wherever you browse next for the rest of that session. There's no separate working-folder setting to configure or accidentally get out of sync with where you actually keep the app.
 
-## 4. The three engines (plus Geometry Exporter, Rocket Builder, Data Viewer, and CFD)
+## 4. The three engines (plus Geometry Exporter, Rocket Builder, Component Library, Data Viewer, CFD and Fin Lab)
 
-Arc-Sim opens with one tab per engine, plus four utility tabs: Geometry Exporter, Rocket Builder, Data Viewer, and CFD. Each engine tab has its own form, a *Run* button, a progress bar, and a live log at the bottom of the window.
+Arc-Sim opens with one tab per engine, plus six utility tabs: Geometry Exporter, Rocket Builder, Component Library, Data Viewer, CFD and Fin Lab. Each engine tab has its own form, a *Run* button, a progress bar, and a live log at the bottom of the window.
 
 1. *Engine 1 — Full Factorial Sweep*: point it at a `.ork` rocket file and it exhaustively tests every combination of wind, temperature, pressure, launch angle, and launch site in a grid, producing a full results table (`.parquet` plus a `.csv` summary). Each swept parameter gets its own row in the tab — *range1* to *range2* at *step count*, editable right in the GUI, no need to hand-edit a config file. A *Grid preset* dropdown (Quick/Standard/Fine) fills in all seven rows at once as a starting point. Sites use the same picker as Engines 2/3 (check any combination of the two presets and/or Custom lat/lon/alt, with a "Use Current Location" button) — every checked site gets swept as its own axis. The safety cap and thread count still live in `sweep_grid.properties` (click "Edit sites/safety cap..."); "Load ranges from file" / "Save ranges to file" sync the on-screen ranges and sites with that file if you want to reuse a grid later. Worth clicking *Preview combination count & time estimate* first — it times a few real simulations on your machine, so the estimate reflects your hardware. If a run gets cancelled or fails partway through, the *Resume from index* field auto-fills with a safe restart point, so clicking *Run* again picks up where it left off instead of starting over (this writes a second output file covering just the remainder; every row has a `grid_index` column so the two files can be merged). Once a run finishes, *Generate PDF Report* turns it into a short, shareable summary — run stats plus any conditions that met both targets.
 2. *Engine 2 — Design Solver*: give it a target apogee and flight-time window plus one fixed set of conditions, and it solves for ballast weight, fin height, and parachute spill-hole size to hit those targets, saving a new `.ork` file with the solved design.
 3. *Engine 3 — Weather-Driven Design*: pulls live current or forecast weather for a launch site (set a future date/hour and click *Fetch Forecast* to plan ahead of a launch day, within your weatherapi.com plan's forecast window) and runs an end-to-end pipeline against it in one click — solve, export, sensitivity check, spare fin sets, solved in parallel. Needs the weather API key from setup. *Generate PDF Report* is available once a run finishes.
 
+Each engine also has a *Rocket options* group for trying a different motor, delay, payload, parachute, shock cord, ballast or print profile without editing the `.ork`. The engine runs a modified copy from `OpenRocket/Prepared/` and logs what it changed. The *ARC designs* menu next to the rocket file opens any of the team's MOD1E to MOD3C rockets.
+
 And the utility tabs (not simulation engines — no target/atmosphere inputs, no Run button):
 
+- *Component Library*: motors (search, thrust curves, import, ThrustCurve.org sync), filaments and print profiles with a density calculator, materials, parachutes, shock cords, payload presets and the ARC designs. Your own entries are saved in `arc-sim-library.json`.
 - *Geometry Exporter*: exports a 3D-printable/CAD-importable mesh (STL/OBJ) of your rocket's outer shape, for a quick physical mockup or CAD sanity check. The preview here (and on Engine 3's tab) shows just the outer shape, fins, and any rail buttons/lugs — internal mass callouts (ballast, altimeter, recovery hardware, etc.) are left off to keep it readable; open the same rocket in Rocket Builder if you want to see those labeled.
 - *Rocket Builder*: a from-scratch `.ork` editor. Add, remove, and reposition components (nose cones, body tubes, transitions, fin sets, parachutes, mass components, and more), edit their geometry and materials, assign a motor to a motor mount from the bundled thrust-curve database, and save the result as a new `.ork` file — all without leaving Arc-Sim.
   - *Stability readout*: a live caliber margin shows above the preview as you build, color-coded (unstable/marginal/stable/overstable), along with the CG, CP, and mass it's computed from.
   - *Undo/redo*: every edit — geometry, material, position, motor assignment, adding or removing a component — can be undone and redone, via the toolbar buttons or Ctrl+Z / Ctrl+Y.
-  - *Custom materials*: click the "+" next to any material dropdown to define one by name and density — it's then available in every material dropdown for the rest of the session.
-  - *Custom motors*: in the motor picker (click "Select Motor..." on any motor mount), either *Create Custom Motor...* (hand-enter designation, diameter, length, burn time, total impulse, masses, and delays — builds an idealized thrust curve matching your numbers exactly) or *Import Motor File (.eng/.rse)...* to load a real thrust-curve file. Both show up in a "Custom / Imported Motors" table in the picker alongside the bundled database. These only stick around for the current session — if you restart Arc-Sim, re-define or re-import a custom motor before opening a rocket that uses one, or its saved `.ork` won't be able to reload the motor.
+  - *Custom materials*: click the "+" next to any material dropdown to define one by name and density — it's saved and available in every material dropdown from then on.
+  - *Custom motors*: in the motor picker (click "Select Motor..." on any motor mount), either *Create Custom Motor...* (hand-enter designation, diameter, length, burn time, total impulse, masses, and delays — builds an idealized thrust curve matching your numbers exactly) or *Import Motor File (.eng/.rse)...* to load a real thrust-curve file. Both show up in a "Custom / Imported Motors" table in the picker alongside the bundled database. Imported files are copied into the `motors/` folder and load at every start. Hand-defined motors only last for the current session, so re-define one before reopening a rocket that uses it.
+  - *Catalog parts*: parachute and shock cord editors have a *From catalog* row (real products with published masses), printed parts have a *3D print* row that picks the density from a print profile, and the *Library* menu applies a print profile to every printed part or swaps the payload.
   - The first time you save a brand-new rocket, "Save As" defaults into `OpenRocket/Rocket Builder/` next to the app, matching the other tools' output folders.
   - Everything you build here — including small appendages like rail buttons and launch lugs, which also show up in the preview and the CAD export now — feeds straight into every other engine's physics with no extra steps, since Arc-Sim runs the same real OpenRocket component tree and simulation engine everywhere.
 
@@ -88,13 +92,17 @@ Every run writes its output into a clearly named subfolder/file (there's always 
 6. Click *Run Full Factorial Sweep*. Watch progress in the log and the live leaderboard of best-matching conditions found so far.
 7. When it finishes, open the *Data Viewer* tab to browse the results — type in the filter box to search any column, sort by clicking a column header, rows meeting both your targets get highlighted automatically. Or open the output `.parquet`/`.csv` files directly in any Parquet-aware tool (pandas, DuckDB, etc.) or a text editor for the CSV summary. Or just click *Generate PDF Report* back on the Engine 1 tab for a one-page summary you can hand off as-is.
 
-## 6. Settings
+## 6. Browser mode
+
+*File > Open Browser Mode* (or `java -jar ArcSim.jar --web`) opens the same app in your web browser at `http://127.0.0.1:8765`. Everything works there: builder, simulation, all three engines, the library, the Data Viewer and settings. It only accepts connections from this computer. Close the terminal or the desktop app to stop it.
+
+## 7. Settings
 
 Want to add or change the weather API key later? Use *File > Preferences* at any time — no restart needed.
 
 *Help > About Arc-Sim* shows the installed version. *Help > Open Quickstart Guide* reopens this document.
 
-## 7. Troubleshooting
+## 8. Troubleshooting
 
 - *Launcher does nothing / "unidentified developer" warning (Mac)*: right-click `ArcSim.app` (or `ArcSim.command`) and choose *Open* once to approve it, per Section 2. Neither is code-signed.
 - *"No Java runtime was found"*: install Java 17+ from [adoptium.net](https://adoptium.net).

@@ -15,6 +15,37 @@ public class Main {
             case "design":
                 DesignSolver.main(rest);
                 break;
+            case "web":
+                com.arc.sim.web.WebServer.main(rest);
+                break;
+            case "motors":
+                com.arc.sim.lib.MotorLibrary.Query q = new com.arc.sim.lib.MotorLibrary.Query();
+                q.text = rest.length > 0 ? String.join(" ", rest) : "";
+                for (info.openrocket.core.motor.ThrustCurveMotor m : com.arc.sim.lib.MotorLibrary.search(q)) {
+                    System.out.printf("%-12s %-18s %-4s %5.1f mm %8.2f Ns  delays %-14s %3d pts%s  %s%n", m.getManufacturer().getSimpleName(),
+                            m.getDesignation(), com.arc.sim.lib.MotorLibrary.impulseClass(m.getTotalImpulseEstimate()),
+                            m.getDiameter() * 1000, m.getTotalImpulseEstimate(), java.util.Arrays.toString(m.getStandardDelays()),
+                            m.getSampleSize(), com.arc.sim.lib.MotorLibrary.isCertCurve(m) ? ", cert data" : "", com.arc.sim.lib.MotorLibrary.key(m));
+                }
+                System.out.println(com.arc.sim.lib.MotorLibrary.motorCount() + " motors in the library.");
+                break;
+            case "motorsync":
+                com.arc.sim.lib.MotorLibrary.SyncResult r = com.arc.sim.lib.MotorLibrary.syncFromThrustCurve(
+                        (msg, d, t) -> System.out.println(msg + " (" + d + "/" + t + ")"), java.util.Arrays.asList(rest).contains("--cert"));
+                System.out.printf("Listed %d, already had %d, added %d, errors %d%n", r.listed, r.skippedKnown, r.added, r.errors.size());
+                break;
+            case "prepare":
+                if (rest.length < 2) {
+                    printUsage();
+                    break;
+                }
+                com.arc.sim.lib.RocketOptions o = com.arc.sim.lib.RocketOptions.fromJson(
+                        com.arc.sim.lib.Json.obj(com.arc.sim.lib.Json.parse(rest[1])));
+                StringBuilder sb = new StringBuilder();
+                java.io.File out = o.prepare(new java.io.File(rest[0]), rest.length > 2 ? new java.io.File(rest[2]) : null, sb);
+                System.out.print(sb);
+                System.out.println(out.getAbsolutePath());
+                break;
             default:
                 printUsage();
         }
@@ -30,7 +61,19 @@ public class Main {
         System.out.println("    java -jar arc-sim.jar design <input.ork> <targetApogeeM> <targetTimeMinS> <targetTimeMaxS> \\");
         System.out.println("        <site> <windAvgMs> <windStdDevMs> <turbulencePct> <windDirDeg> <tempC> <pressureMbar>");
         System.out.println();
-        System.out.println("  Engine 3 (weather-driven design), the Geometry Exporter, and the Rocket Builder are GUI-only -- no CLI command.");
+        System.out.println("  Browser mode (every engine, the builder, library and data viewer in a web page on this computer):");
+        System.out.println("    java -jar arc-sim.jar web [port] [--no-browser]        (or: java -jar ArcSim.jar --web)");
+        System.out.println();
+        System.out.println("  Motor library:");
+        System.out.println("    java -jar arc-sim.jar motors [search text]             list matching motors");
+        System.out.println("    java -jar arc-sim.jar motorsync [--cert]               download missing ThrustCurve.org motors into motors/;");
+        System.out.println("                                                           --cert also fetches certification curves for motors already present");
+        System.out.println();
+        System.out.println("  Rocket options (writes a modified copy, e.g. another motor or payload, for any engine):");
+        System.out.println("    java -jar arc-sim.jar prepare <input.ork> '{\"motor\":\"F42T\",\"delayS\":4,\"payload\":\"arc2027-eggs-max\"}' [outDir]");
+        System.out.println("    keys: motor, delayS, payload, parachute, cord, cordLengthM, ballastG, printProfile, printReplacesOverrides");
+        System.out.println();
+        System.out.println("  Engine 3 (weather-driven design) and the Geometry Exporter run in the desktop app or browser mode.");
         System.out.println();
         System.out.println("  site = MDRA_SOD_FARM | SPAAR_LANCASTER");
         System.out.println();

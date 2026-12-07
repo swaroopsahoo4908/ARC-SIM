@@ -57,13 +57,16 @@ public class RocketBuilderPanel extends JPanel {
     private void buildUi() {
         JPanel top = new JPanel(new BorderLayout(4, 4));
 
-        JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        JPanel toolbar = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 4));
         JButton newButton = new JButton("New Rocket");
         newButton.setToolTipText("Starts from the ARC V2 CAD template (airframe and fins from the CAD, motor, parachute and ballast from CSWARCMOD1E). Printed in the material picked in the preview: PLA Basic or PLA Aero");
         JButton openButton = new JButton("Open .ork...");
         JButton saveButton = new JButton("Save");
         JButton saveAsButton = new JButton("Save As...");
         JButton addButton = new JButton("Add Component ▾");
+        JButton libraryButton = new JButton("Library ▾");
+        libraryButton.setToolTipText("Open an ARC design, apply a print profile to every printed part, or swap the payload");
+        libraryButton.addActionListener(e -> showLibraryMenu(libraryButton));
 
         newButton.addActionListener(e -> doNew());
         openButton.addActionListener(e -> doOpen());
@@ -88,6 +91,8 @@ public class RocketBuilderPanel extends JPanel {
         toolbar.add(removeButton);
         toolbar.add(upButton);
         toolbar.add(downButton);
+        toolbar.add(new JSeparator(SwingConstants.VERTICAL));
+        toolbar.add(libraryButton);
 
         String undoKey = "arcSimUndo", redoKey = "arcSimRedo";
         int menuShortcutMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
@@ -167,6 +172,20 @@ public class RocketBuilderPanel extends JPanel {
         currentFile = null;
         dirty = false;
         refreshAll();
+    }
+
+    /** Loads a rocket file into the builder (used by the Component Library's design list). */
+    public void openFile(File f) {
+        if (!confirmDiscardIfDirty()) return;
+        try {
+            model = RocketBuilderModel.loadFromOrk(f);
+            currentFile = f;
+            lastDir = f.getParentFile();
+            dirty = false;
+            refreshAll();
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Could not load rocket: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     private void doOpen() {
@@ -459,6 +478,36 @@ public class RocketBuilderPanel extends JPanel {
         return spinner;
     }
 
+    /** Cd spinner plus an "automatic" box; OpenRocket's automatic value is 0.8 for a flat canopy. */
+    private JComponent cdRow(info.openrocket.core.rocketcomponent.RecoveryDevice d) {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        double cd = d.getCD();
+        JSpinner spinner = new JSpinner(new SpinnerNumberModel(cd, Math.min(0.2, cd), Math.max(3.0, cd), 0.05));
+        spinner.setEditor(new JSpinner.NumberEditor(spinner, "0.00"));
+        JCheckBox auto = new JCheckBox("automatic", d.isCDAutomatic());
+        spinner.setEnabled(!d.isCDAutomatic());
+        spinner.addChangeListener(e -> {
+            if (auto.isSelected()) return;
+            withUndo("Edit drag coefficient", () -> d.setCD(((Number) spinner.getValue()).doubleValue()));
+            refreshPreview();
+        });
+        auto.addActionListener(e -> {
+            boolean a = auto.isSelected();
+            withUndo("Edit drag coefficient", () -> {
+                if (a) d.setCDAutomatic(true);
+                else d.setCD(((Number) spinner.getValue()).doubleValue());
+            });
+            spinner.setEnabled(!a);
+            refreshPreview();
+        });
+        row.add(spinner);
+        row.add(auto);
+        JLabel note = new JLabel("elliptical ~1.5, flat ~0.75");
+        note.setForeground(Color.GRAY);
+        row.add(note);
+        return row;
+    }
+
     private JSpinner kgSpinner(double value, double min, double max, double step, DoubleConsumer onChange) {
         double lo = Math.min(min, value);
         double hi = Math.max(max, value);
@@ -489,8 +538,11 @@ public class RocketBuilderPanel extends JPanel {
             public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
                 super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
                 if (value instanceof Material m) {
-                    setText(m.getName() + String.format("  (%.0f %s)", m.getDensity(),
-                            m.getType() == Material.Type.BULK ? "kg/m³" : m.getType() == Material.Type.SURFACE ? "kg/m²" : "kg/m"));
+                    // Surface and line densities are small (0.058 kg/m² ripstop, 0.0023 kg/m paracord): 4 significant figures.
+                    String d = m.getType() == Material.Type.BULK ? String.format(java.util.Locale.ROOT, "%.0f", m.getDensity())
+                            : new java.math.BigDecimal(m.getDensity()).round(new java.math.MathContext(4)).stripTrailingZeros().toPlainString();
+                    setText(m.getName() + "  (" + d + " " + (m.getType() == Material.Type.BULK ? "kg/m³"
+                            : m.getType() == Material.Type.SURFACE ? "kg/m²" : "kg/m") + ")");
                 }
                 return this;
             }
@@ -845,11 +897,14 @@ public class RocketBuilderPanel extends JPanel {
                     "change the physics, but keeps the tree readable."));
 
         } else if (c instanceof Parachute p) {
+            form.addRow("From catalog:", catalogRow(com.arc.sim.lib.Library.get().parachutes(), "Apply parachute",
+                    spec -> spec.applyTo(p)));
             form.addRow("Diameter (m):", meterSpinner(p.getDiameter(), 0.05, 5.0, 0.01, p::setDiameter));
             form.addRow("Material:", materialRow(Material.Type.SURFACE, p.getMaterial(), p::setMaterial));
             form.addRow("Line count:", intSpinner(p.getLineCount(), 0, 24, p::setLineCount));
             form.addRow("Line length (m):", meterSpinner(p.getLineLength(), 0.0, 5.0, 0.01, p::setLineLength));
             form.addRow("Line material:", materialRow(Material.Type.LINE, p.getLineMaterial(), p::setLineMaterial));
+            form.addRow("Drag coefficient:", cdRow(p));
 
         } else if (c instanceof Streamer s) {
             form.addRow("Strip length (m):", meterSpinner(s.getStripLength(), 0.01, 5.0, 0.01, s::setStripLength));
@@ -857,6 +912,8 @@ public class RocketBuilderPanel extends JPanel {
             form.addRow("Material:", materialRow(Material.Type.SURFACE, s.getMaterial(), s::setMaterial));
 
         } else if (c instanceof ShockCord sc) {
+            form.addRow("From catalog:", catalogRow(com.arc.sim.lib.Library.get().cords(), "Apply shock cord",
+                    spec -> spec.applyTo(sc, sc.getCordLength())));
             form.addRow("Cord length (m):", meterSpinner(sc.getCordLength(), 0.05, 10.0, 0.05, sc::setCordLength));
             form.addRow("Material:", materialRow(Material.Type.LINE, sc.getMaterial(), sc::setMaterial));
 
@@ -873,8 +930,21 @@ public class RocketBuilderPanel extends JPanel {
                     "desktop app for advanced tuning of this component if needed."));
         }
 
-        JScrollPane scroll = new JScrollPane(form.panel());
+        double printT = com.arc.sim.lib.RocketOptions.printedThicknessM(c);
+        if (printT > 0) {
+            form.addRow("3D print:", catalogRow(com.arc.sim.lib.Library.get().profiles(), "Apply to this part",
+                    prof -> {
+                        c.setMassOverridden(false);
+                        ((StructuralComponent) c).setMaterial(prof.materialFor(printT));
+                    }));
+            form.addRow("", hint(String.format(java.util.Locale.ROOT, "Sets the material to the print profile's density at this " +
+                    "part's %.2f mm wall (and clears any mass override). Manage filaments and profiles in the Component Library tab.",
+                    printT * 1000)));
+        }
+
+        JScrollPane scroll = new JScrollPane(new WidthTrackingPanel(form.panel()));
         scroll.setBorder(null);
+        scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
         return scroll;
     }
@@ -1163,6 +1233,75 @@ public class RocketBuilderPanel extends JPanel {
                 JOptionPane.showMessageDialog(owner, "Could not create motor: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
             }
         }
+    }
+
+    private <T> JPanel catalogRow(java.util.List<T> items, String buttonText, java.util.function.Consumer<T> apply) {
+        JComboBox<T> combo = new JComboBox<>(new java.util.Vector<>(items));
+        JButton go = new JButton(buttonText);
+        go.addActionListener(e -> {
+            @SuppressWarnings("unchecked") T sel = (T) combo.getSelectedItem();
+            if (sel == null) return;
+            withUndo(buttonText, () -> apply.accept(sel));
+            refreshSelectedPropertyPanel();
+        });
+        JPanel row = new JPanel(new BorderLayout(4, 0));
+        row.add(combo, BorderLayout.CENTER);
+        row.add(go, BorderLayout.EAST);
+        return row;
+    }
+
+    private void showLibraryMenu(JComponent anchor) {
+        JPopupMenu menu = new JPopupMenu();
+        JMenu designs = new JMenu("Open ARC design");
+        for (com.arc.sim.lib.Designs.Design d : com.arc.sim.lib.Designs.all()) {
+            JMenuItem it = new JMenuItem(d.id + " - " + d.title);
+            it.setToolTipText(d.summary);
+            it.addActionListener(e -> {
+                try {
+                    openFile(com.arc.sim.lib.Designs.extract(d));
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(this, ex.getMessage(), "ARC design", JOptionPane.WARNING_MESSAGE);
+                }
+            });
+            designs.add(it);
+        }
+        menu.add(designs);
+
+        JMenu print = new JMenu("Apply print profile to all printed parts");
+        for (com.arc.sim.lib.PrintProfile prof : com.arc.sim.lib.Library.get().profiles()) {
+            JMenuItem it = new JMenuItem(prof.name);
+            it.addActionListener(e -> {
+                int keep = JOptionPane.showConfirmDialog(this, "Parts with a mass override (for example weighed or CAD masses)\n" +
+                        "keep it unless you choose Yes. Replace mass overrides too?", "Print profile", JOptionPane.YES_NO_CANCEL_OPTION);
+                if (keep == JOptionPane.CANCEL_OPTION || keep == JOptionPane.CLOSED_OPTION) return;
+                java.util.List<String> report = new java.util.ArrayList<>();
+                withUndo("Apply print profile", () -> report.addAll(
+                        com.arc.sim.lib.RocketOptions.applyPrintProfile(model.getRocket(), prof, keep == JOptionPane.YES_OPTION)));
+                statusLabel.setText(String.join("; ", report));
+                refreshSelectedPropertyPanel();
+            });
+            print.add(it);
+        }
+        menu.add(print);
+
+        JMenu payload = new JMenu("Replace payload");
+        for (com.arc.sim.lib.PayloadPreset pp : com.arc.sim.lib.Library.get().payloads()) {
+            JMenuItem it = new JMenuItem(pp.toString());
+            it.setToolTipText(pp.description);
+            it.addActionListener(e -> withUndo("Replace payload", () -> {
+                RocketComponent fallback = null;
+                for (RocketComponent rc : model.getRocket()) {
+                    if (rc instanceof BodyTube) {
+                        fallback = rc;
+                        break;
+                    }
+                }
+                pp.applyTo(model.getRocket(), fallback, 0.014);
+            }));
+            payload.add(it);
+        }
+        menu.add(payload);
+        menu.show(anchor, 0, anchor.getHeight());
     }
 
     private static class ComponentTreeModel implements TreeModel {

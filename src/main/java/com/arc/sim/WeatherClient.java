@@ -52,7 +52,7 @@ public class WeatherClient {
         public final String conditionText;
         public final Instant fetchedAt;
 
-        Reading(String locationName, double windAvgMs, double windGustMs, double windDirDeg,
+        public Reading(String locationName, double windAvgMs, double windGustMs, double windDirDeg,
                 double tempC, double pressureMbar, String conditionText, Instant fetchedAt) {
             this.locationName = locationName;
             this.windAvgMs = windAvgMs;

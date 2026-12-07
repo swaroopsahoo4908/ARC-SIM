@@ -1,0 +1,1153 @@
+package com.arc.sim.web;
+
+import com.arc.sim.*;
+import com.arc.sim.lib.*;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import info.openrocket.core.document.OpenRocketDocument;
+import info.openrocket.core.document.Simulation;
+import info.openrocket.core.file.GeneralRocketLoader;
+import info.openrocket.core.file.GeneralRocketSaver;
+import info.openrocket.core.material.Material;
+import info.openrocket.core.motor.ThrustCurveMotor;
+import info.openrocket.core.rocketcomponent.*;
+import info.openrocket.core.simulation.FlightData;
+import info.openrocket.core.simulation.FlightDataBranch;
+import info.openrocket.core.simulation.FlightDataType;
+
+import java.awt.Desktop;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+
+/**
+ * Browser mode: the whole app (engines, builder, library, data viewer, exporter) behind a local JSON API with a
+ * single-page UI served from the jar. Listens on 127.0.0.1 only. Files are read and written inside the app folder.
+ *
+ * <p>Start with {@code java -jar ArcSim.jar --web [port]} or File &gt; Open Browser Mode in the desktop app.
+ */
+public final class WebServer {
+
+    public static final int DEFAULT_PORT = 8765;
+
+    private static WebServer running;
+
+    private final HttpServer server;
+    private final File appDir;
+    private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+
+    /** One rocket open in the browser. */
+    static final class Session {
+        final String id;
+        final RocketBuilderModel model;
+        File file;
+        boolean dirty;
+
+        Session(String id, RocketBuilderModel model, File file) {
+            this.id = id;
+            this.model = model;
+            this.file = file;
+        }
+    }
+
+    private WebServer(int port) throws IOException {
+        this.appDir = AppConfig.appDir().getCanonicalFile();
+        this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+        server.createContext("/", this::handle);
+        server.setExecutor(Executors.newFixedThreadPool(8, r -> {
+            Thread t = new Thread(r, "arc-sim-web");
+            t.setDaemon(true);
+            return t;
+        }));
+    }
+
+    /** Starts (once per JVM) and returns the URL. */
+    public static synchronized String start(int port) throws IOException {
+        if (running == null) {
+            LogBuffer.install();
+            info.openrocket.core.startup.OpenRocketCore.initialize();
+            running = new WebServer(port);
+            running.server.start();
+            System.out.println("Arc-Sim browser mode at http://127.0.0.1:" + running.server.getAddress().getPort() + "/");
+        }
+        return "http://127.0.0.1:" + running.server.getAddress().getPort() + "/";
+    }
+
+    public static synchronized void stop() {
+        if (running != null) {
+            running.server.stop(0);
+            running = null;
+        }
+    }
+
+    public static void openBrowser(String url) {
+        try {
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                Desktop.getDesktop().browse(URI.create(url));
+            }
+        } catch (Exception e) {
+            System.out.println("Open " + url + " in your browser.");
+        }
+    }
+
+    /** Headless entry point: {@code --web [port] [--no-browser]}. */
+    public static void main(String[] args) throws Exception {
+        System.setProperty("java.awt.headless", String.valueOf(Arrays.asList(args).contains("--no-browser")));
+        int port = DEFAULT_PORT;
+        for (String a : args) if (a.matches("\\d+")) port = Integer.parseInt(a);
+        String url = start(port);
+        if (!Arrays.asList(args).contains("--no-browser")) openBrowser(url);
+        System.out.println("Press Ctrl+C to stop.");
+        Thread.currentThread().join();
+    }
+
+    // =================================================================================================== plumbing
+
+    private static final class HttpError extends RuntimeException {
+        final int code;
+
+        HttpError(int code, String msg) {
+            super(msg);
+            this.code = code;
+        }
+    }
+
+    private static final class Req {
+        final HttpExchange ex;
+        final String method;
+        final String[] parts;
+        final Map<String, String> q = new LinkedHashMap<>();
+        private byte[] body;
+
+        Req(HttpExchange ex) {
+            this.ex = ex;
+            this.method = ex.getRequestMethod();
+            String path = ex.getRequestURI().getRawPath();
+            String[] raw = path.replaceAll("^/+|/+$", "").split("/");
+            parts = new String[raw.length];
+            for (int i = 0; i < raw.length; i++) parts[i] = URLDecoder.decode(raw[i], StandardCharsets.UTF_8);
+            String query = ex.getRequestURI().getRawQuery();
+            if (query != null) {
+                for (String kv : query.split("&")) {
+                    int i = kv.indexOf('=');
+                    String k = URLDecoder.decode(i < 0 ? kv : kv.substring(0, i), StandardCharsets.UTF_8);
+                    String v = i < 0 ? "" : URLDecoder.decode(kv.substring(i + 1), StandardCharsets.UTF_8);
+                    q.put(k, v);
+                }
+            }
+        }
+
+        byte[] bytes() throws IOException {
+            if (body == null) {
+                try (InputStream in = ex.getRequestBody()) {
+                    body = in.readAllBytes();
+                }
+                if (body.length > 64L * 1024 * 1024) throw new HttpError(413, "Upload too large.");
+            }
+            return body;
+        }
+
+        Map<String, Object> json() throws IOException {
+            byte[] b = bytes();
+            if (b.length == 0) return new LinkedHashMap<>();
+            return Json.obj(Json.parse(new String(b, StandardCharsets.UTF_8)));
+        }
+
+        String part(int i) {
+            return i < parts.length ? parts[i] : "";
+        }
+
+        String q(String k, String def) {
+            String v = q.get(k);
+            return v == null || v.isEmpty() ? def : v;
+        }
+    }
+
+    private void handle(HttpExchange ex) throws IOException {
+        Req r = new Req(ex);
+        try {
+            if (!"127.0.0.1".equals(ex.getRemoteAddress().getAddress().getHostAddress())
+                    && !ex.getRemoteAddress().getAddress().isLoopbackAddress()) {
+                throw new HttpError(403, "Browser mode only answers this computer.");
+            }
+            if ("api".equals(r.part(0))) {
+                if (!"GET".equals(r.method)) {
+                    String origin = ex.getRequestHeaders().getFirst("Origin");
+                    if (origin != null && !origin.startsWith("http://127.0.0.1:") && !origin.startsWith("http://localhost:")) {
+                        throw new HttpError(403, "Cross-site request refused.");
+                    }
+                }
+                Object out = api(r);
+                if (out instanceof byte[][] file) {
+                    send(ex, 200, new String(file[0], StandardCharsets.UTF_8), file[1], new String(file[2], StandardCharsets.UTF_8));
+                } else {
+                    sendJson(ex, 200, out);
+                }
+            } else {
+                serveStatic(ex, r);
+            }
+        } catch (HttpError e) {
+            sendJson(ex, e.code, Json.map("error", e.getMessage()));
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            sendJson(ex, 400, Json.map("error", e.getMessage()));
+        } catch (Throwable e) {
+            e.printStackTrace();
+            try {
+                sendJson(ex, 500, Json.map("error", e.toString()));
+            } catch (Exception ignored) {
+            }
+        } finally {
+            ex.close();
+        }
+    }
+
+    private static byte[][] file(String contentType, byte[] data, String downloadName) {
+        return new byte[][]{contentType.getBytes(StandardCharsets.UTF_8), data,
+                (downloadName == null ? "" : downloadName).getBytes(StandardCharsets.UTF_8)};
+    }
+
+    private static void send(HttpExchange ex, int code, String type, byte[] data, String downloadName) throws IOException {
+        ex.getResponseHeaders().set("Content-Type", type);
+        ex.getResponseHeaders().set("Cache-Control", "no-store");
+        ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+        if (downloadName != null && !downloadName.isEmpty()) {
+            ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + downloadName.replace("\"", "") + "\"");
+        }
+        ex.sendResponseHeaders(code, data.length == 0 ? -1 : data.length);
+        if (data.length > 0) {
+            try (OutputStream os = ex.getResponseBody()) {
+                os.write(data);
+            }
+        }
+    }
+
+    private static void sendJson(HttpExchange ex, int code, Object o) throws IOException {
+        send(ex, code, "application/json; charset=utf-8", Json.write(o).getBytes(StandardCharsets.UTF_8), null);
+    }
+
+    private void serveStatic(HttpExchange ex, Req r) throws IOException {
+        String path = ex.getRequestURI().getPath();
+        if (path.equals("/") || path.isEmpty()) path = "/index.html";
+        if (path.contains("..")) throw new HttpError(400, "Bad path");
+        try (InputStream in = WebServer.class.getResourceAsStream("/web" + path)) {
+            if (in == null) {
+                send(ex, 404, "text/plain; charset=utf-8", "Not found".getBytes(StandardCharsets.UTF_8), null);
+                return;
+            }
+            String type = path.endsWith(".html") ? "text/html; charset=utf-8" : path.endsWith(".js") ? "text/javascript; charset=utf-8"
+                    : path.endsWith(".css") ? "text/css; charset=utf-8" : path.endsWith(".svg") ? "image/svg+xml"
+                    : path.endsWith(".png") ? "image/png" : "application/octet-stream";
+            send(ex, 200, type, in.readAllBytes(), null);
+        }
+    }
+
+    /** Resolves a path relative to the app folder and refuses anything outside it. */
+    private File appFile(String rel) throws IOException {
+        if (rel == null || rel.isBlank()) throw new HttpError(400, "Missing path.");
+        File f = new File(rel);
+        if (!f.isAbsolute()) f = new File(appDir, rel);
+        File c = f.getCanonicalFile();
+        if (!c.toPath().startsWith(appDir.toPath())) throw new HttpError(403, "Only files inside the Arc-Sim folder are reachable: " + rel);
+        return c;
+    }
+
+    private String rel(File f) {
+        try {
+            return appDir.toPath().relativize(f.getCanonicalFile().toPath()).toString().replace('\\', '/');
+        } catch (Exception e) {
+            return f.getPath();
+        }
+    }
+
+    // =================================================================================================== routing
+
+    private Object api(Req r) throws Exception {
+        String a = r.part(1);
+        return switch (a) {
+            case "info" -> info();
+            case "designs" -> designs(r);
+            case "files" -> files(r);
+            case "data" -> data(r);
+            case "rockets" -> rockets(r);
+            case "motors" -> motors(r);
+            case "library" -> library(r);
+            case "jobs" -> jobs(r);
+            case "weather" -> weather(r);
+            case "config" -> config(r);
+            case "log" -> Json.map("log", LogBuffer.since(Long.parseLong(r.q("from", "0"))), "end", LogBuffer.end());
+            default -> throw new HttpError(404, "No API route /" + String.join("/", r.parts));
+        };
+    }
+
+    // =================================================================================================== info
+
+    private Object info() {
+        List<Object> sites = new ArrayList<>();
+        sites.add(site("MDRA_SOD_FARM", LaunchSite.MDRA_SOD_FARM));
+        sites.add(site("SPAAR_LANCASTER", LaunchSite.SPAAR_LANCASTER));
+        return Json.map("app", "Arc-Sim", "version", ArcSimGui.APP_VERSION, "appDir", appDir.getAbsolutePath(),
+                "libraryFile", Library.get().file().getAbsolutePath(), "motorCount", MotorLibrary.motorCount(),
+                "motorFolder", MotorLibrary.motorDir().getAbsolutePath(), "localMotors", MotorLibrary.localReport(),
+                "weatherKeySet", !AppConfig.get().weatherApiKey.isBlank(), "sites", sites,
+                "busy", Jobs.busy(), "meshUsesCad", MeshSource.useCad());
+    }
+
+    private static Map<String, Object> site(String id, LaunchSite s) {
+        return Json.map("id", id, "label", s.label, "lat", s.latitudeDeg, "lon", s.longitudeDeg, "altM", s.altitudeM);
+    }
+
+    private static LaunchSite parseSite(Object o) {
+        if (o instanceof String s) return LaunchSite.parse(s);
+        Map<String, Object> m = Json.obj(o);
+        String id = Json.str(m, "id", "");
+        if (!id.isEmpty() && !id.equalsIgnoreCase("CUSTOM")) return LaunchSite.parse(id);
+        return LaunchSite.custom(Json.str(m, "label", "Custom site"), Json.num(m, "lat", 39.0), Json.num(m, "lon", -76.1),
+                Json.num(m, "altM", 0));
+    }
+
+    // =================================================================================================== designs & files
+
+    private Object designs(Req r) throws Exception {
+        if (r.parts.length == 2) {
+            List<Object> out = new ArrayList<>();
+            for (Designs.Design d : Designs.all()) out.add(d.toJson());
+            return out;
+        }
+        Designs.Design d = Designs.byId(r.part(2));
+        if (d == null) throw new HttpError(404, "No design " + r.part(2));
+        File f = Designs.extract(d);
+        return Json.map("path", rel(f), "design", d.toJson());
+    }
+
+    private static final Set<String> LISTED = Set.of("ork", "parquet", "csv", "xlsx", "pdf", "stl", "obj", "properties", "eng", "rse");
+
+    private Object files(Req r) throws Exception {
+        String sub = r.part(2);
+        if (sub.equals("download")) {
+            File f = appFile(r.q("path", ""));
+            if (!f.isFile()) throw new HttpError(404, "No file " + r.q("path", ""));
+            String n = f.getName().toLowerCase(Locale.ROOT);
+            String type = n.endsWith(".pdf") ? "application/pdf" : n.endsWith(".csv") ? "text/csv" : "application/octet-stream";
+            return file(type, Files.readAllBytes(f.toPath()), f.getName());
+        }
+        if (sub.equals("upload")) {
+            String name = r.q("name", "upload.ork").replaceAll("[^A-Za-z0-9._ -]", "_");
+            String folder = r.q("folder", "OpenRocket/Uploads");
+            File dir = appFile(folder);
+            dir.mkdirs();
+            File out = new File(dir, name);
+            Files.write(out.toPath(), r.bytes());
+            return Json.map("path", rel(out), "bytes", out.length());
+        }
+        File root = appFile(r.q("dir", "."));
+        int max = Integer.parseInt(r.q("max", "2000"));
+        List<Object> out = new ArrayList<>();
+        Deque<File> stack = new ArrayDeque<>();
+        stack.push(root);
+        while (!stack.isEmpty() && out.size() < max) {
+            File d = stack.pop();
+            File[] kids = d.listFiles();
+            if (kids == null) continue;
+            Arrays.sort(kids, Comparator.comparing(File::getName));
+            for (File k : kids) {
+                if (k.getName().startsWith(".") || k.getName().equals("target") || k.getName().equals("src")) continue;
+                if (k.isDirectory()) {
+                    if (!k.getName().endsWith(".app")) stack.push(k);
+                    continue;
+                }
+                String n = k.getName();
+                int dot = n.lastIndexOf('.');
+                if (dot < 0 || !LISTED.contains(n.substring(dot + 1).toLowerCase(Locale.ROOT))) continue;
+                out.add(Json.map("path", rel(k), "name", n, "bytes", k.length(), "modified", k.lastModified()));
+            }
+        }
+        out.sort((x, y) -> Long.compare(((Number) Json.obj(y).get("modified")).longValue(), ((Number) Json.obj(x).get("modified")).longValue()));
+        return out;
+    }
+
+    private Object data(Req r) throws Exception {
+        File f = appFile(r.q("path", ""));
+        int cap = Integer.parseInt(r.q("cap", "5000"));
+        String n = f.getName().toLowerCase(Locale.ROOT);
+        List<String> cols = new ArrayList<>();
+        List<Object> rows = new ArrayList<>();
+        long total;
+        if (n.endsWith(".parquet")) {
+            MiniParquet.ReadResult pr = MiniParquet.read(f, cap);
+            cols.addAll(pr.columnNames);
+            for (Object[] row : pr.rows) rows.add(Arrays.asList(row));
+            total = MiniParquet.countRows(f);
+        } else if (n.endsWith(".csv")) {
+            CsvUtil.Table t = CsvUtil.read(f);
+            cols.addAll(t.header);
+            for (int i = 0; i < t.rows.size() && i < cap; i++) rows.add(t.rows.get(i));
+            total = t.rows.size();
+        } else if (n.endsWith(".xlsx")) {
+            try (org.apache.poi.ss.usermodel.Workbook wb = org.apache.poi.ss.usermodel.WorkbookFactory.create(f, null, true)) {
+                String sheetName = r.q("sheet", wb.getSheetName(0));
+                org.apache.poi.ss.usermodel.Sheet sh = wb.getSheet(sheetName);
+                if (sh == null) sh = wb.getSheetAt(0);
+                org.apache.poi.ss.usermodel.DataFormatter fmt = new org.apache.poi.ss.usermodel.DataFormatter();
+                boolean first = true;
+                total = 0;
+                for (org.apache.poi.ss.usermodel.Row row : sh) {
+                    List<Object> vals = new ArrayList<>();
+                    for (int c = 0; c < Math.max(row.getLastCellNum(), 0); c++) vals.add(fmt.formatCellValue(row.getCell(c)));
+                    if (first) {
+                        for (Object v : vals) cols.add(String.valueOf(v));
+                        first = false;
+                    } else {
+                        total++;
+                        if (rows.size() < cap) rows.add(vals);
+                    }
+                }
+                List<Object> sheets = new ArrayList<>();
+                for (int i = 0; i < wb.getNumberOfSheets(); i++) sheets.add(wb.getSheetName(i));
+                return Json.map("columns", cols, "rows", rows, "total", total, "sheets", sheets, "sheet", sh.getSheetName());
+            }
+        } else {
+            throw new HttpError(400, "Data Viewer reads .parquet, .csv and .xlsx.");
+        }
+        return Json.map("columns", cols, "rows", rows, "total", total);
+    }
+
+    // =================================================================================================== rockets
+
+    private Session session(String id) {
+        Session s = sessions.get(id);
+        if (s == null) throw new HttpError(404, "No open rocket " + id + " (it may have been closed).");
+        return s;
+    }
+
+    private Object rockets(Req r) throws Exception {
+        if (r.parts.length == 2) {
+            if (r.method.equals("POST")) return openRocket(r.json());
+            List<Object> out = new ArrayList<>();
+            for (Session s : sessions.values()) {
+                out.add(Json.map("id", s.id, "name", s.model.getRocket().getName(), "file", s.file == null ? null : rel(s.file), "dirty", s.dirty));
+            }
+            return out;
+        }
+        Session s = session(r.part(2));
+        String action = r.part(3);
+        synchronized (s) {
+            switch (action) {
+                case "" -> {
+                    if (r.method.equals("DELETE")) {
+                        sessions.remove(s.id);
+                        return Json.map("closed", s.id);
+                    }
+                    return rocketJson(s);
+                }
+                case "components" -> {
+                    return component(s, r);
+                }
+                case "undo" -> {
+                    if (s.model.getDocument().isUndoAvailable()) s.model.getDocument().undo();
+                    s.dirty = true;
+                    return rocketJson(s);
+                }
+                case "redo" -> {
+                    if (s.model.getDocument().isRedoAvailable()) s.model.getDocument().redo();
+                    s.dirty = true;
+                    return rocketJson(s);
+                }
+                case "apply" -> {
+                    RocketOptions o = RocketOptions.fromJson(r.json());
+                    RocketOptions.Report rep;
+                    OpenRocketDocument doc = s.model.getDocument();
+                    doc.startUndo("Apply options");
+                    try {
+                        rep = o.applyTo(doc);
+                    } finally {
+                        doc.stopUndo();
+                    }
+                    s.dirty = true;
+                    Map<String, Object> j = rocketJson(s);
+                    j.put("report", rep.lines);
+                    return j;
+                }
+                case "config" -> {
+                    Map<String, Object> b = r.json();
+                    Simulation sim = sim0(s);
+                    FlightConfigurationId fcid = new FlightConfigurationId(Json.str(b, "id", ""));
+                    if (!s.model.getRocket().containsFlightConfigurationID(fcid)) throw new HttpError(400, "No such configuration.");
+                    sim.setFlightConfigurationId(fcid);
+                    s.model.getRocket().setSelectedConfiguration(fcid);
+                    s.dirty = true;
+                    return rocketJson(s);
+                }
+                case "save" -> {
+                    Map<String, Object> b = r.json();
+                    File out = b.containsKey("path") ? appFile(Json.str(b, "path", "")) : s.file;
+                    if (out == null) throw new HttpError(400, "Give a path to save to.");
+                    if (!out.getName().toLowerCase(Locale.ROOT).endsWith(".ork")) out = new File(out.getPath() + ".ork");
+                    out.getParentFile().mkdirs();
+                    s.model.saveToOrk(out);
+                    s.file = out;
+                    s.dirty = false;
+                    return Json.map("path", rel(out));
+                }
+                case "download" -> {
+                    File tmp = File.createTempFile("arcsim", ".ork");
+                    try {
+                        s.model.saveToOrk(tmp);
+                        String name = s.file != null ? s.file.getName() : s.model.getRocket().getName().replaceAll("[^A-Za-z0-9._-]", "_") + ".ork";
+                        return file("application/octet-stream", Files.readAllBytes(tmp.toPath()), name);
+                    } finally {
+                        tmp.delete();
+                    }
+                }
+                case "simulate" -> {
+                    return simulate(s, r.json());
+                }
+                case "export" -> {
+                    String fmt = r.q("format", "stl");
+                    boolean cad = Boolean.parseBoolean(r.q("cad", String.valueOf(MeshSource.useCad())));
+                    List<MeshExporter.Triangle> tris = MeshExporter.buildMesh(s.model.previewGeometry(), cad);
+                    File tmp = File.createTempFile("arcsim", "." + fmt);
+                    try {
+                        String base = s.model.getRocket().getName().replaceAll("[^A-Za-z0-9._-]", "_");
+                        if (fmt.equals("obj")) MeshExporter.writeObj(tris, tmp, base);
+                        else MeshExporter.writeStl(tris, tmp, base);
+                        return file("application/octet-stream", Files.readAllBytes(tmp.toPath()), base + "." + fmt);
+                    } finally {
+                        tmp.delete();
+                    }
+                }
+                default -> throw new HttpError(404, "Unknown rocket action " + action);
+            }
+        }
+    }
+
+    private Map<String, Object> openRocket(Map<String, Object> b) throws Exception {
+        String source = Json.str(b, "source", "file");
+        RocketBuilderModel model;
+        File f = null;
+        switch (source) {
+            case "design" -> {
+                Designs.Design d = Designs.byId(Json.str(b, "id", ""));
+                if (d == null) throw new HttpError(404, "No design " + Json.str(b, "id", ""));
+                f = Designs.extract(d);
+                model = RocketBuilderModel.loadFromOrk(f);
+            }
+            case "template" -> {
+                PrintMaterial m = PrintMaterial.fromId(Json.str(b, "material", "basic"));
+                model = RocketBuilderModel.newFromCadTemplate(m);
+            }
+            case "new" -> model = RocketBuilderModel.newRocket();
+            default -> {
+                f = appFile(Json.str(b, "path", ""));
+                if (!f.isFile()) throw new HttpError(404, "No file " + Json.str(b, "path", ""));
+                model = RocketBuilderModel.loadFromOrk(f);
+            }
+        }
+        String id = UUID.randomUUID().toString().substring(0, 8);
+        Session s = new Session(id, model, f);
+        sessions.put(id, s);
+        return rocketJson(s);
+    }
+
+    private static Simulation sim0(Session s) {
+        OpenRocketDocument doc = s.model.getDocument();
+        if (doc.getSimulationCount() == 0) throw new HttpError(400, "The rocket has no simulation.");
+        return doc.getSimulation(0);
+    }
+
+    private Map<String, Object> rocketJson(Session s) {
+        Rocket rocket = s.model.getRocket();
+        OpenRocketDocument doc = s.model.getDocument();
+        FlightConfigurationId fcid = doc.getSimulationCount() > 0 ? doc.getSimulation(0).getFlightConfigurationId()
+                : rocket.getSelectedConfiguration().getFlightConfigurationID();
+        rocket.setSelectedConfiguration(fcid);
+        Map<String, Object> j = new LinkedHashMap<>();
+        j.put("id", s.id);
+        j.put("name", rocket.getName());
+        j.put("file", s.file == null ? null : rel(s.file));
+        j.put("dirty", s.dirty);
+        j.put("tree", tree(rocket, fcid));
+        RocketBuilderModel.StabilityInfo st = s.model.computeStability();
+        j.put("stability", Json.map("ok", st.ok, "error", st.error, "massKg", st.massKg, "cgM", st.cgXM, "cpM", st.cpXM,
+                "refDiameterM", st.referenceDiameterM, "calibers", st.marginCalibers, "rating", st.rating.name(), "warnings", st.warnings));
+        j.put("geometry", geometry(s.model.previewGeometry()));
+        List<Object> configs = new ArrayList<>();
+        for (FlightConfiguration fc : rocket.getFlightConfigurations()) {
+            configs.add(Json.map("id", fc.getFlightConfigurationID().toString(), "name", fc.getName(),
+                    "active", fc.getFlightConfigurationID().equals(fcid)));
+        }
+        j.put("configs", configs);
+        List<Object> sims = new ArrayList<>();
+        for (int i = 0; i < doc.getSimulationCount(); i++) {
+            Simulation sm = doc.getSimulation(i);
+            sims.add(Json.map("index", i, "name", sm.getName(), "config", sm.getFlightConfigurationId().toString()));
+        }
+        j.put("simulations", sims);
+        j.put("canUndo", doc.isUndoAvailable());
+        j.put("canRedo", doc.isRedoAvailable());
+        j.put("undoLabel", doc.isUndoAvailable() ? doc.getUndoDescription() : null);
+        return j;
+    }
+
+    private static Map<String, Object> tree(RocketComponent c, FlightConfigurationId fcid) {
+        List<Object> kids = new ArrayList<>();
+        for (RocketComponent ch : c.getChildren()) kids.add(tree(ch, fcid));
+        Map<String, Object> n = Json.map("id", c.getID().toString(), "name", c.getName(), "type", c.getComponentName(),
+                "className", c.getClass().getSimpleName(), "children", kids, "massOverridden", c.isMassOverridden());
+        List<Object> addable = new ArrayList<>();
+        for (RocketBuilderModel.ComponentType t : RocketBuilderModel.ComponentType.values()) {
+            if (t.isAddableTo(c)) addable.add(Json.map("id", t.name(), "label", t.displayName));
+        }
+        n.put("addable", addable);
+        return n;
+    }
+
+    private static Map<String, Object> geometry(RocketGeometryExtractor.Geometry g) {
+        List<Object> bodies = new ArrayList<>();
+        for (RocketGeometryExtractor.BodyShape b : g.bodies) {
+            bodies.add(Json.map("kind", b.kind.name(), "x", b.xStart, "length", b.length, "fore", b.foreRadius, "aft", b.aftRadius,
+                    "profile", b.profileR, "label", b.label));
+        }
+        List<Object> fins = new ArrayList<>();
+        for (RocketGeometryExtractor.FinShape f : g.fins) {
+            fins.add(Json.map("x", f.xStart, "root", f.rootChord, "tip", f.tipChord, "sweep", f.sweep, "height", f.height,
+                    "parentRadius", f.parentRadius, "count", f.finCount, "label", f.label));
+        }
+        List<Object> masses = new ArrayList<>();
+        for (RocketGeometryExtractor.PointMassShape p : g.pointMasses) {
+            masses.add(Json.map("x", p.xCenter, "length", p.lengthAlongAxis, "massKg", p.massKg, "kind", p.kindLabel, "label", p.label));
+        }
+        List<Object> app = new ArrayList<>();
+        for (RocketGeometryExtractor.AppendageShape a : g.appendages) {
+            app.add(Json.map("kind", a.kind.name(), "x", a.xCenter, "parentRadius", a.parentRadius, "height", a.protrusionHeight,
+                    "length", a.lengthAlongAxis, "label", a.label));
+        }
+        return Json.map("bodies", bodies, "fins", fins, "masses", masses, "appendages", app, "length", g.totalLength,
+                "maxRadius", g.maxRadius, "skipped", g.skipped);
+    }
+
+    private RocketComponent findComponent(Session s, String cid) {
+        for (RocketComponent c : s.model.getRocket()) if (c.getID().toString().equals(cid)) return c;
+        throw new HttpError(404, "No component " + cid);
+    }
+
+    private Object component(Session s, Req r) throws Exception {
+        RocketComponent c = findComponent(s, r.part(4));
+        String act = r.part(5);
+        OpenRocketDocument doc = s.model.getDocument();
+        FlightConfigurationId fcid = sim0(s).getFlightConfigurationId();
+        if (r.method.equals("GET")) {
+            return Json.map("id", c.getID().toString(), "props", ComponentProps.describe(c, fcid), "facts", ComponentProps.facts(c, fcid));
+        }
+        Map<String, Object> b = r.json();
+        String label = switch (act) {
+            case "" -> "Edit " + c.getName();
+            case "add" -> "Add component";
+            case "remove" -> "Remove " + c.getName();
+            case "move" -> "Move " + c.getName();
+            case "print" -> "Apply print profile";
+            case "parachute", "cord" -> "Apply catalog item";
+            case "motor" -> "Assign motor";
+            default -> throw new HttpError(404, "Unknown component action " + act);
+        };
+        doc.startUndo(label);
+        Object selected = c.getID().toString();
+        try {
+            switch (act) {
+                case "" -> {
+                    for (Map.Entry<String, Object> e : Json.obj(b.get("props")).entrySet()) ComponentProps.set(c, e.getKey(), e.getValue());
+                }
+                case "add" -> {
+                    RocketBuilderModel.ComponentType t = RocketBuilderModel.ComponentType.valueOf(Json.str(b, "type", ""));
+                    if (!t.isAddableTo(c)) throw new HttpError(400, t.displayName + " can't go inside " + c.getComponentName());
+                    selected = s.model.addComponent(c, t).getID().toString();
+                }
+                case "remove" -> {
+                    if (c instanceof Rocket) throw new HttpError(400, "Can't remove the rocket.");
+                    s.model.removeComponent(c);
+                    selected = null;
+                }
+                case "move" -> {
+                    if ("up".equals(Json.str(b, "dir", "up"))) s.model.moveComponentUp(c);
+                    else s.model.moveComponentDown(c);
+                }
+                case "print" -> {
+                    PrintProfile p = Library.get().profile(Json.str(b, "profile", ""));
+                    if (p == null) throw new HttpError(400, "No print profile " + Json.str(b, "profile", ""));
+                    double t = RocketOptions.printedThicknessM(c);
+                    if (!(t > 0)) throw new HttpError(400, c.getComponentName() + " isn't a printed shell or plate.");
+                    c.setMassOverridden(false);
+                    ((StructuralComponent) c).setMaterial(p.materialFor(t));
+                }
+                case "parachute" -> {
+                    if (!(c instanceof Parachute p)) throw new HttpError(400, "Select a parachute.");
+                    ParachuteSpec spec = Library.get().parachute(Json.str(b, "id", ""));
+                    if (spec == null) throw new HttpError(400, "No parachute " + Json.str(b, "id", ""));
+                    spec.applyTo(p);
+                }
+                case "cord" -> {
+                    if (!(c instanceof ShockCord sc)) throw new HttpError(400, "Select a shock cord.");
+                    ShockCordSpec spec = Library.get().cord(Json.str(b, "id", ""));
+                    if (spec == null) throw new HttpError(400, "No shock cord " + Json.str(b, "id", ""));
+                    spec.applyTo(sc, sc.getCordLength());
+                }
+                case "motor" -> {
+                    if (!(c instanceof MotorMount mm)) throw new HttpError(400, "Select a body tube or inner tube.");
+                    String spec = Json.str(b, "motor", "");
+                    if (spec.isBlank()) {
+                        var mc = mm.getMotorConfig(fcid);
+                        mc.setMotor(null);
+                        mm.setMotorConfig(mc, fcid);
+                    } else {
+                        ThrustCurveMotor m = MotorLibrary.find(spec);
+                        if (m == null) throw new HttpError(400, "No motor " + spec);
+                        mm.setMotorMount(true);
+                        var mc = mm.getMotorConfig(fcid);
+                        mc.setMotor(m);
+                        double d = Json.num(b, "delayS", Double.NaN);
+                        if (Double.isNaN(d)) d = m.getStandardDelays().length > 0 ? m.getStandardDelays()[0] : 0;
+                        mc.setEjectionDelay(d);
+                        mm.setMotorConfig(mc, fcid);
+                    }
+                }
+                default -> {
+                }
+            }
+        } finally {
+            doc.stopUndo();
+        }
+        s.dirty = true;
+        Map<String, Object> j = rocketJson(s);
+        j.put("selected", selected);
+        return j;
+    }
+
+    private Map<String, Object> simulate(Session s, Map<String, Object> b) throws Exception {
+        OpenRocketDocument work = s.model.getDocument().copy();
+        RocketOptions o = RocketOptions.fromJson(Json.obj(b.get("options")));
+        List<String> report = o.isEmpty() ? List.of() : o.applyTo(work).lines;
+        SimRunner runner = new SimRunner(work);
+        Map<String, Object> env = Json.obj(b.get("env"));
+        LaunchSite site = parseSite(env.getOrDefault("site", "MDRA_SOD_FARM"));
+        EnvironmentPoint p = new EnvironmentPoint(Json.num(env, "windAvg", 0), Json.num(env, "windStdDev", 0),
+                Json.num(env, "turbulencePct", 0) / 100.0, Json.num(env, "windDir", 0), Json.num(env, "tempC", 15),
+                Json.num(env, "pressureMbar", 1013.25), Json.num(env, "rodAngle", 0), site);
+        long seed = (long) Json.num(b, "seed", SimRunner.DEFAULT_SEED);
+        SimRunner.FlightResult res = runner.run(p, seed);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", res.ok);
+        out.put("error", res.error);
+        out.put("apogeeM", res.apogeeM);
+        out.put("apogeeFt", res.apogeeM * 3.28084);
+        out.put("flightTimeS", res.flightTimeS);
+        out.put("optionsApplied", report);
+        if (res.ok) {
+            FlightData fd = work.getSimulation(0).getSimulatedData();
+            out.put("maxVelocityMs", fd.getMaxVelocity());
+            out.put("maxAccelerationMs2", fd.getMaxAcceleration());
+            out.put("maxMach", fd.getMaxMachNumber());
+            out.put("timeToApogeeS", fd.getTimeToApogee());
+            out.put("railExitVelocityMs", fd.getLaunchRodVelocity());
+            out.put("deploymentVelocityMs", fd.getDeploymentVelocity());
+            out.put("groundHitVelocityMs", fd.getGroundHitVelocity());
+            out.put("optimumDelayS", fd.getOptimumDelay());
+            FlightDataBranch br = fd.getBranch(0);
+            List<Double> t = br.get(FlightDataType.TYPE_TIME);
+            Map<String, Object> series = new LinkedHashMap<>();
+            series.put("t", downsample(t, t, 600));
+            series.put("altitude", downsample(t, br.get(FlightDataType.TYPE_ALTITUDE), 600));
+            series.put("velocity", downsample(t, br.get(FlightDataType.TYPE_VELOCITY_TOTAL), 600));
+            series.put("acceleration", downsample(t, br.get(FlightDataType.TYPE_ACCELERATION_TOTAL), 600));
+            series.put("stability", downsample(t, br.get(FlightDataType.TYPE_STABILITY), 600));
+            series.put("thrust", downsample(t, br.get(FlightDataType.TYPE_THRUST_FORCE), 600));
+            series.put("mass", downsample(t, br.get(FlightDataType.TYPE_MASS), 600));
+            out.put("series", series);
+            List<Object> events = new ArrayList<>();
+            for (var ev : br.getEvents()) events.add(Json.map("t", ev.getTime(), "type", ev.getType().name()));
+            out.put("events", events);
+            double minStab = Double.NaN;
+            List<Double> st = br.get(FlightDataType.TYPE_STABILITY);
+            List<Double> alt = br.get(FlightDataType.TYPE_ALTITUDE);
+            List<Double> vel = br.get(FlightDataType.TYPE_VELOCITY_TOTAL);
+            // Powered and coasting ascent only: above 2 m, faster than 10 m/s, before apogee and before the first
+            // recovery deployment (OpenRocket keeps computing a "stability" value under canopy that means nothing).
+            double stopT = fd.getTimeToApogee();
+            for (var ev : br.getEvents()) {
+                if (ev.getType() == info.openrocket.core.simulation.FlightEvent.Type.RECOVERY_DEVICE_DEPLOYMENT) stopT = Math.min(stopT, ev.getTime());
+            }
+            if (st != null) {
+                for (int i = 0; i < st.size(); i++) {
+                    if (t.get(i) >= stopT) break;
+                    Double v = st.get(i);
+                    if (v != null && !v.isNaN() && alt.get(i) > 2 && vel.get(i) > 10) minStab = Double.isNaN(minStab) ? v : Math.min(minStab, v);
+                }
+            }
+            out.put("minStabilityCal", minStab);
+        }
+        return out;
+    }
+
+    private static List<Double> downsample(List<Double> t, List<Double> v, int n) {
+        List<Double> out = new ArrayList<>();
+        if (v == null) return out;
+        int step = Math.max(1, v.size() / n);
+        for (int i = 0; i < v.size(); i += step) out.add(v.get(i));
+        return out;
+    }
+
+    // =================================================================================================== motors
+
+    private Object motors(Req r) throws Exception {
+        String sub = r.part(2);
+        if (sub.equals("curve")) {
+            ThrustCurveMotor m = MotorLibrary.find(r.q("key", ""));
+            if (m == null) throw new HttpError(404, "No motor " + r.q("key", ""));
+            Map<String, Object> j = MotorLibrary.toJson(m);
+            j.put("curve", MotorLibrary.thrustCurve(m));
+            return j;
+        }
+        if (sub.equals("import")) {
+            List<Object> out = new ArrayList<>();
+            for (ThrustCurveMotor m : MotorLibrary.importBytes(r.q("name", "motor.eng"), r.bytes())) out.add(MotorLibrary.toJson(m));
+            return Json.map("imported", out, "motorCount", MotorLibrary.motorCount());
+        }
+        MotorLibrary.Query q = new MotorLibrary.Query();
+        q.text = r.q("q", "");
+        q.impulseClass = r.q("class", null);
+        String dia = r.q("dia", null);
+        q.diameterMm = dia == null ? null : Double.parseDouble(dia);
+        q.manufacturer = r.q("maker", null);
+        q.includeOutOfProduction = !"1".equals(r.q("current", "0"));
+        q.limit = Integer.parseInt(r.q("limit", "400"));
+        List<Object> out = new ArrayList<>();
+        for (ThrustCurveMotor m : MotorLibrary.search(q)) out.add(MotorLibrary.toJson(m));
+        return Json.map("motors", out, "total", MotorLibrary.motorCount());
+    }
+
+    // =================================================================================================== library
+
+    private Object library(Req r) throws Exception {
+        String kind = r.part(2);
+        Library lib = Library.get();
+        if (kind.isEmpty()) {
+            List<Object> fil = new ArrayList<>(), prof = new ArrayList<>(), ch = new ArrayList<>(), co = new ArrayList<>(), pl = new ArrayList<>();
+            for (Filament f : lib.filaments()) fil.add(f.toJson());
+            for (PrintProfile p : lib.profiles()) prof.add(p.toJson());
+            for (ParachuteSpec p : lib.parachutes()) ch.add(p.toJson());
+            for (ShockCordSpec c : lib.cords()) co.add(c.toJson());
+            for (PayloadPreset p : lib.payloads()) pl.add(p.toJson());
+            Map<String, Object> mats = new LinkedHashMap<>();
+            for (Material.Type t : new Material.Type[]{Material.Type.BULK, Material.Type.SURFACE, Material.Type.LINE}) {
+                List<Object> l = new ArrayList<>();
+                for (Material m : MaterialLibrary.list(t)) l.add(MaterialLibrary.toJson(m));
+                mats.put(t.name(), l);
+            }
+            return Json.map("filaments", fil, "printProfiles", prof, "defaultPrintProfile", lib.defaultProfile().id,
+                    "parachutes", ch, "cords", co, "payloads", pl, "materials", mats, "file", lib.file().getAbsolutePath());
+        }
+        if (r.method.equals("DELETE")) {
+            String id = r.part(3);
+            if (kind.equals("materials")) {
+                return Json.map("removed", MaterialLibrary.removeCustom(Material.Type.valueOf(r.q("type", "BULK")), id));
+            }
+            return Json.map("removed", lib.removeUserEntry(singular(kind), id));
+        }
+        if (kind.equals("print-calc")) {
+            Filament f = lib.filament(r.q("filament", "pla-basic"));
+            if (f == null) throw new HttpError(400, "No filament " + r.q("filament", ""));
+            PrintProfile p = new PrintProfile("calc", "calc", f, Integer.parseInt(r.q("walls", "2")),
+                    Double.parseDouble(r.q("line", "0.42")), Double.parseDouble(r.q("infill", "15")) / 100.0, Double.NaN,
+                    Double.parseDouble(r.q("calibration", "1")));
+            double t = Double.parseDouble(r.q("thicknessMm", "2"));
+            return Json.map("skinMm", p.skinMm(), "solidFraction", p.solidFraction(t),
+                    "densityKgM3", p.effectiveDensityKgM3(t / 1000.0));
+        }
+        Map<String, Object> b = r.json();
+        switch (kind) {
+            case "materials" -> {
+                Material m = MaterialLibrary.addCustom(Material.Type.valueOf(Json.str(b, "type", "BULK")), Json.str(b, "name", ""),
+                        Json.num(b, "density", Double.NaN));
+                return MaterialLibrary.toJson(m);
+            }
+            case "filaments" -> {
+                Map<String, Object> m = new LinkedHashMap<>(b);
+                m.putIfAbsent("id", "user-" + Json.str(b, "name", "filament").toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-"));
+                return lib.addFilament(Filament.fromJson(m)).toJson();
+            }
+            case "printProfiles" -> {
+                Filament f = lib.filament(Json.str(b, "filament", "pla-basic"));
+                if (f == null) throw new HttpError(400, "No filament " + Json.str(b, "filament", ""));
+                PrintProfile base = PrintProfile.of(f, (int) Json.num(b, "walls", 2), Json.num(b, "lineWidthMm", 0.42), Json.num(b, "infill", 0.15));
+                double cal = Json.num(b, "calibration", 1.0);
+                PrintProfile p = new PrintProfile(Json.str(b, "id", base.id + (cal != 1.0 ? "-cal" : "")),
+                        Json.str(b, "name", base.name + (cal != 1.0 ? String.format(Locale.ROOT, ", x%.3f", cal) : "")), f, base.walls,
+                        base.lineWidthMm, base.infill, Json.num(b, "skinPerFaceMm", Double.NaN), cal);
+                lib.addProfile(p);
+                if (Json.bool(b, "makeDefault", false)) lib.setDefaultProfile(p.id);
+                return p.toJson();
+            }
+            case "defaultPrintProfile" -> {
+                lib.setDefaultProfile(Json.str(b, "id", ""));
+                return Json.map("default", lib.defaultProfile().id);
+            }
+            case "parachutes" -> {
+                Map<String, Object> m = new LinkedHashMap<>(b);
+                m.putIfAbsent("id", "user-" + System.currentTimeMillis());
+                return lib.addParachute(ParachuteSpec.fromJson(m)).toJson();
+            }
+            case "cords" -> {
+                Map<String, Object> m = new LinkedHashMap<>(b);
+                m.putIfAbsent("id", "user-" + System.currentTimeMillis());
+                return lib.addCord(ShockCordSpec.fromJson(m)).toJson();
+            }
+            case "payloads" -> {
+                Map<String, Object> m = new LinkedHashMap<>(b);
+                m.putIfAbsent("id", "user-" + System.currentTimeMillis());
+                return lib.addPayload(PayloadPreset.fromJson(m)).toJson();
+            }
+            default -> throw new HttpError(404, "Unknown library section " + kind);
+        }
+    }
+
+    private static String singular(String kind) {
+        return switch (kind) {
+            case "filaments" -> "filament";
+            case "printProfiles" -> "profile";
+            case "parachutes" -> "parachute";
+            case "cords" -> "cord";
+            case "payloads" -> "payload";
+            default -> kind;
+        };
+    }
+
+    // =================================================================================================== jobs
+
+    private Object jobs(Req r) throws Exception {
+        String kind = r.part(2);
+        if (kind.isEmpty() || kind.equals("status")) return Jobs.status(Long.parseLong(r.q("from", "-1")));
+        if (kind.equals("cancel")) return Json.map("cancelled", Jobs.cancel());
+        Map<String, Object> b = r.json();
+        return switch (kind) {
+            case "sweep" -> startSweep(b);
+            case "design" -> startDesign(b);
+            case "weather" -> startWeather(b);
+            case "report" -> startReport(b);
+            case "motorsync" -> Jobs.start("Motor sync from ThrustCurve.org", l -> {
+                MotorLibrary.SyncResult res = MotorLibrary.syncFromThrustCurve((m, d, t) -> {
+                    l.onProgress(d, Math.max(t, 1), Double.NaN);
+                    System.out.println(m + " (" + d + "/" + t + ")");
+                }, Json.bool(b, "certCurves", false));
+                return Json.map("listed", res.listed, "skippedKnown", res.skippedKnown, "downloaded", res.downloaded,
+                        "added", res.added, "errors", res.errors, "motorCount", MotorLibrary.motorCount());
+            });
+            default -> throw new HttpError(404, "Unknown job " + kind);
+        };
+    }
+
+    /** The rocket file a job runs on: an open browser rocket (saved to a temp copy) or a path, then the options. */
+    private File jobRocket(Map<String, Object> b, StringBuilder log) throws Exception {
+        File ork;
+        if (b.get("rocket") != null) {
+            Session s = session(Json.str(b, "rocket", ""));
+            File dir = new File(new File(appDir, "OpenRocket"), "Browser");
+            dir.mkdirs();
+            String base = s.file != null ? s.file.getName().replaceFirst("(?i)\\.ork$", "") : s.model.getRocket().getName().replaceAll("[^A-Za-z0-9._-]", "_");
+            ork = new File(dir, base + (s.dirty ? "_edited" : "") + ".ork");
+            synchronized (s) {
+                s.model.saveToOrk(ork);
+            }
+        } else {
+            ork = appFile(Json.str(b, "path", ""));
+        }
+        if (!ork.isFile()) throw new HttpError(404, "No rocket file " + ork);
+        return RocketOptions.fromJson(Json.obj(b.get("options"))).prepare(ork, null, log);
+    }
+
+    private File outDir(Map<String, Object> b, File ork, String folder) throws IOException {
+        String o = Json.str(b, "outDir", "");
+        return o.isBlank() ? OutputNaming.appRelativeFolder(appDir, folder) : appFile(o);
+    }
+
+    private static GridAxis axis(Map<String, Object> b, String key, GridAxis def) {
+        Map<String, Object> a = Json.obj(b.get(key));
+        if (a.isEmpty()) return def;
+        return GridAxis.fromRangeAndCount(Json.num(a, "min", def.min), Json.num(a, "max", def.max), (int) Json.num(a, "count", def.count()));
+    }
+
+    private Object startSweep(Map<String, Object> b) throws Exception {
+        StringBuilder log = new StringBuilder();
+        File ork = jobRocket(b, log);
+        File props = new File(appDir, "sweep_grid.properties");
+        GridAxis.SweepConfig cfg;
+        if (props.isFile()) {
+            cfg = GridAxis.load(props);
+        } else {
+            cfg = new GridAxis.SweepConfig();
+            cfg.windAvg = new GridAxis(0, 22, 0.5);
+            cfg.windStdDev = new GridAxis(0, 0, 1);
+            cfg.turbulencePct = new GridAxis(0, 60, 10);
+            cfg.windDir = new GridAxis(0, 0, 1);
+            cfg.temp = new GridAxis(-10, 40, 5);
+            cfg.pressure = new GridAxis(970, 1030, 10);
+            cfg.rodAngle = new GridAxis(0, 6, 3);
+            cfg.maxCombosSafety = 5_000_000;
+            cfg.threads = Runtime.getRuntime().availableProcessors();
+        }
+        Map<String, Object> axes = Json.obj(b.get("axes"));
+        cfg.windAvg = axis(axes, "windAvg", cfg.windAvg);
+        cfg.windStdDev = axis(axes, "windStdDev", cfg.windStdDev);
+        cfg.turbulencePct = axis(axes, "turbulencePct", cfg.turbulencePct);
+        cfg.windDir = axis(axes, "windDir", cfg.windDir);
+        cfg.temp = axis(axes, "temp", cfg.temp);
+        cfg.pressure = axis(axes, "pressure", cfg.pressure);
+        cfg.rodAngle = axis(axes, "rodAngle", cfg.rodAngle);
+        List<LaunchSite> sites = new ArrayList<>();
+        for (Object o : Json.arr(b.get("sites"))) sites.add(parseSite(o));
+        if (!sites.isEmpty()) cfg.sites = sites;
+        Map<String, Object> t = Json.obj(b.get("targets"));
+        cfg.targetApogeeM = Json.num(t, "apogeeM", cfg.targetApogeeM);
+        cfg.apogeeToleranceM = Json.num(t, "apogeeTolM", cfg.apogeeToleranceM);
+        cfg.targetTimeS = Json.num(t, "timeS", cfg.targetTimeS);
+        cfg.timeToleranceS = Json.num(t, "timeTolS", cfg.timeToleranceS);
+        if (b.containsKey("threads")) cfg.threads = (int) Json.num(b, "threads", cfg.threads);
+        if (Json.bool(b, "previewOnly", false)) {
+            return Json.map("totalCombos", cfg.totalCombos(), "maxCombosSafety", cfg.maxCombosSafety, "threads", cfg.threads);
+        }
+        boolean force = Json.bool(b, "force", false);
+        long resume = (long) Json.num(b, "resume", 0);
+        File out = outDir(b, ork, OutputNaming.FULL_FACTORIAL_FOLDER);
+        GridAxis.SweepConfig fcfg = cfg;
+        return Jobs.start("Engine 1: Full Factorial Sweep", l -> {
+            System.out.print(log);
+            File res = FullFactorialSweep.run(ork, fcfg, resume, out, force, l, LeaderboardListener.NONE);
+            return res == null ? null : Json.map("output", rel(res));
+        });
+    }
+
+    private DesignSolver.Bounds bounds(Map<String, Object> b) {
+        DesignSolver.Bounds bd = new DesignSolver.Bounds();
+        Map<String, Object> m = Json.obj(b.get("bounds"));
+        bd.maxBallastKg = Json.num(m, "maxBallastKg", bd.maxBallastKg);
+        bd.maxFinHeightM = Json.num(m, "maxFinHeightM", bd.maxFinHeightM);
+        bd.maxHoleRadiusM = Json.num(m, "maxHoleRadiusIn", bd.maxHoleRadiusM / 0.0254) * 0.0254;
+        bd.maxOuterIters = (int) Json.num(m, "maxPasses", bd.maxOuterIters);
+        return bd;
+    }
+
+    private Object startDesign(Map<String, Object> b) throws Exception {
+        StringBuilder log = new StringBuilder();
+        File ork = jobRocket(b, log);
+        Map<String, Object> env = Json.obj(b.get("env"));
+        Map<String, Object> t = Json.obj(b.get("targets"));
+        LaunchSite site = parseSite(env.getOrDefault("site", "MDRA_SOD_FARM"));
+        File out = outDir(b, ork, OutputNaming.OPENROCKET_SOLVES_FOLDER);
+        DesignSolver.Bounds bd = bounds(b);
+        return Jobs.start("Engine 2: Design Solver", l -> {
+            System.out.print(log);
+            DesignSolver.Result res = DesignSolver.run(new SimRunner(ork), ork, Json.num(t, "apogeeM", 243.84),
+                    Json.num(t, "timeMinS", 37.5), Json.num(t, "timeMaxS", 39.5), site, Json.num(env, "windAvg", 0),
+                    Json.num(env, "windStdDev", 0), Json.num(env, "turbulencePct", 0), Json.num(env, "windDir", 0),
+                    Json.num(env, "tempC", 15), Json.num(env, "pressureMbar", 1013.25), null, bd, out, l, LeaderboardListener.NONE);
+            return designJson(res);
+        });
+    }
+
+    private Map<String, Object> designJson(DesignSolver.Result res) {
+        if (res == null) return null;
+        return Json.map("ballastG", res.ballastKg * 1000, "finHeightMm", res.finHeightM * 1000, "holeRadiusIn", res.holeRadiusM / 0.0254,
+                "fixedSweepMm", res.fixedSweepM * 1000, "apogeeM", res.flightResult == null ? null : res.flightResult.apogeeM,
+                "flightTimeS", res.flightResult == null ? null : res.flightResult.flightTimeS, "apogeeOk", res.apogeeOk,
+                "timeOk", res.timeOk, "savedOrk", res.savedOrkFile == null ? null : rel(res.savedOrkFile));
+    }
+
+    private final Map<String, Object[]> lastWeatherRuns = new ConcurrentHashMap<>();
+
+    private Object startWeather(Map<String, Object> b) throws Exception {
+        StringBuilder log = new StringBuilder();
+        File ork = jobRocket(b, log);
+        Map<String, Object> w = Json.obj(b.get("weather"));
+        Map<String, Object> t = Json.obj(b.get("targets"));
+        LaunchSite site = parseSite(w.getOrDefault("site", "MDRA_SOD_FARM"));
+        WeatherClient.Reading reading = new WeatherClient.Reading(Json.str(w, "location", site.label), Json.num(w, "windAvg", 0),
+                Json.num(w, "windGust", Json.num(w, "windAvg", 0)), Json.num(w, "windDir", 0), Json.num(w, "tempC", 15),
+                Json.num(w, "pressureMbar", 1013.25), Json.str(w, "condition", "entered in browser mode"), Instant.now());
+        File out = outDir(b, ork, OutputNaming.ENGINE_3_FOLDER);
+        DesignSolver.Bounds bd = bounds(b);
+        int samples = (int) Json.num(b, "localSweepSamples", 1000);
+        return Jobs.start("Engine 3: Weather-Driven Design", l -> {
+            System.out.print(log);
+            WeatherDrivenDesign.Result res = WeatherDrivenDesign.run(new SimRunner(ork), ork, reading, Json.num(w, "windStdDev", 0),
+                    Json.num(w, "turbulencePct", 0), Json.num(t, "apogeeM", 243.84), Json.num(t, "timeMinS", 37.5),
+                    Json.num(t, "timeMaxS", 39.5), site, null, bd, samples, out, l, LeaderboardListener.NONE, LeaderboardListener.NONE);
+            if (res == null) return null;
+            String key = UUID.randomUUID().toString().substring(0, 8);
+            lastWeatherRuns.put(key, new Object[]{res, reading, Json.num(t, "apogeeM", 243.84), Json.num(t, "timeMinS", 37.5), Json.num(t, "timeMaxS", 39.5)});
+            List<Object> margins = new ArrayList<>();
+            for (WeatherDrivenDesign.MarginFin mf : res.marginFins) {
+                margins.add(Json.map("windMs", mf.windSpeedMs, "finHeightMm", mf.finHeightM * 1000,
+                        "apogeeM", mf.flightResult == null ? null : mf.flightResult.apogeeM,
+                        "stl", mf.stlFile == null ? null : rel(mf.stlFile)));
+            }
+            return Json.map("runKey", key, "runDir", res.runDir == null ? null : rel(res.runDir), "main", designJson(res.mainSolve),
+                    "margins", margins, "localSweep", res.localSweepXlsx == null ? null : rel(res.localSweepXlsx),
+                    "mainStl", res.mainCadStl == null ? null : rel(res.mainCadStl));
+        });
+    }
+
+    private Object startReport(Map<String, Object> b) throws Exception {
+        String kind = Json.str(b, "kind", "sweep");
+        if (kind.equals("sweep")) {
+            File parquet = appFile(Json.str(b, "path", ""));
+            return Jobs.start("PDF report (sweep)", l -> {
+                File pdf = new File(parquet.getParentFile(), OutputNaming.baseName(parquet) + "_report.pdf");
+                return Json.map("pdf", rel(ReportGenerator.generateFullFactorialReport(parquet, pdf)));
+            });
+        }
+        Object[] run = lastWeatherRuns.get(Json.str(b, "runKey", ""));
+        if (run == null) throw new HttpError(404, "Run that weather design again; its result is no longer in memory.");
+        return Jobs.start("PDF report (weather design)", l -> {
+            WeatherDrivenDesign.Result res = (WeatherDrivenDesign.Result) run[0];
+            File pdf = new File(res.runDir, res.runDir.getName() + "_report.pdf");
+            return Json.map("pdf", rel(ReportGenerator.generateWeatherDesignReport(res, (WeatherClient.Reading) run[1],
+                    (Double) run[2], (Double) run[3], (Double) run[4], pdf)));
+        });
+    }
+
+    // =================================================================================================== weather & config
+
+    private final WeatherClient weatherClient = new WeatherClient(AppConfig.get().weatherApiKey);
+
+    private Object weather(Req r) throws Exception {
+        String key = AppConfig.get().weatherApiKey;
+        if (key == null || key.isBlank()) throw new HttpError(400, "No weather API key set (Settings).");
+        weatherClient.setApiKey(key);
+        double lat = Double.parseDouble(r.q("lat", "39.000443")), lon = Double.parseDouble(r.q("lon", "-76.105813"));
+        WeatherClient.Reading w = r.q("date", null) != null
+                ? weatherClient.getForecast(lat, lon, java.time.LocalDate.parse(r.q("date", "")), Integer.parseInt(r.q("hour", "12")))
+                : weatherClient.getCurrent(lat, lon);
+        return Json.map("location", w.locationName, "windAvg", w.windAvgMs, "windGust", w.windGustMs, "windDir", w.windDirDeg,
+                "tempC", w.tempC, "pressureMbar", w.pressureMbar, "condition", w.conditionText, "fetched", w.formattedFetchTime(),
+                "windStdDevEstimate", w.estimatedWindStdDevMs());
+    }
+
+    private Object config(Req r) throws Exception {
+        AppConfig cfg = AppConfig.get();
+        if (r.method.equals("POST")) {
+            Map<String, Object> b = r.json();
+            if (b.containsKey("weatherApiKey")) cfg.weatherApiKey = Json.str(b, "weatherApiKey", "").trim();
+            if (b.containsKey("meshUsesCad")) MeshSource.setUseCad(Json.bool(b, "meshUsesCad", true));
+            cfg.save();
+        }
+        return Json.map("weatherKeySet", !cfg.weatherApiKey.isBlank(), "meshUsesCad", MeshSource.useCad());
+    }
+}
