@@ -275,11 +275,31 @@ java -jar ArcSim.jar web --public
 
 prints a link like `https://random-words.trycloudflare.com/?key=...`. It works from anywhere, needs no Cloudflare account, and changes every time you start it. Add `--allow you@gmail.com,@school.org` (or fill in *Only these emails*) and Cloudflare asks each visitor for a one-time PIN sent to an allowed address before the page loads; this needs cloudflared 2026.9.3 or newer. Quick links are meant for testing: Cloudflare caps them at 200 requests in flight and gives no uptime guarantee. A quick link won't start while `~/.cloudflared/config.yaml` exists (a named-tunnel setup); rename that file or use the named tunnel.
 
+### Fixed address with a password (ngrok)
+
+A free ngrok account comes with one dev domain, something like `https://abc123xyz.ngrok-free.dev`, that never changes. Visitors open it, click through ngrok's one-time "you are about to visit" notice (free plan), and sign in with the Arc-Sim password.
+
+Once: make a free account at ngrok.com, copy the authtoken from the dashboard, then in Terminal
+
+```
+brew install ngrok
+ngrok config add-authtoken <your token>
+```
+
+Then *File > Public Fixed Address...* in Arc-Sim (it asks for a password the first time), or from Terminal:
+
+```
+java -jar ArcSim.jar password
+java -jar ArcSim.jar web --ngrok
+```
+
+The free plan allows 1 GB of traffic a month, plenty for the page and results but worth watching if people download many STL files. ngrok passes the visitor's address and the public hostname through, so Arc-Sim treats them as remote and asks for the password. ngrok stops when Arc-Sim quits.
+
 ### Fixed address with a password (Tailscale Funnel)
 
 Same `https://<mac-name>.<tailnet>.ts.net` address every time, no domain needed, free. Visitors open it, see a sign-in page and type the Arc-Sim password; they don't need Tailscale.
 
-Once: install Tailscale (tailscale.com/download or the Mac App Store), open it and sign in. Then in Arc-Sim choose *File > Public Fixed Address (Tailscale)...*. It asks for a password the first time, turns on Funnel, and shows the address. The very first time, Tailscale opens a browser page to allow Funnel for the Mac; approve it and choose the menu item again. From Terminal instead:
+Once: install Tailscale (tailscale.com/download or the Mac App Store), open it and sign in. Then in Arc-Sim choose *File > Public Fixed Address...* (pick Tailscale Funnel if ngrok is also installed). It asks for a password the first time, turns on Funnel, and shows the address. The very first time, Tailscale opens a browser page to allow Funnel for the Mac; approve it and choose the menu item again. From Terminal instead:
 
 ```
 java -jar ArcSim.jar password            # set the password (blank removes it)
@@ -324,7 +344,7 @@ java -jar ArcSim.jar web --public --tunnel arcsim --hostname arcsim.example.org
 ```
 java -jar ArcSim.jar fullsweep <input.ork> <sweep_grid.properties> [outputDir] [--force] [--resume=N]
 java -jar ArcSim.jar design <input.ork> <apogeeM> <timeMinS> <timeMaxS> <site> <wind> <windSd> <turbPct> <windDir> <tempC> <mbar>
-java -jar ArcSim.jar web [port] [--no-browser] [--share | --keyed] [--new-key] [--funnel] [--public [--allow EMAILS] [--tunnel NAME --hostname HOST]]
+java -jar ArcSim.jar web [port] [--no-browser] [--share | --keyed] [--new-key] [--ngrok | --funnel] [--public [--allow EMAILS] [--tunnel NAME --hostname HOST]]
 java -jar ArcSim.jar motors [search text]
 java -jar ArcSim.jar motorsync [--cert]
 java -jar ArcSim.jar password
@@ -347,7 +367,7 @@ At 30% turbulence and 5 m/s wind, different seeds move apogee by about 6.5 m (st
 
 ## Building and testing
 
-`mvn test` runs 120 tests: unit tests, the per-part CAD export, the CFD, Live Launch and Fin Lab validation cases, end-to-end sweep runs on a 12-combination grid, every bundled ARC design flown once, the rocket options, the component catalogs and print model, motor lookup and a ThrustCurve.org sync against a fake server, and a browser-mode smoke test on a free port. The physics and sweep tests need `OpenRocket/CSWARCMOD1E.ork` and skip themselves if it is missing. `mvn package` builds the shaded jar.
+`mvn test` runs 121 tests: unit tests, the per-part CAD export, the CFD, Live Launch and Fin Lab validation cases, end-to-end sweep runs on a 12-combination grid, every bundled ARC design flown once, the rocket options, the component catalogs and print model, motor lookup and a ThrustCurve.org sync against a fake server, and a browser-mode smoke test on a free port. The physics and sweep tests need `OpenRocket/CSWARCMOD1E.ork` and skip themselves if it is missing. `mvn package` builds the shaded jar.
 
 ## Settings file
 

@@ -30,6 +30,7 @@ class WebPasswordTest {
         WebServer.stop();
         WebServer.setPassword(null);
         System.clearProperty("arcsim.tailscale");
+        System.clearProperty("arcsim.ngrok");
     }
 
     /** Through a tunnel: remote, with the visitor's address as Cloudflare reports it. */
@@ -74,6 +75,26 @@ class WebPasswordTest {
         assertFalse(stored.contains("correct"), "never stored in plain text");
         assertTrue(Access.check("correct horse battery"));
         assertFalse(Access.check("Correct horse battery"));
+    }
+
+    @Test
+    void ngrokGivesTheFixedDevDomain() throws Exception {
+        java.io.File fake = java.io.File.createTempFile("ngrok", ".sh");
+        java.nio.file.Files.writeString(fake.toPath(), """
+                #!/bin/sh
+                echo 't=2026-12-08T16:00:00-0500 lvl=info msg="started tunnel" obj=tunnels name=command_line addr=http://127.0.0.1:8765 url=https://abc123xyz.ngrok-free.dev'
+                exec sleep 60
+                """);
+        assertTrue(fake.setExecutable(true));
+        System.setProperty("arcsim.ngrok", fake.getAbsolutePath());
+        try {
+            assertEquals("https://abc123xyz.ngrok-free.dev/", WebServer.startNgrok(WebServer.port()));
+            assertTrue(Ngrok.isRunning());
+            Ngrok.stop();
+            assertFalse(Ngrok.isRunning());
+        } finally {
+            fake.delete();
+        }
     }
 
     @Test

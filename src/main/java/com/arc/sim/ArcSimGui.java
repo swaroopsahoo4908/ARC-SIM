@@ -1453,18 +1453,32 @@ public class ArcSimGui extends JFrame {
         }
     }
 
-    /** Fixed public address through Tailscale Funnel, behind the access password. */
+    /** Fixed public address through ngrok's free dev domain or Tailscale Funnel, behind the access password. */
     private void showFixedAddressDialog() {
         int port = com.arc.sim.web.WebServer.DEFAULT_PORT;
-        if (com.arc.sim.web.Funnel.isRunning()) {
-            showPublicLink(com.arc.sim.web.Funnel.url() + "/", true);
+        if (com.arc.sim.web.Ngrok.isRunning()) {
+            showPublicLink(com.arc.sim.web.Ngrok.url() + "/", "ngrok");
             return;
         }
-        if (com.arc.sim.web.Funnel.findTailscale() == null) {
-            JOptionPane.showMessageDialog(this, "<html>The fixed address uses Tailscale Funnel (free).<br><br>"
-                    + "1. Install Tailscale from tailscale.com/download or the Mac App Store.<br>"
-                    + "2. Open it and sign in.<br>3. Come back here and try again.</html>",
-                    "Public fixed address", JOptionPane.INFORMATION_MESSAGE);
+        if (com.arc.sim.web.Funnel.isRunning()) {
+            showPublicLink(com.arc.sim.web.Funnel.url() + "/", "funnel");
+            return;
+        }
+        boolean haveNgrok = com.arc.sim.web.Ngrok.findNgrok() != null, haveTs = com.arc.sim.web.Funnel.findTailscale() != null;
+        String provider;
+        if (haveNgrok && haveTs) {
+            Object[] opts = {"ngrok", "Tailscale Funnel", "Cancel"};
+            int c = JOptionPane.showOptionDialog(this, "Which service should carry the fixed address?", "Public fixed address",
+                    JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, opts, opts[0]);
+            if (c != 0 && c != 1) return;
+            provider = c == 0 ? "ngrok" : "funnel";
+        } else if (haveNgrok || haveTs) {
+            provider = haveNgrok ? "ngrok" : "funnel";
+        } else {
+            JOptionPane.showMessageDialog(this, "<html>The fixed address goes through ngrok (free account, address like "
+                    + "abc123.ngrok-free.dev).<br><br>1. Sign up at ngrok.com and copy your authtoken from the dashboard.<br>"
+                    + "2. In Terminal: <tt>brew install ngrok</tt><br>3. Then: <tt>ngrok config add-authtoken &lt;your token&gt;</tt><br>"
+                    + "4. Come back here and try again.</html>", "Public fixed address", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         if (!com.arc.sim.web.WebServer.hasPassword()) {
@@ -1472,11 +1486,12 @@ public class ArcSimGui extends JFrame {
                     JOptionPane.INFORMATION_MESSAGE);
             if (!showPasswordDialog() || !com.arc.sim.web.WebServer.hasPassword()) return;
         }
-        appendLog("Turning on Tailscale Funnel...\n");
+        appendLog(provider.equals("ngrok") ? "Starting ngrok...\n" : "Turning on Tailscale Funnel...\n");
         new Thread(() -> {
             try {
-                String link = com.arc.sim.web.WebServer.startFunnel(port);
-                SwingUtilities.invokeLater(() -> showPublicLink(link, true));
+                String link = provider.equals("ngrok") ? com.arc.sim.web.WebServer.startNgrok(port)
+                        : com.arc.sim.web.WebServer.startFunnel(port);
+                SwingUtilities.invokeLater(() -> showPublicLink(link, provider));
             } catch (com.arc.sim.web.Funnel.NeedsApproval na) {
                 SwingUtilities.invokeLater(() -> {
                     JOptionPane.showMessageDialog(this, "<html>Tailscale asks you to allow Funnel once.<br>"
@@ -1488,7 +1503,7 @@ public class ArcSimGui extends JFrame {
                 SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, ex.getMessage(), "Public fixed address",
                         JOptionPane.ERROR_MESSAGE));
             }
-        }, "start-funnel").start();
+        }, "start-fixed-address").start();
     }
 
     private static String blankToNull(String s) {
@@ -1496,10 +1511,10 @@ public class ArcSimGui extends JFrame {
     }
 
     private void showPublicLink(String link) {
-        showPublicLink(link, false);
+        showPublicLink(link, "cloudflare");
     }
 
-    private void showPublicLink(String link, boolean funnel) {
+    private void showPublicLink(String link, String provider) {
         appendLog("Public link: " + link + "\n");
         JTextArea area = new JTextArea(link, 2, 60);
         area.setEditable(false);
@@ -1517,8 +1532,11 @@ public class ArcSimGui extends JFrame {
             java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(link), null);
             appendLog("Copied public link.\n");
         } else if (choice == 1) {
-            if (funnel) com.arc.sim.web.Funnel.stop();
-            else com.arc.sim.web.WebServer.stopPublic();
+            switch (provider) {
+                case "funnel" -> com.arc.sim.web.Funnel.stop();
+                case "ngrok" -> com.arc.sim.web.Ngrok.stop();
+                default -> com.arc.sim.web.WebServer.stopPublic();
+            }
             appendLog("Public link closed.\n");
         }
     }
@@ -2000,8 +2018,8 @@ public class ArcSimGui extends JFrame {
         JMenuItem shareItem = new JMenuItem("Share Browser Mode on Network...");
         shareItem.setToolTipText("Lets other computers on your network open the app with a link that carries an access key");
         shareItem.addActionListener(e -> showShareDialog());
-        JMenuItem fixedItem = new JMenuItem("Public Fixed Address (Tailscale)...");
-        fixedItem.setToolTipText("Same https address every time, password protected; needs the Tailscale app signed in");
+        JMenuItem fixedItem = new JMenuItem("Public Fixed Address...");
+        fixedItem.setToolTipText("Same https address every time, password protected; through ngrok (free account) or Tailscale Funnel");
         fixedItem.addActionListener(e -> showFixedAddressDialog());
         JMenuItem passwordItem = new JMenuItem("Set Access Password...");
         passwordItem.addActionListener(e -> showPasswordDialog());

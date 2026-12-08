@@ -158,6 +158,7 @@ public final class WebServer {
     public static synchronized void stop() {
         Tunnel.stop();
         Funnel.stop();
+        Ngrok.stop();
         if (running != null) {
             running.server.stop(0);
             running = null;
@@ -208,6 +209,20 @@ public final class WebServer {
         return link;
     }
 
+    /**
+     * Fixed public address through ngrok's free dev domain ({@code https://<name>.ngrok-free.dev}). Same rules as
+     * {@link #startFunnel}: Arc-Sim stays on 127.0.0.1 and visitors sign in with the password (or use the key link).
+     */
+    public static synchronized String startNgrok(int port) throws Exception {
+        boolean lan = running != null && running.lan;
+        start(port, lan, true);
+        String url = Ngrok.start(port());
+        String link = Access.hasPassword() ? url + "/" : url + "/?key=" + currentShareKey();
+        System.out.println("Fixed public address (ngrok): " + link
+                + (Access.hasPassword() ? "  (password protected)" : "  (set a password to share the plain address)"));
+        return link;
+    }
+
     public static boolean hasPassword() {
         return Access.hasPassword();
     }
@@ -228,7 +243,7 @@ public final class WebServer {
     }
 
     /**
-     * Headless entry point: {@code web [port] [--no-browser] [--share | --keyed] [--new-key] [--funnel]
+     * Headless entry point: {@code web [port] [--no-browser] [--share | --keyed] [--new-key] [--ngrok | --funnel]
      * [--public [--allow EMAILS] [--tunnel NAME --hostname HOST]]}.
      */
     public static void main(String[] args) throws Exception {
@@ -239,7 +254,8 @@ public final class WebServer {
         if (a.contains("--new-key")) newShareKey();
         // --keyed: key required for anything not from this computer, but still bound to 127.0.0.1. For putting your
         // own tunnel in front (Tailscale Funnel, ngrok, ...): the tunnel's traffic is remote and must bring the key.
-        boolean keyedOnly = (a.contains("--keyed") || a.contains("--funnel") || a.contains("--public")) && !a.contains("--share");
+        boolean keyedOnly = (a.contains("--keyed") || a.contains("--funnel") || a.contains("--ngrok") || a.contains("--public"))
+                && !a.contains("--share");
         String url = keyedOnly ? start(port, false, true) : start(port, a.contains("--share"));
         if (a.contains("--keyed")) {
             System.out.println("Key required from other computers. Send your tunnel's address with this on the end: /?key=" + currentShareKey());
@@ -247,6 +263,7 @@ public final class WebServer {
         if (a.contains("--public")) {
             startPublic(port, arg(a, "--tunnel"), arg(a, "--hostname"), arg(a, "--allow"));
         }
+        if (a.contains("--ngrok")) startNgrok(port);
         if (a.contains("--funnel")) {
             try {
                 startFunnel(port);
@@ -612,7 +629,7 @@ public final class WebServer {
                 "libraryFile", remote ? "arc-sim-library.json" : Library.get().file().getAbsolutePath(), "motorCount", MotorLibrary.motorCount(),
                 "motorFolder", remote ? "motors" : MotorLibrary.motorDir().getAbsolutePath(), "localMotors", MotorLibrary.localReport(),
                 "weatherKeySet", !AppConfig.get().weatherApiKey.isBlank(), "sites", sites,
-                "busy", Jobs.busy(), "meshUsesCad", MeshSource.useCad(), "shared", lan, "publicUrl", Tunnel.url() != null ? Tunnel.url() : Funnel.url(), "remote", remote,
+                "busy", Jobs.busy(), "meshUsesCad", MeshSource.useCad(), "shared", lan, "publicUrl", Tunnel.url() != null ? Tunnel.url() : Ngrok.url() != null ? Ngrok.url() : Funnel.url(), "remote", remote,
                 "passwordSet", Access.hasPassword());
     }
 

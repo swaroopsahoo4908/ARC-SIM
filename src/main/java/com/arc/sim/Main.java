@@ -82,8 +82,8 @@ public class Main {
         System.out.println();
         System.out.println("  Browser mode (every engine, the builder, library and data viewer in a web page on this computer):");
         System.out.println("    java -jar arc-sim.jar password                         set or remove the browser-mode access password");
-        System.out.println("    java -jar arc-sim.jar web [port] [--no-browser] [--share | --keyed] [--new-key] [--funnel]");
-        System.out.println("                                                           --funnel: fixed public https address via Tailscale Funnel");
+        System.out.println("    java -jar arc-sim.jar web [port] [--no-browser] [--share | --keyed] [--new-key] [--ngrok | --funnel]");
+        System.out.println("                                                           --ngrok / --funnel: fixed public https address (ngrok dev domain / Tailscale)");
         System.out.println("                                                           --share lets other computers in with a keyed link;\n"
                 + "                                                           --keyed needs the key but stays on 127.0.0.1 (for your own tunnel)");
         System.out.println("           [--public [--allow EMAILS] [--tunnel NAME --hostname HOST]]  public https link via cloudflared");
