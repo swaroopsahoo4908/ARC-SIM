@@ -67,6 +67,14 @@ public final class Ngrok {
             throw new IllegalStateException("ngrok is not installed. Make a free account at ngrok.com, then in Terminal: "
                     + "brew install ngrok  and  ngrok config add-authtoken <token from the ngrok dashboard>");
         }
+        // A second agent can't use the same dev domain. If one is already up (say a hand-run "ngrok http 8080"),
+        // its local API on 4040 would also answer the check below with the wrong tunnel, so stop here and say so.
+        for (String[] t : localTunnels()) {
+            if (!pointsAt(t[1], port)) {
+                throw new IllegalStateException("Another ngrok is already running and holding your address (" + t[0] + " -> " + t[1]
+                        + "), so ARC-SIM can't use it. Close that one (Ctrl+C in its Terminal window, or run  pkill ngrok ) and try again.");
+            }
+        }
         List<String> cmd = List.of(bin.getAbsolutePath(), "http", "127.0.0.1:" + port, "--log", "stdout", "--log-format", "logfmt");
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         process = p;
@@ -101,7 +109,7 @@ public final class Ngrok {
             synchronized (found) {
                 got = found[0];
             }
-            if (got == null) got = fromLocalApi(); // the agent's local API lists the tunnel too
+            if (got == null) got = fromLocalApi(port); // the agent's local API lists the tunnel too
             if (got != null) break;
             Thread.sleep(500);
         }
@@ -111,6 +119,10 @@ public final class Ngrok {
                 log = String.join("\n", recent.subList(Math.max(0, recent.size() - 8), recent.size()));
             }
             stop();
+            if (log.contains("ERR_NGROK_334") || log.contains("already online")) {
+                throw new IllegalStateException("Your ngrok address is already in use by another ngrok session (another Terminal window or "
+                        + "another computer signed in to the same account). Stop that one (Ctrl+C, or  pkill ngrok ) and try again.");
+            }
             throw new IllegalStateException("ngrok did not come up" + (log.contains("authtoken") || log.contains("ERR_NGROK_4018")
                     ? ": add your authtoken first (ngrok config add-authtoken <token>)." : ". Last output:\n" + log));
         }
@@ -119,16 +131,37 @@ public final class Ngrok {
         return url;
     }
 
-    private static String fromLocalApi() {
+    /** Our tunnel from the agent's local API: only one that forwards to {@code port}. */
+    private static String fromLocalApi(int port) {
+        for (String[] t : localTunnels()) if (pointsAt(t[1], port)) return t[0];
+        return null;
+    }
+
+    static boolean pointsAt(String addr, int port) {
+        return addr != null && (addr.endsWith(":" + port) || addr.endsWith(":" + port + "/"));
+    }
+
+    /** {public_url, upstream addr} for each tunnel the agent on 127.0.0.1:4040 reports; empty if none is running. */
+    static List<String[]> localTunnels() {
+        List<String[]> out = new ArrayList<>();
+        String body;
         try {
             HttpClient c = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).connectTimeout(java.time.Duration.ofMillis(400)).build();
-            String body = c.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:4040/api/tunnels")).GET().build(),
-                    HttpResponse.BodyHandlers.ofString()).body();
-            Matcher m = Pattern.compile("\"public_url\"\\s*:\\s*\"(https://[^\"]+)\"").matcher(body);
-            return m.find() ? m.group(1) : null;
+            body = c.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + Integer.getInteger("arcsim.ngrokApiPort", 4040) + "/api/tunnels"))
+                    .timeout(java.time.Duration.ofSeconds(2)).GET().build(), HttpResponse.BodyHandlers.ofString()).body();
         } catch (Exception e) {
-            return null;
+            return out;
         }
+        String[] parts = body.split("\"public_url\"");
+        Pattern urlP = Pattern.compile("^\\s*:\\s*\"(https?://[^\"]+)\"");
+        Pattern addrP = Pattern.compile("\"addr\"\\s*:\\s*\"([^\"]+)\"");
+        for (int i = 1; i < parts.length; i++) {
+            Matcher u = urlP.matcher(parts[i]);
+            if (!u.find()) continue;
+            Matcher a = addrP.matcher(parts[i]);
+            out.add(new String[]{u.group(1), a.find() ? a.group(1) : "?"});
+        }
+        return out;
     }
 
     public static synchronized void stop() {

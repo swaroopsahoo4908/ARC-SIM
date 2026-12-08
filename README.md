@@ -295,6 +295,8 @@ java -jar ArcSim.jar web --ngrok
 
 The free plan allows 1 GB of traffic a month, plenty for the page and results but worth watching if people download many STL files. ngrok passes the visitor's address and the public hostname through, so Arc-Sim treats them as remote and asks for the password. ngrok stops when Arc-Sim quits.
 
+Run these from the arc-sim folder (`cd` into it first), or Java answers *Unable to access jarfile*. Don't also run `ngrok http ...` yourself: the free dev domain can only be online once, and a hand-started `ngrok http 8080` holds it while pointing at a port where nothing is listening, which shows visitors *ERR_NGROK_8012*. Arc-Sim now refuses to start in that case and says which agent to close (`pkill ngrok` closes them all).
+
 ### Fixed address with a password (Tailscale Funnel)
 
 Same `https://<mac-name>.<tailnet>.ts.net` address every time, no domain needed, free. Visitors open it, see a sign-in page and type the Arc-Sim password; they don't need Tailscale.

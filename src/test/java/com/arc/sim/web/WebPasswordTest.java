@@ -77,6 +77,40 @@ class WebPasswordTest {
         assertFalse(Access.check("Correct horse battery"));
     }
 
+    /** A hand-run "ngrok http 8080" already holding the dev domain: refuse with a clear message, never hand out its link. */
+    @Test
+    void ngrokRefusesWhenAnotherAgentHoldsTheDomain() throws Exception {
+        com.sun.net.httpserver.HttpServer api = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        byte[] json = """
+                {"tunnels":[{"name":"command_line","ID":"x","uri":"/api/tunnels/command_line","public_url":"https://grass-x.ngrok-free.dev",
+                "proto":"https","config":{"addr":"http://localhost:8080","inspect":true}}],"uri":"/api/tunnels"}
+                """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        api.createContext("/api/tunnels", ex -> {
+            ex.sendResponseHeaders(200, json.length);
+            ex.getResponseBody().write(json);
+            ex.close();
+        });
+        api.start();
+        java.io.File fake = java.io.File.createTempFile("ngrok", ".sh");
+        java.nio.file.Files.writeString(fake.toPath(), "#!/bin/sh\nexec sleep 60\n");
+        assertTrue(fake.setExecutable(true));
+        System.setProperty("arcsim.ngrok", fake.getAbsolutePath());
+        System.setProperty("arcsim.ngrokApiPort", String.valueOf(api.getAddress().getPort()));
+        try {
+            assertEquals(1, Ngrok.localTunnels().size());
+            assertFalse(Ngrok.pointsAt("http://localhost:8080", 8765));
+            assertTrue(Ngrok.pointsAt("http://127.0.0.1:8765", 8765));
+            Exception e = assertThrows(IllegalStateException.class, () -> WebServer.startNgrok(WebServer.port()));
+            assertTrue(e.getMessage().contains("Another ngrok"), e.getMessage());
+            assertTrue(e.getMessage().contains("localhost:8080"), e.getMessage());
+            assertFalse(Ngrok.isRunning());
+        } finally {
+            System.clearProperty("arcsim.ngrokApiPort");
+            api.stop(0);
+            fake.delete();
+        }
+    }
+
     @Test
     void ngrokGivesTheFixedDevDomain() throws Exception {
         java.io.File fake = java.io.File.createTempFile("ngrok", ".sh");
