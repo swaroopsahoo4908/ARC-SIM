@@ -142,6 +142,41 @@ public class MeshExporter {
         return tris;
     }
 
+    /** One body section as a closed solid (outer surface plus flat end caps); no wall thickness. */
+    public static List<Triangle> buildBodySolid(RocketGeometryExtractor.BodyShape body) {
+        List<Triangle> tris = new ArrayList<>();
+        addBodyOfRevolution(tris, body);
+        addEndCap(tris, body.xStart, body.profileR[0], true);
+        addEndCap(tris, body.xStart + body.length, body.profileR[body.profileR.length - 1], false);
+        return tris;
+    }
+
+    /** One fin of the set as a flat plate (generated mesh), at 0 rotation in the rocket frame. */
+    public static List<Triangle> buildSingleFlatFin(RocketGeometryExtractor.FinShape fin) {
+        RocketGeometryExtractor.FinShape one = RocketGeometryExtractor.copyOf(fin);
+        one.finCount = 1;
+        one.baseRotationRad = 0;
+        List<Triangle> tris = new ArrayList<>();
+        addFinSet(tris, one);
+        return tris;
+    }
+
+    /** Binary STL: about a fifth of the ASCII size, read by every slicer and CAD program. */
+    public static void writeBinaryStl(List<Triangle> tris, File out, String solidName) throws IOException {
+        java.nio.ByteBuffer bb = java.nio.ByteBuffer.allocate(84 + 50 * tris.size()).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        byte[] header = new byte[80];
+        byte[] name = ("ARC-SIM " + sanitize(solidName) + " (mm)").getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(name, 0, header, 0, Math.min(80, name.length));
+        bb.put(header);
+        bb.putInt(tris.size());
+        for (Triangle t : tris) {
+            for (double d : t.n) bb.putFloat((float) d);
+            for (double[] v : t.v) for (double d : v) bb.putFloat((float) d);
+            bb.putShort((short) 0);
+        }
+        java.nio.file.Files.write(out.toPath(), bb.array());
+    }
+
     private static double[] cyl(double x, double r, double theta) {
         return new double[]{x * MM_PER_M, r * Math.cos(theta) * MM_PER_M, r * Math.sin(theta) * MM_PER_M};
     }
@@ -164,7 +199,7 @@ public class MeshExporter {
                     double[] apex = cyl(x0, 0, 0);
                     double[] b0 = cyl(x1, r1, t0);
                     double[] b1 = cyl(x1, r1, t1);
-                    tris.add(new Triangle(apex, b0, b1));
+                    tris.add(new Triangle(apex, b1, b0)); // same winding as the quads behind it (outward normals)
                 } else if (r1 < 1e-9) {
                     double[] apex = cyl(x1, 0, 0);
                     double[] a0 = cyl(x0, r0, t0);
@@ -199,7 +234,7 @@ public class MeshExporter {
     }
 
     private static void addFinSet(List<Triangle> tris, RocketGeometryExtractor.FinShape fin) {
-        double halfT = FIN_THICKNESS_M / 2.0;
+        double halfT = (fin.thickness > 0 ? fin.thickness : FIN_THICKNESS_M) / 2.0;
         double dTheta = 2 * Math.PI / fin.finCount;
 
         double rootLeadX = fin.xStart, rootTrailX = fin.xStart + fin.rootChord;
@@ -220,13 +255,23 @@ public class MeshExporter {
             double[][] plusFace = offsetQuad(rl, rt, tt, tl, tanY, tanZ, halfT);
             double[][] minusFace = offsetQuad(rl, rt, tt, tl, tanY, tanZ, -halfT);
 
-            addQuad(tris, plusFace[0], plusFace[1], plusFace[2], plusFace[3]);
-            addQuad(tris, minusFace[3], minusFace[2], minusFace[1], minusFace[0]);
-
-            addQuad(tris, minusFace[0], minusFace[3], plusFace[3], plusFace[0]);
-            addQuad(tris, plusFace[1], plusFace[2], minusFace[2], minusFace[1]);
-            addQuad(tris, minusFace[3], minusFace[2], plusFace[2], plusFace[3]);
-            addQuad(tris, plusFace[0], plusFace[1], minusFace[1], minusFace[0]);
+            List<Triangle> plate = new ArrayList<>(12);
+            addQuad(plate, plusFace[0], plusFace[1], plusFace[2], plusFace[3]);
+            addQuad(plate, minusFace[3], minusFace[2], minusFace[1], minusFace[0]);
+            addQuad(plate, minusFace[0], minusFace[3], plusFace[3], plusFace[0]);
+            addQuad(plate, plusFace[1], plusFace[2], minusFace[2], minusFace[1]);
+            addQuad(plate, minusFace[3], minusFace[2], plusFace[2], plusFace[3]);
+            addQuad(plate, plusFace[0], plusFace[1], minusFace[1], minusFace[0]);
+            // The plate is a convex prism: point every face away from its centre so the winding is consistent
+            // (slicers and volume checks need outward normals).
+            double[] c = new double[3];
+            for (double[][] face : new double[][][]{plusFace, minusFace})
+                for (double[] p : face) for (int d = 0; d < 3; d++) c[d] += p[d] / 8.0;
+            for (Triangle t : plate) {
+                double dot = 0;
+                for (int d = 0; d < 3; d++) dot += t.n[d] * ((t.v[0][d] + t.v[1][d] + t.v[2][d]) / 3.0 - c[d]);
+                tris.add(dot < 0 ? new Triangle(t.v[0], t.v[2], t.v[1]) : t);
+            }
         }
     }
 

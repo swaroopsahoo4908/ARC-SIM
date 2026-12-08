@@ -25,6 +25,8 @@ public class RocketGeometryExtractor {
         public double parentRadius;
         public int finCount = 4;
         public double baseRotationRad = 0;
+        /** Fin thickness from the .ork (m); 0 means unknown, and the mesh builders use their own default. */
+        public double thickness = 0;
         public String label;
     }
 
@@ -55,6 +57,22 @@ public class RocketGeometryExtractor {
         public double totalLength;
         public double maxRadius;
         public List<String> skipped = new ArrayList<>();
+    }
+
+    /** Field-for-field copy, so callers can change fin count or rotation without touching the original. */
+    public static FinShape copyOf(FinShape f) {
+        FinShape c = new FinShape();
+        c.xStart = f.xStart;
+        c.rootChord = f.rootChord;
+        c.tipChord = f.tipChord;
+        c.sweep = f.sweep;
+        c.height = f.height;
+        c.parentRadius = f.parentRadius;
+        c.finCount = f.finCount;
+        c.baseRotationRad = f.baseRotationRad;
+        c.thickness = f.thickness;
+        c.label = f.label;
+        return c;
     }
 
     public static Geometry extract(Rocket rocket) {
@@ -174,6 +192,7 @@ public class RocketGeometryExtractor {
                     fs.tipChord = f.getTipChord();
                     fs.sweep = f.getSweep();
                     fs.height = f.getHeight();
+                    fs.thickness = f.getThickness();
                     fs.parentRadius = tubeRadius;
                     try {
                         fs.finCount = Math.max(1, f.getFinCount());
@@ -215,7 +234,7 @@ public class RocketGeometryExtractor {
         g.maxRadius = Math.max(g.maxRadius, maxR);
     }
 
-    private static String safeName(RocketComponent c) {
+    static String safeName(RocketComponent c) {
         try {
             String n = c.getName();
             return (n == null || n.isBlank()) ? c.getClass().getSimpleName() : n;

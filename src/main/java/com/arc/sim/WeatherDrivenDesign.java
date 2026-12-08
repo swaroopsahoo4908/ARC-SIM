@@ -50,6 +50,7 @@ public class WeatherDrivenDesign {
         public int mainSolveWidenAttempts;
         public File mainCadStl;
         public File mainCadObj;
+        public File mainPartsDir;
         public File localSweepXlsx;
         public final List<MarginFin> marginFins = new ArrayList<>();
     }
@@ -128,6 +129,8 @@ public class WeatherDrivenDesign {
         result.mainCadObj = OutputNaming.uniqueFile(orkFile, runDir, "weatherdesign", "obj");
         MeshExporter.writeObj(mainMesh, result.mainCadObj, orkFile.getName());
         System.out.println("Exported main design CAD: " + result.mainCadStl.getName() + " / " + result.mainCadObj.getName());
+        String partsBase = OutputNaming.baseName(result.mainCadStl);
+        result.mainPartsDir = CadParts.export(mainGeo, useCadMesh, new File(runDir, partsBase + "_parts"), partsBase);
 
         if (Thread.currentThread().isInterrupted()) return result;
         result.localSweepXlsx = LocalConditionsSweep.run(runner, site,
@@ -215,10 +218,18 @@ public class WeatherDrivenDesign {
             if (Thread.currentThread().isInterrupted()) return null;
 
             RocketGeometryExtractor.Geometry marginGeo = RocketGeometryExtractor.extract(marginRocket);
-            List<MeshExporter.Triangle> finMesh = MeshExporter.buildFinSetMesh(marginGeo.fins, useCadMesh);
-            String tag = ("finset_wind" + String.format("%.2f", marginWindMs) + "ms").replace('.', '_');
+            // One fin, laid flat for printing, from the fin set that was solved (not all four around the body).
+            RocketGeometryExtractor.FinShape solvedShape = marginGeo.fins.isEmpty() ? null : marginGeo.fins.get(0);
+            for (RocketGeometryExtractor.FinShape fsh : marginGeo.fins) {
+                if (fsh.label != null && fsh.label.equals(RocketGeometryExtractor.safeName(marginFinSet))) solvedShape = fsh;
+            }
+            List<MeshExporter.Triangle> finMesh = solvedShape == null ? List.of()
+                    : CadParts.singleFins(List.of(solvedShape), useCadMesh).get(0).tris;
+            // Wind and sigma both in the name: with zero gust spread every margin condition has the same wind.
+            String tag = String.format(java.util.Locale.ROOT, "fin_wind%.2fms_%s%.1fsigma", marginWindMs, mult < 0 ? "minus" : "plus", Math.abs(mult))
+                    .replace('.', '_');
             File finStl = OutputNaming.uniqueFile(orkFile, runDir, tag, "stl");
-            MeshExporter.writeStl(finMesh, finStl, orkFile.getName() + "_" + tag);
+            MeshExporter.writeBinaryStl(finMesh, finStl, orkFile.getName() + "_" + tag);
             File finObj = OutputNaming.uniqueFile(orkFile, runDir, tag, "obj");
             MeshExporter.writeObj(finMesh, finObj, orkFile.getName() + "_" + tag);
 

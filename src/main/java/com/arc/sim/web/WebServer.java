@@ -515,6 +515,29 @@ public final class WebServer {
                 case "export" -> {
                     String fmt = r.q("format", "stl");
                     boolean cad = Boolean.parseBoolean(r.q("cad", String.valueOf(MeshSource.useCad())));
+                    if (fmt.equals("parts")) {
+                        // Every part as its own STL and OBJ (one fin per fin set), zipped.
+                        String base = s.model.getRocket().getName().replaceAll("[^A-Za-z0-9._-]", "_");
+                        java.nio.file.Path dir = Files.createTempDirectory("arcsim-parts");
+                        try {
+                            com.arc.sim.CadParts.write(com.arc.sim.CadParts.build(s.model.previewGeometry(), cad), dir.toFile(), base);
+                            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                            try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(bos);
+                                 var files = Files.list(dir)) {
+                                for (java.nio.file.Path f : (Iterable<java.nio.file.Path>) files.sorted()::iterator) {
+                                    zip.putNextEntry(new java.util.zip.ZipEntry(base + "_parts/" + f.getFileName()));
+                                    Files.copy(f, zip);
+                                    zip.closeEntry();
+                                }
+                            }
+                            return file("application/zip", bos.toByteArray(), base + "_parts.zip");
+                        } finally {
+                            try (var files = Files.list(dir)) {
+                                files.forEach(f -> f.toFile().delete());
+                            }
+                            dir.toFile().delete();
+                        }
+                    }
                     List<MeshExporter.Triangle> tris = MeshExporter.buildMesh(s.model.previewGeometry(), cad);
                     File tmp = File.createTempFile("arcsim", "." + fmt);
                     try {
@@ -1054,11 +1077,15 @@ public final class WebServer {
         DesignSolver.Bounds bd = bounds(b);
         return Jobs.start("Engine 2: Design Solver", l -> {
             System.out.print(log);
-            DesignSolver.Result res = DesignSolver.run(new SimRunner(ork), ork, Json.num(t, "apogeeM", 243.84),
+            SimRunner runner = new SimRunner(ork);
+            DesignSolver.Result res = DesignSolver.run(runner, ork, Json.num(t, "apogeeM", 243.84),
                     Json.num(t, "timeMinS", 37.5), Json.num(t, "timeMaxS", 39.5), site, Json.num(env, "windAvg", 0),
                     Json.num(env, "windStdDev", 0), Json.num(env, "turbulencePct", 0), Json.num(env, "windDir", 0),
                     Json.num(env, "tempC", 15), Json.num(env, "pressureMbar", 1013.25), null, bd, out, l, LeaderboardListener.NONE);
-            return designJson(res);
+            File parts = DesignSolver.exportParts(res, runner, Json.bool(b, "useCad", MeshSource.useCad()));
+            Map<String, Object> j = designJson(res);
+            if (j != null && parts != null) j.put("partsDir", rel(parts));
+            return j;
         });
     }
 
@@ -1100,7 +1127,8 @@ public final class WebServer {
             }
             return Json.map("runKey", key, "runDir", res.runDir == null ? null : rel(res.runDir), "main", designJson(res.mainSolve),
                     "margins", margins, "localSweep", res.localSweepXlsx == null ? null : rel(res.localSweepXlsx),
-                    "mainStl", res.mainCadStl == null ? null : rel(res.mainCadStl));
+                    "mainStl", res.mainCadStl == null ? null : rel(res.mainCadStl),
+                    "partsDir", res.mainPartsDir == null ? null : rel(res.mainPartsDir));
         });
     }
 

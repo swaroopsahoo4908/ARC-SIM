@@ -5,8 +5,8 @@ Rocket flight simulation and design toolkit, built on top of the OpenRocket core
 ## Engines
 
 1. *Full Factorial Sweep* — exhaustive grid sweep over wind, turbulence, temperature, pressure, launch rod angle and launch site (145,530 combinations by default). Outputs Parquet plus a CSV summary. Ranges, step counts, targets and named presets (Quick/Standard/Fine) are editable in the GUI or in `sweep_grid.properties`. Every row carries a `grid_index` column. If a run is cancelled or crashes partway, the summary gives a safe resume index and you can continue from it; the new file can be merged with the old one on `grid_index`. Before a run starts, the app times a few real simulations on your machine and prints a runtime estimate. A one-click PDF report is available once it finishes.
-2. *Design Solver* — solves ballast mass, fin height, and parachute spill-hole radius against a target apogee/flight-time window, for one fixed atmosphere.
-3. *Weather-Driven Design* — pulls live current or forecast weather, then chains the Design Solver and Geometry Exporter together with a local-conditions sensitivity sweep and margin fin-set generation (four margin conditions, solved in parallel, each against its own snapshot of the solved design). Also gets a one-click PDF report when it finishes.
+2. *Design Solver* — solves ballast mass, fin height, and parachute spill-hole radius against a target apogee/flight-time window, for one fixed atmosphere. Saves the solved `.ork` and exports every part of the solved design as its own STL and OBJ (see *CAD parts* below).
+3. *Weather-Driven Design* — pulls live current or forecast weather, then chains the Design Solver and Geometry Exporter together with a local-conditions sensitivity sweep and margin fin generation (four margin conditions, solved in parallel, each against its own snapshot of the solved design; each margin condition exports one fin, laid flat for printing). The main design is exported whole and as separate parts. Also gets a one-click PDF report when it finishes.
 
 ## Utility tabs
 
@@ -208,6 +208,18 @@ Ranges for root chord, tip chord, span and sweep (plus 3 or 4 fins) generate eve
 
 - *Component Library* — motors (search, thrust curve, import, ThrustCurve.org sync), 3D-print filaments and print profiles with a density calculator, materials, parachutes, shock cords, payload presets and the bundled ARC designs. See below.
 
+## CAD parts
+
+Engines 2 and 3, the Geometry Exporter (*Each part separately*, on by default) and browser mode (*Parts (.zip)*) write every part of the rocket to its own file:
+
+- With the ARC V2 CAD model ticked and the V2 airframe loaded: `nose_cone`, `upper_tube`, `transition`, `lower_tube`, `motor_mount`, `retainer_cap` and `fin`, from the Onshape export.
+- Any other rocket: one closed solid per body section of the .ork (`01_nose_cone`, `02_body_tube`, ...; outer surface and end caps, no wall thickness), plus the fin. The fin is still the V2 airfoil fin when the CAD model is ticked, since it conforms to any planform, and a flat plate when it isn't.
+- Fins are exported as one fin per fin set, not the whole set. The fin follows the .ork's root, tip, sweep, span and thickness (MOD3B's 4 mm fins come out 4 mm thick).
+- Placement for printing: body parts stand on their aft face with the axis along +Z; a fin lies flat with the root along +X. Millimetres. STL files are binary.
+- `parts.csv` in the same folder lists each part's size, volume, triangle count and source.
+
+Engine 2 writes `<solved .ork name>_parts/` next to the solved .ork; Engine 3 writes `<name>_weatherdesign_<time>_parts/` in its run folder and `..._fin_wind<speed>ms_<plus|minus><n>sigma.stl/.obj` for each margin condition.
+
 ## Rocket options
 
 Engines 1, 2 and 3 each have a *Rocket options* group that changes the rocket for that run only: motor and delay, payload preset, parachute, shock cord and length, ballast, and print profile. The engine writes a modified copy to `OpenRocket/Prepared/` (the input `.ork` is never touched) and logs every change. The same options work in browser mode and on the command line (`prepare`).
@@ -272,7 +284,7 @@ At 30% turbulence and 5 m/s wind, different seeds move apogee by about 6.5 m (st
 
 ## Building and testing
 
-`mvn test` runs 106 tests: unit tests, the CFD, Live Launch and Fin Lab validation cases, end-to-end sweep runs on a 12-combination grid, every bundled ARC design flown once, the rocket options, the component catalogs and print model, motor lookup and a ThrustCurve.org sync against a fake server, and a browser-mode smoke test on a free port. The physics and sweep tests need `OpenRocket/CSWARCMOD1E.ork` and skip themselves if it is missing. `mvn package` builds the shaded jar.
+`mvn test` runs 110 tests: unit tests, the per-part CAD export, the CFD, Live Launch and Fin Lab validation cases, end-to-end sweep runs on a 12-combination grid, every bundled ARC design flown once, the rocket options, the component catalogs and print model, motor lookup and a ThrustCurve.org sync against a fake server, and a browser-mode smoke test on a free port. The physics and sweep tests need `OpenRocket/CSWARCMOD1E.ork` and skip themselves if it is missing. `mvn package` builds the shaded jar.
 
 ## Settings file
 
@@ -280,7 +292,7 @@ At 30% turbulence and 5 m/s wind, different seeds move apogee by about 6.5 m (st
 
 ## ARC V2 CAD template
 
-The Onshape model `ARC_V2_1` (revision of 2026-12-04, STEP AP242, nose cone, upper tube, mid section, lower body, motor mount, retainer cap, four fins) is the default shape for the 3D views in Engines 2 and 3, the Geometry Exporter and the Rocket Builder. Each preview has an *ARC V2 CAD model* checkbox, and the generators carry their own (*Mesh source* in the Geometry Exporter form, *CAD export mesh* in Engine 3's Output group), so the STL/OBJ files, including Engine 3's main design and margin fin sets, come from whichever source is ticked when the run starts; one setting (`mesh.source` in the app config) drives all four, and unchecking it returns the generated revolve-and-extrude mesh. The preview is software rendered (`MeshRenderer`: depth-buffered, smooth shading with creases kept, 2 × 2 supersampling at rest and full speed while dragging). Drag to rotate, right-drag or Shift-drag to pan, wheel to zoom at the cursor (up to 24 ×), double-click to reset.
+The Onshape model `ARC_V2_1` (revision of 2026-12-04, STEP AP242, nose cone, upper tube, mid section, lower body, motor mount, retainer cap, four fins) is the default shape for the 3D views in Engines 2 and 3, the Geometry Exporter and the Rocket Builder. Each preview has an *ARC V2 CAD model* checkbox, and the generators carry their own (*Mesh source* in the Geometry Exporter form, *CAD export mesh* in Engine 3's Output group), so the STL/OBJ files, including the Engine 2 and 3 part exports and Engine 3's margin fins, come from whichever source is ticked when the run starts; one setting (`mesh.source` in the app config) drives all four, and unchecking it returns the generated revolve-and-extrude mesh. The preview is software rendered (`MeshRenderer`: depth-buffered, smooth shading with creases kept, 2 × 2 supersampling at rest and full speed while dragging). Drag to rotate, right-drag or Shift-drag to pan, wheel to zoom at the cursor (up to 24 ×), double-click to reset.
 
 - *Template rocket.* `OpenRocket/ARC_V2_template.ork` is CSWARCMOD1E (the 2026-12-04 file, kept as `OpenRocket/CSWARCMOD1E_2026-12-04.ork`) loaded through the OpenRocket API and edited to the CAD. Airframe: 726.84 mm (nose 152, upper 160, transition 114.84, lower 300), radii 27.0 and 33.0 mm, ellipsoid nose (0.08 mm RMS against the CAD), parabolic-series transition (parameter 0.015, 0.54 mm RMS; the CAD is an S-curve). Fins: trapezoid 130 / 55 mm chords, 55 mm sweep, 70 mm span, airfoil, 2.66 mm (area-weighted; the CAD tapers from 2.41 mm at the root to 3.00 mm at the tip), flush with the aft face. The motor mount and retainer cap sit 12 mm behind the airframe, which is also the motor overhang (the cap holds every motor's aft end there; the forward stop at 102 mm takes a 114 mm F15). Two printed rail guides are modelled for drag with zero mass. Eggs (80 g each), altimeter (10 g), parachute, shock cord and the ballast component come from MOD1E, placed in the V2.1 bays: altimeter ending at the nose's threaded socket, eggs stacked on the upper's conical bulkhead, chute and cord 80 to 125 mm aft of the upper/mid joint. MOD1E's separate bulkhead is dropped (the upper print has one).
 - *Masses.* Each part is sliced at 0.20 mm in its print orientation with Bambu Studio's 0.20 mm Standard settings (2 walls, 5 top and 3 bottom layers, 15% sparse infill); walls and solid layers count fully and sparse regions at 15%, which gives the extruded volume (248.53 cm³ for V2.1, 92% of the 270.53 cm³ solid). The same model on the V2 parts reproduces the weighed prints: *PLA Basic* 306 g at 1.2406 g/cm³ (Bambu's PLA Basic TDS V2.0 gives 1.24 g/cm³, ISO 1183), *PLA Aero* 180.6 g at 0.7322 g/cm³ (inside the 0.55 to 1.05 g/cm³ print density Bambu lists for Aero). V2.1 estimates: Basic 308.34 g, Aero 181.97 g. Each printed part carries a mass override and a CG override at the centroid of its extruded material; the per-part table is `src/main/resources/cad/arc_v2_parts.json`.
@@ -296,7 +308,7 @@ The Onshape model `ARC_V2_1` (revision of 2026-12-04, STEP AP242, nose cone, upp
 
 - *Tuned for ARC 2027.* Both templates are tuned to 800 ft and 38.5 s (the middle of the 37 to 40 s window) under the `.ork`'s conditions (10° rail into the wind, calm, ISA, 115 m site). PLA Basic: AeroTech F42T-4, 47.3 g ballast, 20 in chute, 615.8 g at liftoff, 800.0 ft, 38.41 s. PLA Aero: AeroTech F20W-4, 113.3 g ballast, 470 mm (18.5 in) chute, 557.8 g, 799.9 ft, 38.53 s. All of MOD1E's motor configurations stay in the files; the tuned motor is the default.
 - *Choosing the material.* Every engine's rocket-file row has an *ARC V2 template* button that fills in either file. The preview panels have a material box that sets the mass shown and what Rocket Builder's New Rocket starts from (`print.material` in the config).
-- *When the CAD is used.* Only if the loaded rocket has the template airframe (nose, tube, transition, tube; section lengths within 0.75 mm, radii within 0.4 mm). Anything else falls back to the generated mesh and the preview says why. Fins always follow the loaded fin set (root, tip, sweep, span, rotation).
+- *When the CAD is used.* Only if the loaded rocket has the template airframe (nose, tube, transition, tube; section lengths within 0.75 mm, radii within 0.4 mm). Anything else falls back to the generated mesh and the preview says why. Fins always follow the loaded fin set (root, tip, sweep, span, thickness, rotation).
 - *Regenerating.* `java -cp target/classes:<classpath> com.arc.sim.CadTemplate <MOD1E.ork> <out.ork> [basic|aero]` builds the untuned template (MOD1E's motor, ballast and chute).
 
 ## Repository layout

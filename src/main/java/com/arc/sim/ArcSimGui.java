@@ -33,7 +33,7 @@ public class ArcSimGui extends JFrame {
 
     private static File lastDir = AppConfig.appDir();
 
-    public static final String APP_VERSION = "1.3.0";
+    public static final String APP_VERSION = "1.4.0";
 
     public ArcSimGui() {
         super("Arc-Sim -- Rocket Simulation Toolkit");
@@ -564,6 +564,7 @@ public class ArcSimGui extends JFrame {
         boundsForm.addRow("Max solver passes (ballast+fin+hole rounds):", maxSolverPasses);
         boundsForm.addRow("", bigRocketButton);
         boundsForm.addDirRow("Output folder (blank = \"" + OutputNaming.OPENROCKET_SOLVES_FOLDER + "\" next to the rocket file):", outDirField);
+        boundsForm.addRow("CAD parts:", new MeshSourceCheckBox("Use ARC V2 CAD model for the exported parts (unchecked = generated solids)"));
 
         Box groupedForm = Box.createVerticalBox();
         groupedForm.add(titledGroup("Rocket & components", rocketForm.panel()));
@@ -607,7 +608,8 @@ public class ArcSimGui extends JFrame {
                 SimRunner runRunner = runOrk.equals(ork) ? runner : new SimRunner(runOrk);
                 DesignSolver.ComponentSelection runSel = runOrk.equals(ork) ? selection
                         : RocketOptionsPanel.remap(selection, runRunner.getDocument().getRocket());
-                DesignSolver.run(
+                boolean useCad = MeshSource.useCad();
+                DesignSolver.Result solved = DesignSolver.run(
                     runRunner, runOrk,
                     (Double) targetApogee.getValue(),
                     (Double) targetTimeMin.getValue(),
@@ -621,6 +623,7 @@ public class ArcSimGui extends JFrame {
                     (Double) pressureMbar.getValue(),
                     runSel, bounds, outDir, listener, leaderboardPanel::update
                 );
+                DesignSolver.exportParts(solved, runRunner, useCad);
             });
         });
 
@@ -682,6 +685,9 @@ public class ArcSimGui extends JFrame {
         JPanel formatRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
         formatRow.add(stlBox);
         formatRow.add(objBox);
+        JCheckBox partsBox = new JCheckBox("Each part separately (one fin per fin set)", true);
+        bindPersistentCheck("geometry.parts", partsBox);
+        formatRow.add(partsBox);
         form.addRow("Export format(s):", formatRow);
         form.addRow("Mesh source:", new MeshSourceCheckBox("Use ARC V2 CAD model (unchecked = generated mesh)"));
         form.addDirRow("Output folder (blank = \"" + OutputNaming.CAD_FILES_FOLDER + "\" next to the rocket file):", outDirField);
@@ -706,7 +712,7 @@ public class ArcSimGui extends JFrame {
             RocketGeometryExtractor.Geometry geo = loadedGeometry[0];
             File ork = loadedOrk[0];
             File outDir = resolveOutDir(outDirField, ork, OutputNaming.CAD_FILES_FOLDER);
-            boolean doStl = stlBox.isSelected(), doObj = objBox.isSelected();
+            boolean doStl = stlBox.isSelected(), doObj = objBox.isSelected(), doParts = partsBox.isSelected();
 
             runJob("Geometry Exporter", listener -> {
                 File runDir = OutputNaming.uniqueDir(ork, outDir, "geometry");
@@ -728,7 +734,8 @@ public class ArcSimGui extends JFrame {
                     System.out.println("Wrote " + objOut.getAbsolutePath());
                     written = objOut;
                 }
-                if (written != null) openDirectory(runDir);
+                if (doParts) CadParts.export(geo, useCad, new File(runDir, "parts"), base);
+                if (written != null || doParts) openDirectory(runDir);
             });
         });
 
@@ -1368,6 +1375,12 @@ public class ArcSimGui extends JFrame {
             public void changedUpdate(javax.swing.event.DocumentEvent e) { save(); }
         };
         field.getDocument().addDocumentListener(listener);
+    }
+
+    private static void bindPersistentCheck(String key, JCheckBox box) {
+        String saved = AppConfig.get().getField(key, null);
+        if (saved != null) box.setSelected(Boolean.parseBoolean(saved));
+        box.addActionListener(e -> AppConfig.get().setField(key, String.valueOf(box.isSelected())));
     }
 
     private static void bindPersistentSpinner(String key, JSpinner spinner) {

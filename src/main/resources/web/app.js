@@ -259,6 +259,7 @@ $('btnApplyOptions').onclick = async () => {
 };
 $('btnExportStl').onclick = () => download(`/api/rockets/${S.rocket.id}/export?format=stl`);
 $('btnExportObj').onclick = () => download(`/api/rockets/${S.rocket.id}/export?format=obj`);
+$('btnExportParts').onclick = () => download(`/api/rockets/${S.rocket.id}/export?format=parts`);
 $('configSelect').onchange = async (e) => setRocket(await api(`/api/rockets/${S.rocket.id}/config`, { body: { id: e.target.value } }));
 
 // ------------------------------------------------------------------ profile drawing

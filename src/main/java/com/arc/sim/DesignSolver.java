@@ -82,6 +82,22 @@ public class DesignSolver {
         }
     }
 
+    /**
+     * Engine 2's CAD output: every part of the solved design as its own STL and OBJ, in
+     * {@code <solved .ork name>_parts/} next to the solved .ork. Fins are exported as one fin per fin set.
+     */
+    public static File exportParts(Result result, SimRunner runner, boolean useCad) {
+        if (result == null || result.savedOrkFile == null) return null;
+        try {
+            RocketGeometryExtractor.Geometry geo = RocketGeometryExtractor.extract(runner.getDocument().getRocket());
+            String base = OutputNaming.baseName(result.savedOrkFile);
+            return CadParts.export(geo, useCad, new File(result.savedOrkFile.getParentFile(), base + "_parts"), base);
+        } catch (Exception e) {
+            System.err.println("CAD part export failed: " + e);
+            return null;
+        }
+    }
+
     public static void main(String[] args) {
         if (args.length < 11) {
             System.err.println("Usage: DesignSolver <input.ork> <targetApogeeM> <targetTimeMinS> <targetTimeMaxS> " +
@@ -102,16 +118,18 @@ public class DesignSolver {
     public static void run(File orkFile, double targetApogeeM, double targetTimeMinS, double targetTimeMaxS,
                             LaunchSite site, double windAvg, double windStdDev, double turbulencePct,
                             double windDir, double tempC, double pressureMbar) throws Exception {
-        run(new SimRunner(orkFile), orkFile, targetApogeeM, targetTimeMinS, targetTimeMaxS, site, windAvg,
-                windStdDev, turbulencePct, windDir, tempC, pressureMbar, null, null, null, ProgressListener.NONE);
+        SimRunner runner = new SimRunner(orkFile);
+        exportParts(run(runner, orkFile, targetApogeeM, targetTimeMinS, targetTimeMaxS, site, windAvg,
+                windStdDev, turbulencePct, windDir, tempC, pressureMbar, null, null, null, ProgressListener.NONE), runner, MeshSource.useCad());
     }
 
     public static void run(File orkFile, double targetApogeeM, double targetTimeMinS, double targetTimeMaxS,
                             LaunchSite site, double windAvg, double windStdDev, double turbulencePct,
                             double windDir, double tempC, double pressureMbar,
                             ComponentSelection selection, Bounds bounds) throws Exception {
-        run(new SimRunner(orkFile), orkFile, targetApogeeM, targetTimeMinS, targetTimeMaxS, site, windAvg,
-                windStdDev, turbulencePct, windDir, tempC, pressureMbar, selection, bounds, null, ProgressListener.NONE);
+        SimRunner runner = new SimRunner(orkFile);
+        exportParts(run(runner, orkFile, targetApogeeM, targetTimeMinS, targetTimeMaxS, site, windAvg,
+                windStdDev, turbulencePct, windDir, tempC, pressureMbar, selection, bounds, null, ProgressListener.NONE), runner, MeshSource.useCad());
     }
 
     public static Result run(SimRunner runner, File orkFile, double targetApogeeM, double targetTimeMinS, double targetTimeMaxS,

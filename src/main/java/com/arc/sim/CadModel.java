@@ -15,7 +15,7 @@ import java.util.zip.GZIPInputStream;
  * Parts are stored as gzip-compressed indexed triangle meshes (see src/main/resources/cad) already placed in the
  * rocket frame used by {@link MeshExporter}: x runs from the nose tip aft, y and z are radial, units millimetres.
  * The fin is stored once in a fin-local frame (axial, radial, thickness) and is re-conformed to whatever fin
- * planform the loaded rocket has, so Engines 2 and 3 can resize fins and still get a matching CAD mesh.
+ * planform and thickness the loaded rocket has, so Engines 2 and 3 can resize fins and still get a matching CAD mesh.
  */
 public final class CadModel {
 
@@ -185,6 +185,29 @@ public final class CadModel {
         return toTriangles(buildFins(fins));
     }
 
+    /**
+     * Each printed part of the ARC V2 airframe on its own, in the rocket frame: nose, upper tube, transition, lower
+     * tube, motor mount and retainer cap. Fins come from {@link #singleFin}.
+     */
+    public synchronized java.util.LinkedHashMap<String, Flat> airframeParts() {
+        java.util.LinkedHashMap<String, Flat> m = new java.util.LinkedHashMap<>();
+        m.put("nose_cone", flatten(new Mesh[]{nose}, new byte[]{CLASS_AIRFRAME}));
+        m.put("upper_tube", flatten(new Mesh[]{upper}, new byte[]{CLASS_AIRFRAME}));
+        m.put("transition", flatten(new Mesh[]{mid}, new byte[]{CLASS_AIRFRAME}));
+        m.put("lower_tube", flatten(new Mesh[]{lower}, new byte[]{CLASS_AIRFRAME}));
+        m.put("motor_mount", flatten(new Mesh[]{motorMount}, new byte[]{CLASS_INTERNAL}));
+        m.put("retainer_cap", flatten(new Mesh[]{retainer}, new byte[]{CLASS_INTERNAL}));
+        return m;
+    }
+
+    /** One fin (airfoil section and root tab) conformed to the fin set's planform, at 0 rotation in the rocket frame. */
+    public synchronized Flat singleFin(RocketGeometryExtractor.FinShape fs) {
+        RocketGeometryExtractor.FinShape one = RocketGeometryExtractor.copyOf(fs);
+        one.finCount = 1;
+        one.baseRotationRad = 0;
+        return finFlat(List.of(one));
+    }
+
     private Flat airframeOnly() {
         if (airframeOnly == null) {
             airframeOnly = flatten(new Mesh[]{nose, upper, mid, lower, retainer},
@@ -250,13 +273,15 @@ public final class CadModel {
             double le1 = fs.xStart * 1000.0, sw1 = fs.sweep * 1000.0;
             double cr1 = fs.rootChord * 1000.0, ct1 = fs.tipChord * 1000.0;
             double hScale = h0 > 0 ? h1 / h0 : 1.0;
+            // Thickness follows the .ork (MOD3B prints 4 mm fins, the CAD fin is 2.66 mm); airfoil shape is kept.
+            double tScale = fs.thickness > 0 ? fs.thickness / FIN_THICKNESS_M : 1.0;
             for (int k = 0; k < count; k++) {
                 double theta = fs.baseRotationRad + k * 2 * Math.PI / count;
                 double ct = Math.cos(theta), st = Math.sin(theta);
                 for (int i = 0; i < fin.triCount(); i++, tri++) {
                     for (int c = 0; c < 3; c++) {
                         int vi = fin.t[i * 3 + c] * 3;
-                        double a = fin.v[vi], rho = fin.v[vi + 1], t = fin.v[vi + 2];
+                        double a = fin.v[vi], rho = fin.v[vi + 1], t = fin.v[vi + 2] * tScale;
                         double s = rho > rb0 ? Math.min(1.0, (rho - rb0) / h0) : 0.0;
                         double leS = le0 + sw0 * s, chord0 = cr0 + (ct0 - cr0) * s;
                         double u = chord0 > 1e-9 ? (a - leS) / chord0 : 0.0;
