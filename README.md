@@ -275,6 +275,17 @@ java -jar ArcSim.jar web --public
 
 prints a link like `https://random-words.trycloudflare.com/?key=...`. It works from anywhere, needs no Cloudflare account, and changes every time you start it. Add `--allow you@gmail.com,@school.org` (or fill in *Only these emails*) and Cloudflare asks each visitor for a one-time PIN sent to an allowed address before the page loads; this needs cloudflared 2026.9.3 or newer. Quick links are meant for testing: Cloudflare caps them at 200 requests in flight and gives no uptime guarantee. A quick link won't start while `~/.cloudflared/config.yaml` exists (a named-tunnel setup); rename that file or use the named tunnel.
 
+### Tailscale Funnel (stable address, no domain)
+
+If you don't own a domain, Tailscale Funnel gives a fixed public address on Tailscale's own domain, `https://<mac-name>.<tailnet>.ts.net`, free. Install Tailscale on the Mac and sign in, then in two terminals:
+
+```
+java -jar ArcSim.jar web --keyed          # prints the key; Arc-Sim stays on 127.0.0.1
+tailscale funnel 8765                     # first time, approve Funnel in the browser page it opens
+```
+
+Send `https://<mac-name>.<tailnet>.ts.net/?key=<key>`. Visitors don't need Tailscale. Funnel passes the public hostname through to Arc-Sim, so it counts those visitors as remote and checks the key. `tailscale funnel 8765 off` takes it down.
+
 ### Your own domain
 
 The domain has to be on Cloudflare: add it to a free Cloudflare account and switch its nameservers to the two Cloudflare gives you (re-create any existing records first, such as the ones a website host needs). Then, once:
@@ -305,7 +316,7 @@ java -jar ArcSim.jar web --public --tunnel arcsim --hostname arcsim.example.org
 ```
 java -jar ArcSim.jar fullsweep <input.ork> <sweep_grid.properties> [outputDir] [--force] [--resume=N]
 java -jar ArcSim.jar design <input.ork> <apogeeM> <timeMinS> <timeMaxS> <site> <wind> <windSd> <turbPct> <windDir> <tempC> <mbar>
-java -jar ArcSim.jar web [port] [--no-browser] [--share] [--new-key] [--public [--allow EMAILS] [--tunnel NAME --hostname HOST]]
+java -jar ArcSim.jar web [port] [--no-browser] [--share | --keyed] [--new-key] [--public [--allow EMAILS] [--tunnel NAME --hostname HOST]]
 java -jar ArcSim.jar motors [search text]
 java -jar ArcSim.jar motorsync [--cert]
 java -jar ArcSim.jar prepare <input.ork> '{"motor":"F42T","delayS":4,"payload":"arc2027-eggs-max"}' [outDir]

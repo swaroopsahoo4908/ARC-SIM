@@ -208,7 +208,7 @@ public final class WebServer {
     }
 
     /**
-     * Headless entry point: {@code web [port] [--no-browser] [--share] [--new-key]
+     * Headless entry point: {@code web [port] [--no-browser] [--share | --keyed] [--new-key]
      * [--public [--allow EMAILS] [--tunnel NAME --hostname HOST]]}.
      */
     public static void main(String[] args) throws Exception {
@@ -217,7 +217,12 @@ public final class WebServer {
         int port = DEFAULT_PORT;
         for (String s : args) if (s.matches("\\d+")) port = Integer.parseInt(s);
         if (a.contains("--new-key")) newShareKey();
-        String url = start(port, a.contains("--share"));
+        // --keyed: key required for anything not from this computer, but still bound to 127.0.0.1. For putting your
+        // own tunnel in front (Tailscale Funnel, ngrok, ...): the tunnel's traffic is remote and must bring the key.
+        String url = a.contains("--keyed") && !a.contains("--share") ? start(port, false, true) : start(port, a.contains("--share"));
+        if (a.contains("--keyed")) {
+            System.out.println("Key required from other computers. Send your tunnel's address with this on the end: /?key=" + currentShareKey());
+        }
         if (a.contains("--public")) {
             startPublic(port, arg(a, "--tunnel"), arg(a, "--hostname"), arg(a, "--allow"));
         }

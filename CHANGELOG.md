@@ -7,6 +7,7 @@
 - Engine 2 writes `<solved .ork name>_parts/` next to the solved design (desktop, browser mode and the CLI), and has a *CAD parts* mesh-source box.
 - Engine 3 writes the main design's parts to `<name>_weatherdesign_<time>_parts/` alongside the whole-rocket STL/OBJ.
 - Geometry Exporter: *Each part separately* (on by default) writes a `parts/` subfolder. Browser mode: *Parts (.zip)* button.
+- `web --keyed`: key required from other computers while staying on 127.0.0.1, for a tunnel you run yourself (README: Tailscale Funnel gives a fixed `*.ts.net` address without owning a domain).
 - Public link through Cloudflare: `web --public` / *File > Share Publicly with Cloudflare...* runs `cloudflared` (quick trycloudflare.com tunnel, optional `--allow` email one-time-PIN gate, or a named tunnel on your own domain with `--tunnel NAME --hostname HOST`). Arc-Sim stays bound to 127.0.0.1 in public mode.
 - Remote visitors (shared link or tunnel) are confined to `OpenRocket/` and `motors/`, may upload only rocket, motor and data files, don't see host paths, and can't change settings. Cookie is `Secure` over https.
 - Shared browser mode: `web --share` / *File > Share Browser Mode on Network...* listens on the network and admits other computers that present the share key (link, then cookie). Requests through a proxy or tunnel count as remote. Remote visitors cannot change settings. `--new-key` replaces the key. `WebShareTest` (6 tests).

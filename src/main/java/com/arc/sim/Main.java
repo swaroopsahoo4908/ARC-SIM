@@ -62,8 +62,9 @@ public class Main {
         System.out.println("        <site> <windAvgMs> <windStdDevMs> <turbulencePct> <windDirDeg> <tempC> <pressureMbar>");
         System.out.println();
         System.out.println("  Browser mode (every engine, the builder, library and data viewer in a web page on this computer):");
-        System.out.println("    java -jar arc-sim.jar web [port] [--no-browser] [--share] [--new-key]");
-        System.out.println("                                                           --share lets other computers in with a keyed link");
+        System.out.println("    java -jar arc-sim.jar web [port] [--no-browser] [--share | --keyed] [--new-key]");
+        System.out.println("                                                           --share lets other computers in with a keyed link;\n"
+                + "                                                           --keyed needs the key but stays on 127.0.0.1 (for your own tunnel)");
         System.out.println("           [--public [--allow EMAILS] [--tunnel NAME --hostname HOST]]  public https link via cloudflared");
         System.out.println();
         System.out.println("  Motor library:");
