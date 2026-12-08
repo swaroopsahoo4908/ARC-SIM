@@ -569,7 +569,7 @@ public final class LaunchPanel extends JPanel {
                 + "base by about a factor of two, because it cannot shed the wake's unsteady vortices. The canopy as a whole "
                 + "still lands inside the measured range, so it is left as computed; the rocket's base drag is anchored to "
                 + "the measured base pressure unless that option is off, and the raw value is shown beside it. The full "
-                + "physics checks are in PHYSICS_AUDIT.md.</p>";
+                + "physics checks are in docs/PHYSICS_AUDIT.md.</p>";
     }
 
     private interface Pick {

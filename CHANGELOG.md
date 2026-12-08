@@ -10,6 +10,12 @@
 - Rocket Builder: *From catalog* rows for parachutes and shock cords, a *3D print* row for printed parts, and a *Library* menu (open ARC design, apply a print profile to every printed part, replace the payload).
 - CLI commands `web`, `motors`, `motorsync [--cert]` and `prepare`.
 - Tests: `ComponentLibraryTest`, `DesignsAndOptionsTest`, `WebServerSmokeTest` (17 tests).
+- `java -jar ArcSim.jar <command>` runs the command-line tool (`fullsweep`, `design`, `web`, `motors`, `motorsync`, `prepare`); with no command it opens the window as before.
+
+### Changed (repository layout)
+- `PHYSICS_AUDIT.md` and `WINDOWS.md` moved to `docs/`; Live Launch screenshots in `docs/screenshots/`. README has a *Repository layout* section.
+- Removed the stale `ArcSim-new.jar`; `ArcSim.jar` is the 1.3.0 build.
+- `.DS_Store` files untracked; `OpenRocket/Prepared/` and `OpenRocket/Designs/` (written by the app) ignored.
 
 ### Changed (ARC V2.1 CAD and print masses)
 - CAD template updated to the 2026-12-04 `ARC_V2_1` export: 726.84 mm airframe (upper 160 mm, transition 114.84 mm, lower 300 mm), through-the-wall fins tapering 2.41 to 3.00 mm (2.66 mm area-weighted in OpenRocket), meshes regenerated from the STEP files.
@@ -33,7 +39,7 @@
 - Integrated results unchanged to the digits reported (apogee 207.2 m, descent 7.81 m/s, peak opening 19.7 N); the rail frames now resolve the low-speed Cd (0.448 at 8.1 m/s).
 - 1 more test in `LaunchTest` (airspeed step between neighbouring frames, frame count against the 1 s schedule); the fill test now wants seven frames inside $t_f$. 94 tests.
 
-### Fixed (Live Launch physics audit, see PHYSICS_AUDIT.md)
+### Fixed (Live Launch physics audit, see docs/PHYSICS_AUDIT.md)
 - Fin-section leading edge under-resolved: the first wall face carried Cp 1.35 (the bound is 1) and the section 3 times its friction in pressure drag. The leading-edge spacing now follows the leading-edge radius; four-fin Cd 0.152 to 0.093 smooth, 0.162 to 0.113 rough. Affects the *Rocket* tab too. Fin sections use SIMPLE 0.5 / 0.2, which the fine leading edge needs.
 - Rough-wall SA diverged at a resolved rounded leading edge, where the boundary layer is thinner than the grains; roughness now starts where the leading-edge circle ends (`Settings.roughnessFromX`). The formulation was checked against NASA's Turbulence Modeling Resource and is unchanged.
 - Convergence: a frame now also needs its total x-momentum imbalance under 5% of its drag. The canopy's wall Cd had settled while its wake held 27% of the momentum; canopy C_D0 now 0.782 to 0.785 across the descent (was 0.797 drifting to 0.785). New `FvSolver.xMomentumResidual`, `controlVolumeDrag`, `momentumImbalanceCd`.
@@ -83,7 +89,7 @@
 - Full 3D finite-volume option in the CFD tab with the fins in the mesh: one-fin symmetric sector at 0°, half rocket at an angle of attack, fins as solid cells following their section, rough-wall log law on the fins, all CPU cores. New *Cross Section* view (body and fins in section, crossflow arrows), two-plane *Flow Field* (fin plane and plane between fins), 3D Surface coloured on body and fins, 3D series in the Cp, Cf, drag and CN plots, a cross-section page in the PDF report, and a cell/memory/time estimate before the run. `Mesh3D`, `Fv3Solver`, `Field3D`, `CrossSectionView`; 3 new tests.
 - `ArcSim.bat` starts Java with `-XX:MaxRAMPercentage=70` so the 3D solver has room.
 - Classic look for the whole app: Metal/Ocean theme (`Theme.java`) with dark instrument canvases for plots, previews and the log, replacing the old dark theme.
-- Windows setup: `Install-Windows.bat` (Java 17+ check, optional Java 21 install via winget, Desktop and Start-menu shortcuts, `uninstall`), `ArcSim-Debug.bat`, `WINDOWS.md`, and the Maven wrapper (`mvnw`, `mvnw.cmd`) so the project builds without a separate Maven install.
+- Windows setup: `Install-Windows.bat` (Java 17+ check, optional Java 21 install via winget, Desktop and Start-menu shortcuts, `uninstall`), `ArcSim-Debug.bat`, `docs/WINDOWS.md`, and the Maven wrapper (`mvnw`, `mvnw.cmd`) so the project builds without a separate Maven install.
 
 ### Fixed
 - Name lookups for motors with several thrust curves now use the curve made from certification data when OpenRocket's first curve gives no source. Affects 13 motors, among them the AeroTech F20W/L (first curve 60.6 Ns, NAR-data curve 51.7 Ns): MOD3B on the F20W-4 drops from 949 ft to 726 ft in calm air. Motor tables show every curve with its point count and source, and the run log names the curve used.

@@ -1911,6 +1911,16 @@ public class ArcSimGui extends JFrame {
 
     public static void main(String[] args) {
         System.setProperty("log4j2.loggerContextFactory", "org.apache.logging.log4j.simple.SimpleLoggerContextFactory");
+        // `java -jar ArcSim.jar <command> ...` runs the command-line tool instead of the window.
+        if (args.length > 0 && java.util.Set.of("fullsweep", "design", "web", "motors", "motorsync", "prepare").contains(args[0])) {
+            try {
+                Main.main(args);
+            } catch (Exception e) {
+                e.printStackTrace();
+                System.exit(1);
+            }
+            return;
+        }
         if (java.util.Arrays.asList(args).contains("--web")) {
             try {
                 com.arc.sim.web.WebServer.main(args);

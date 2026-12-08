@@ -7,3 +7,10 @@
 # Build output
 target/
 dependency-reduced-pom.xml
+
+# Written by the app on every run
+OpenRocket/Prepared/
+OpenRocket/Designs/
+
+# Transfer files
+*.bundle
