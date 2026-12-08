@@ -63,7 +63,51 @@ public final class LogBuffer {
         return new PrintStream(os, true, StandardCharsets.UTF_8);
     }
 
+    /** The web user whose work is printing on this thread (inherited by threads it starts); null for the host. */
+    public static final InheritableThreadLocal<String> OWNER = new InheritableThreadLocal<>();
+
+    /** Each web user's own log: only their jobs' and pages' output. */
+    private static final java.util.Map<String, Own> OWN = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static final class Own {
+        final StringBuilder buf = new StringBuilder();
+        long dropped;
+    }
+
+    /** Adds text to one user's log only (the host's log gets it through System.out). */
+    public static void appendFor(String owner, String s) {
+        if (owner == null || s == null || s.isEmpty()) return;
+        Own o = OWN.computeIfAbsent(owner.toLowerCase(java.util.Locale.ROOT), k -> new Own());
+        synchronized (o) {
+            o.buf.append(s);
+            if (o.buf.length() > 400_000) {
+                int cut = o.buf.length() - 200_000;
+                o.buf.delete(0, cut);
+                o.dropped += cut;
+            }
+        }
+    }
+
+    public static long end(String owner) {
+        Own o = OWN.get(owner.toLowerCase(java.util.Locale.ROOT));
+        if (o == null) return 0;
+        synchronized (o) {
+            return o.dropped + o.buf.length();
+        }
+    }
+
+    public static String since(String owner, long from) {
+        Own o = OWN.get(owner.toLowerCase(java.util.Locale.ROOT));
+        if (o == null) return "";
+        synchronized (o) {
+            long start = Math.max(from, o.dropped);
+            int idx = (int) (start - o.dropped);
+            return idx >= o.buf.length() ? "" : o.buf.substring(idx);
+        }
+    }
+
     public static synchronized void append(String s) {
+        appendFor(OWNER.get(), s);
         BUF.append(s);
         if (BUF.length() > CAPACITY) {
             int cut = BUF.length() - CAPACITY / 2;

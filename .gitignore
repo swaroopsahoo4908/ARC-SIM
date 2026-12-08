@@ -16,3 +16,5 @@ OpenRocket/Designs/
 
 # Transfer files
 *.bundle
+# Hosted visitors' workspaces (Hosting tab)
+OpenRocket/Web Users/

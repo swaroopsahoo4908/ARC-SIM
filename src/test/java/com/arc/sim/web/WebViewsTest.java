@@ -124,7 +124,10 @@ class WebViewsTest {
         assertNotNull(s.get("jobs"));
         assertNotNull(s.get("summary"));
         int before = ((Number) s.get("atOnce")).intValue();
-        assertEquals(3, ((Number) call("POST", "/api/jobs/atonce", "{\"n\":3}").get("atOnce")).intValue());
+        // Now the web core budget: capped at the cores this computer has.
+        int max = ((Number) s.get("maxAtOnce")).intValue();
+        assertEquals(1, ((Number) call("POST", "/api/jobs/atonce", "{\"n\":1}").get("atOnce")).intValue());
+        assertEquals(max, ((Number) call("POST", "/api/jobs/atonce", "{\"n\":" + (max + 5) + "}").get("atOnce")).intValue());
         call("POST", "/api/jobs/atonce", "{\"n\":" + before + "}");
     }
 }

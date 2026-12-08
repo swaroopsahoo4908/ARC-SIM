@@ -50,20 +50,24 @@ class WebPasswordTest {
         assertTrue(page.body().contains("password protected"), "sign-in page");
         assertEquals(401, remote("GET", "api/info", null, "10.1.0.1", null).statusCode());
 
-        assertEquals(401, remote("POST", "login", "password=nope", "10.1.0.1", null).statusCode());
-        HttpResponse<String> ok = remote("POST", "login", "password=correct+horse+battery", "10.1.0.1", null);
+        assertTrue(page.body().contains("User ID"), "asks for a user ID too");
+
+        assertEquals(401, remote("POST", "login", "user=pat&password=nope", "10.1.0.1", null).statusCode());
+        assertEquals(400, remote("POST", "login", "user=%21&password=correct+horse+battery", "10.1.0.1", null).statusCode(),
+                "user ID must be letters, digits, . _ -");
+        HttpResponse<String> ok = remote("POST", "login", "user=pat&password=correct+horse+battery", "10.1.0.1", null);
         assertEquals(303, ok.statusCode());
         String cookie = ok.headers().firstValue("Set-Cookie").orElse("");
-        assertTrue(cookie.startsWith("arcsim_key=") && cookie.contains("HttpOnly"), cookie);
+        assertTrue(cookie.startsWith("arcsim_session=") && cookie.contains("HttpOnly"), cookie);
         String c = cookie.substring(0, cookie.indexOf(';'));
         assertEquals(200, remote("GET", "api/info", null, "10.1.0.1", c).statusCode());
     }
 
     @Test
     void repeatedWrongPasswordsLockTheVisitorOut() throws Exception {
-        for (int i = 0; i < Access.MAX_FAILURES; i++) remote("POST", "login", "password=guess" + i, "10.2.0.2", null);
-        assertEquals(429, remote("POST", "login", "password=correct+horse+battery", "10.2.0.2", null).statusCode());
-        assertEquals(303, remote("POST", "login", "password=correct+horse+battery", "10.3.0.3", null).statusCode(),
+        for (int i = 0; i < Access.MAX_FAILURES; i++) remote("POST", "login", "user=guesser&password=guess" + i, "10.2.0.2", null);
+        assertEquals(429, remote("POST", "login", "user=guesser&password=correct+horse+battery", "10.2.0.2", null).statusCode());
+        assertEquals(303, remote("POST", "login", "user=other&password=correct+horse+battery", "10.3.0.3", null).statusCode(),
                 "other visitors unaffected");
     }
 

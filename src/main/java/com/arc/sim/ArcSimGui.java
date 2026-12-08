@@ -26,6 +26,11 @@ public class ArcSimGui extends JFrame {
     private final JButton cpuButton = new JButton();
     private final java.util.List<RocketOptionsPanel> optionPanels = new java.util.ArrayList<>();
     private RocketBuilderPanel builderPanel;
+    private JTabbedPane mainTabs;
+    private HostingPanel hostingPanel;
+    private HostingTray tray;
+    /** Started with --background (login item): no window, hosting starts if it can. */
+    private static boolean background;
 
     private static String weatherApiKey() {
         return AppConfig.get().weatherApiKey;
@@ -37,11 +42,18 @@ public class ArcSimGui extends JFrame {
 
     public ArcSimGui() {
         super("Arc-Sim -- Rocket Simulation Toolkit");
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         addWindowListener(new java.awt.event.WindowAdapter() {
             @Override
             public void windowClosing(java.awt.event.WindowEvent e) {
                 AppConfig.get().save();
+                // While hosting, closing the window leaves Arc-Sim in the menu bar so the site stays up.
+                if (tray != null && Hosting.bool(Hosting.KEEP_IN_MENU_BAR, true) && (Hosting.isOn() || Hosting.isStarting())) {
+                    setVisible(false);
+                    appendLog("Window closed; still hosting from the menu bar.\n");
+                } else {
+                    quit();
+                }
             }
         });
         setSize(960, 780);
@@ -88,6 +100,11 @@ public class ArcSimGui extends JFrame {
         cfdTabs.addTab("Live Launch", new com.arc.sim.cfd.LaunchPanel(cfdHost));
         tabs.addTab("CFD", cfdTabs);
         tabs.addTab("Fin Lab", new com.arc.sim.fin.FinLabPanel(cfdHost));
+        hostingPanel = new HostingPanel(this::showPasswordDialog);
+        tabs.addTab("Hosting", hostingPanel);
+        mainTabs = tabs;
+        tray = HostingTray.install(loadAppIcon(), this::showWindow, this::showHostingTab, this::quit, this::showPasswordDialog);
+        installReopenHandler();
 
         log.setEditable(false);
         log.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
@@ -1996,6 +2013,46 @@ public class ArcSimGui extends JFrame {
         } catch (UnsupportedOperationException | SecurityException ignored) {}
     }
 
+    void showWindow() {
+        setVisible(true);
+        if ((getExtendedState() & JFrame.ICONIFIED) != 0) setExtendedState(getExtendedState() & ~JFrame.ICONIFIED);
+        toFront();
+        requestFocus();
+    }
+
+    void showHostingTab() {
+        showWindow();
+        if (mainTabs != null && hostingPanel != null) mainTabs.setSelectedComponent(hostingPanel);
+    }
+
+    /** Stops hosting (signing visitors out) and exits. */
+    void quit() {
+        AppConfig.get().save();
+        if (Hosting.isOn()) Hosting.stop();
+        System.exit(0);
+    }
+
+    /** macOS: clicking the Dock icon (or opening the app again) brings the hidden window back. */
+    private void installReopenHandler() {
+        try {
+            if (Desktop.isDesktopSupported()) {
+                Desktop.getDesktop().addAppEventListener((java.awt.desktop.AppReopenedListener) e -> SwingUtilities.invokeLater(this::showWindow));
+            }
+        } catch (UnsupportedOperationException | SecurityException ignored) {
+        }
+    }
+
+    /** Starts hosting at launch when asked to (setting or login item) and it can start without questions. */
+    private void maybeStartHosting() {
+        if (!(background || Hosting.bool(Hosting.AUTO_START, false))) return;
+        if (Hosting.ngrokInstalled() && com.arc.sim.web.WebServer.hasPassword()) {
+            appendLog("Starting hosting...\n");
+            Hosting.startAsync();
+        } else if (background) {
+            appendLog("Hosting did not start at login: " + (Hosting.ngrokInstalled() ? "no access password set." : "ngrok is not installed.") + "\n");
+        }
+    }
+
     private JMenuBar buildMenuBar() {
         JMenuBar bar = new JMenuBar();
 
@@ -2027,9 +2084,13 @@ public class ArcSimGui extends JFrame {
         publicItem.setToolTipText("A public https link through a Cloudflare tunnel; needs cloudflared (brew install cloudflared)");
         publicItem.addActionListener(e -> showPublicDialog());
         JMenuItem exitItem = new JMenuItem("Exit");
-        exitItem.addActionListener(e -> dispose());
+        exitItem.addActionListener(e -> quit());
+        JMenuItem hostingItem = new JMenuItem("Hosting...");
+        hostingItem.setToolTipText("Host the web version through ngrok, see who is on it, and manage their jobs");
+        hostingItem.addActionListener(e -> showHostingTab());
         fileMenu.add(prefsItem);
         fileMenu.add(webItem);
+        fileMenu.add(hostingItem);
         fileMenu.add(shareItem);
         fileMenu.add(fixedItem);
         fileMenu.add(publicItem);
@@ -2170,6 +2231,7 @@ public class ArcSimGui extends JFrame {
             }
             return;
         }
+        background = java.util.Arrays.asList(args).contains("--background");
         installDockIcon(loadAppIcon());
         if (!AppConfig.get().firstRunComplete) {
             SwingUtilities.invokeLater(() -> {
@@ -2180,7 +2242,10 @@ public class ArcSimGui extends JFrame {
         } else {
             SwingUtilities.invokeLater(() -> {
                 installTheme();
-                new ArcSimGui().setVisible(true);
+                ArcSimGui gui = new ArcSimGui();
+                // At login: menu bar only, no window (unless there is no menu bar icon to get it back with).
+                if (!background || gui.tray == null) gui.setVisible(true);
+                gui.maybeStartHosting();
             });
         }
     }

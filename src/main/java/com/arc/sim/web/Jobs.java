@@ -1,6 +1,7 @@
 package com.arc.sim.web;
 
 import com.arc.sim.AppConfig;
+import com.arc.sim.CpuLimit;
 import com.arc.sim.EtaTracker;
 import com.arc.sim.LeaderboardListener;
 import com.arc.sim.LeaderboardRow;
@@ -12,17 +13,23 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * The job list of browser mode, the same as the desktop window's: every job gets a row (Queued, Running, Done,
- * Stopped, Failed) with its progress, elapsed time and ETA; "Run at once" jobs run side by side and the rest wait.
- * Finished rows drop off after a few seconds, failed ones stay until dismissed. A job can publish live leaderboards
- * ({@link #board}) that the engine tabs show while it runs.
+ * The job list of browser mode. Every job gets a row (Queued, Running, Done, Stopped, Failed) with its progress,
+ * elapsed time and ETA, and belongs to the web user who started it (null = the host). Jobs start in priority order,
+ * then oldest first, as long as two budgets allow:
+ * <ul>
+ *   <li>cores: at most {@link CpuLimit#webCores()} jobs run at once, and their threads and parallel loops together
+ *   stay within that many cores ({@link CpuLimit#asWebWork});</li>
+ *   <li>memory: the estimated heap of the running jobs stays under the web memory budget, and the JVM must have that
+ *   much free.</li>
+ * </ul>
+ * The host reorders the queue and cancels jobs from the Hosting tab. Finished rows drop off after a few seconds,
+ * failed ones stay until dismissed. A job can publish live leaderboards ({@link #board}) for its tab.
  */
 public final class Jobs {
 
@@ -31,12 +38,15 @@ public final class Jobs {
     }
 
     private static final long KEEP_FINISHED_MS = 8000;
-    private static final int MAX_AT_ONCE = Math.max(8, Runtime.getRuntime().availableProcessors());
+    /** Most jobs one web user may have queued or running at a time. */
+    static final int PER_USER = 3;
 
-    /** One row of the list. */
     static final class Job {
         final int id;
-        final String name, kind;
+        final String name, kind, owner;
+        final int memMb;
+        final long queuedAt = System.currentTimeMillis();
+        volatile int priority;
         volatile String state = "queued";
         volatile long processed, total, startedAt, endedAt;
         volatile double eta = Double.NaN;
@@ -44,12 +54,15 @@ public final class Jobs {
         volatile String error;
         volatile boolean cancelRequested;
         volatile Future<?> future;
+        volatile int threads;
         final Map<String, List<LeaderboardRow>> boards = new LinkedHashMap<>();
 
-        Job(int id, String name, String kind) {
+        Job(int id, String name, String kind, String owner, int memMb) {
             this.id = id;
             this.name = name;
             this.kind = kind;
+            this.owner = owner;
+            this.memMb = memMb;
         }
 
         boolean active() {
@@ -67,84 +80,176 @@ public final class Jobs {
                     b.put(e.getKey(), rows);
                 }
             }
-            return Json.map("id", id, "tag", "#" + id, "name", name, "kind", kind, "state", state, "processed", processed,
-                    "total", total, "etaSeconds", Double.isNaN(eta) ? null : eta, "eta", Double.isNaN(eta) ? null : EtaTracker.formatDuration(eta),
+            return Json.map("id", id, "tag", "#" + id, "name", name, "kind", kind, "owner", owner, "priority", priority,
+                    "state", state, "processed", processed, "total", total, "threads", threads, "memMb", memMb,
+                    "etaSeconds", Double.isNaN(eta) ? null : eta, "eta", Double.isNaN(eta) ? null : EtaTracker.formatDuration(eta),
                     "elapsed", startedAt == 0 ? null : EtaTracker.formatDuration(((endedAt > 0 ? endedAt : now) - startedAt) / 1000.0),
                     "elapsedSeconds", startedAt == 0 ? 0 : ((endedAt > 0 ? endedAt : now) - startedAt) / 1000.0,
+                    "waiting", startedAt == 0 ? (now - queuedAt) / 1000.0 : 0,
                     "stopping", cancelRequested && state.equals("running"), "result", result, "error", error, "boards", b);
         }
     }
 
+    /** The web user a request is acting for (set by the server per request); null = the host. */
+    static final ThreadLocal<String> REQUEST_OWNER = new ThreadLocal<>();
     private static final ThreadLocal<Job> CURRENT = new ThreadLocal<>();
     private static final List<Job> rows = new ArrayList<>();
     private static final AtomicInteger counter = new AtomicInteger();
-    private static final ThreadPoolExecutor POOL;
+    private static final ExecutorService EXEC = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "arc-sim-web-job");
+        t.setDaemon(true);
+        t.setPriority(Thread.NORM_PRIORITY - 1);
+        return t;
+    });
+    private static final List<Runnable> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     private static volatile Job latest;
+    private static volatile int memoryBudgetMb;
 
     static {
-        int initial;
+        AppConfig c = AppConfig.get();
         try {
-            int cores = Runtime.getRuntime().availableProcessors();
-            initial = Integer.parseInt(AppConfig.get().getField("jobs.atOnce", String.valueOf(Math.min(4, Math.max(2, cores / 2)))));
-        } catch (Exception e) {
-            initial = 2;
+            CpuLimit.setWebCores(Integer.parseInt(c.getField("hosting.webCores", String.valueOf(Math.max(1, CpuLimit.TOTAL / 2)))));
+        } catch (NumberFormatException ignored) {
         }
-        initial = Math.max(1, Math.min(MAX_AT_ONCE, initial));
-        AtomicInteger n = new AtomicInteger();
-        POOL = new ThreadPoolExecutor(initial, initial, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> {
-            Thread t = new Thread(r, "arc-sim-web-job-" + n.incrementAndGet());
+        try {
+            memoryBudgetMb = (int) Math.round(Double.parseDouble(c.getField("hosting.webMemoryGb", "4")) * 1024);
+        } catch (NumberFormatException e) {
+            memoryBudgetMb = 4096;
+        }
+        java.util.concurrent.ScheduledExecutorService tick = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "arc-sim-web-jobs-tick");
             t.setDaemon(true);
             return t;
         });
+        // Memory frees up without a job finishing (garbage collection), so look at the queue now and then too.
+        tick.scheduleWithFixedDelay(Jobs::pump, 2, 2, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     private Jobs() {
+    }
+
+    /** Rough heap a job of this kind needs while it runs, for the memory budget. */
+    static int estimateMb(String kind) {
+        return switch (kind) {
+            case "weather" -> 700;
+            case "design" -> 450;
+            case "cfd" -> 600;
+            case "geometry", "report" -> 300;
+            case "motorsync" -> 200;
+            default -> 250;
+        };
     }
 
     public static Map<String, Object> start(String jobName, Work work) {
         return start(jobName, "", work);
     }
 
-    /** Queues a job; it starts as soon as a slot is free. {@code kind} tells the page which tab it belongs to. */
-    public static synchronized Map<String, Object> start(String jobName, String kind, Work work) {
-        Job j = new Job(counter.incrementAndGet(), jobName, kind);
-        rows.add(j);
-        latest = j;
-        System.out.println(">>> Queued: " + jobName + (running() >= POOL.getCorePoolSize() ? " (waiting for a free slot)" : ""));
-        j.future = POOL.submit(() -> run(j, work));
+    public static Map<String, Object> start(String jobName, String kind, Work work) {
+        return start(jobName, kind, REQUEST_OWNER.get(), work);
+    }
+
+    /** Queues a job for {@code owner} (null = the host); it starts when the core and memory budgets allow. */
+    public static Map<String, Object> start(String jobName, String kind, String owner, Work work) {
+        Job j;
+        synchronized (Jobs.class) {
+            if (owner != null) {
+                int mine = 0;
+                for (Job x : rows) if (x.active() && owner.equalsIgnoreCase(x.owner)) mine++;
+                if (mine >= PER_USER) {
+                    throw new IllegalStateException("You already have " + mine + " jobs queued or running. Wait for one to finish or cancel one.");
+                }
+            }
+            j = new Job(counter.incrementAndGet(), jobName, kind, owner, estimateMb(kind));
+            pending.put(j.id, work);
+            rows.add(j);
+            latest = j;
+        }
+        say(j, ">>> Queued: " + jobName + (owner != null ? " (for " + owner + ")" : ""));
+        pump();
+        changed();
         return j.json();
     }
 
-    private static void run(Job j, Work work) {
-        if (j.cancelRequested) return;
-        CURRENT.set(j);
-        j.startedAt = System.currentTimeMillis();
-        j.state = "running";
-        System.out.println(">>> Starting: " + j.name);
+    private static final Map<Integer, Work> pending = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static void say(Job j, String line) {
+        if (j.owner != null) LogBuffer.appendFor(j.owner, line + "\n");
+        String before = LogBuffer.OWNER.get();
+        LogBuffer.OWNER.remove();
         try {
-            Object r = work.run((p, t, e) -> {
+            System.out.println(line);
+        } finally {
+            if (before != null) LogBuffer.OWNER.set(before);
+        }
+    }
+
+    /** Starts queued jobs, best first, while cores and memory allow. */
+    static synchronized void pump() {
+        while (true) {
+            int running = 0, usedMb = 0;
+            for (Job x : rows) {
+                if (x.state.equals("running")) {
+                    running++;
+                    usedMb += x.memMb;
+                }
+            }
+            if (running >= CpuLimit.webCores()) return;
+            Job next = null;
+            for (Job x : rows) {
+                if (!x.state.equals("queued") || x.cancelRequested) continue;
+                if (next == null || x.priority > next.priority || (x.priority == next.priority && x.id < next.id)) next = x;
+            }
+            if (next == null) return;
+            Runtime rt = Runtime.getRuntime();
+            long freeMb = (rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())) / (1024 * 1024);
+            // One job may always run, so a budget set too small can't stall the queue for good.
+            if (running > 0 && (usedMb + next.memMb > memoryBudgetMb || freeMb < next.memMb + 256L)) return;
+            Job go = next;
+            go.state = "running";
+            go.startedAt = System.currentTimeMillis();
+            go.threads = Math.max(1, CpuLimit.webCores() / (running + 1));
+            Work w = pending.remove(go.id);
+            go.future = EXEC.submit(() -> run(go, w));
+        }
+    }
+
+    private static void run(Job j, Work work) {
+        if (j.cancelRequested || work == null) {
+            j.state = "stopped";
+            j.endedAt = System.currentTimeMillis();
+            pump();
+            return;
+        }
+        CURRENT.set(j);
+        if (j.owner != null) LogBuffer.OWNER.set(j.owner);
+        else LogBuffer.OWNER.remove();
+        say(j, ">>> Starting: " + j.name);
+        try {
+            Object r = CpuLimit.asWebWork(j.threads, () -> work.run((p, t, e) -> {
                 j.processed = p;
                 j.total = t;
                 j.eta = e;
-            });
+            }));
             j.result = r;
             boolean stopped = j.cancelRequested || Thread.currentThread().isInterrupted();
             j.state = stopped ? "stopped" : "done";
-            System.out.printf(">>> %s: %s (%.1fs)%n", stopped ? "Stopped" : "Finished", j.name, (System.currentTimeMillis() - j.startedAt) / 1000.0);
+            say(j, String.format(">>> %s: %s (%.1fs)", stopped ? "Stopped" : "Finished", j.name, (System.currentTimeMillis() - j.startedAt) / 1000.0));
         } catch (InterruptedException | CancellationException ex) {
             j.state = "stopped";
-            System.out.println(">>> Stopped: " + j.name);
+            say(j, ">>> Stopped: " + j.name);
         } catch (Throwable ex) {
             boolean stopped = j.cancelRequested && (ex.getCause() instanceof InterruptedException
                     || String.valueOf(ex.getMessage()).toLowerCase(java.util.Locale.ROOT).contains("cancel"));
             j.state = stopped ? "stopped" : "failed";
             j.error = stopped ? "stopped" : String.valueOf(ex.getMessage() == null ? ex : ex.getMessage());
-            if (stopped) System.out.println(">>> Stopped: " + j.name);
-            else System.out.println(">>> FAILED: " + j.name + " -- " + ex);
+            say(j, stopped ? ">>> Stopped: " + j.name : ">>> FAILED: " + j.name + " -- " + ex);
         } finally {
             j.endedAt = System.currentTimeMillis();
             CURRENT.remove();
+            LogBuffer.OWNER.remove();
             Thread.interrupted();
+            pump();
+            changed();
         }
     }
 
@@ -162,99 +267,197 @@ public final class Jobs {
         };
     }
 
-    public static synchronized boolean cancel(int id) {
+    private static boolean mayTouch(Job j, String viewer) {
+        return viewer == null || viewer.equalsIgnoreCase(j.owner);
+    }
+
+    /** Cancels one job; {@code viewer} null = the host, who may cancel anyone's. */
+    public static synchronized boolean cancel(int id, String viewer) {
         for (Job j : rows) {
-            if (j.id != id) continue;
+            if (j.id != id || !mayTouch(j, viewer)) continue;
             if (j.state.equals("queued")) {
                 j.cancelRequested = true;
-                if (j.future != null) j.future.cancel(false);
+                pending.remove(j.id);
                 j.state = "stopped";
                 j.error = "cancelled before it started";
                 j.endedAt = System.currentTimeMillis();
-                System.out.println(">>> Cancelled before starting: " + j.name);
+                say(j, ">>> Cancelled before starting: " + j.name);
+                changed();
                 return true;
             }
             if (j.state.equals("running")) {
                 j.cancelRequested = true;
                 if (j.future != null) j.future.cancel(true);
-                System.out.println("Cancel requested for " + j.name + " -- stopping at the next safe checkpoint...");
+                say(j, "Cancel requested for " + j.name + " -- stopping at the next safe checkpoint...");
+                changed();
                 return true;
             }
             rows.remove(j);
+            changed();
             return false;
         }
         return false;
     }
 
-    /** Cancel All: every running and queued job. */
-    public static synchronized boolean cancel() {
+    public static boolean cancel(int id) {
+        return cancel(id, null);
+    }
+
+    /** Cancel All: every running and queued job the viewer may touch. */
+    public static synchronized boolean cancelAll(String viewer) {
         boolean any = false;
-        for (Job j : new ArrayList<>(rows)) if (j.active()) any |= cancel(j.id);
+        for (Job j : new ArrayList<>(rows)) if (j.active() && mayTouch(j, viewer)) any |= cancel(j.id, viewer);
         return any;
     }
 
-    public static synchronized void dismiss(int id) {
-        rows.removeIf(j -> j.id == id && !j.active());
+    public static boolean cancel() {
+        return cancelAll(null);
+    }
+
+    /** Stops everything a kicked user had queued or running. */
+    /** Stops every job a web user started (hosting turned off). */
+    public static void cancelRemote() {
+        synchronized (Jobs.class) {
+            for (Job j : new ArrayList<>(rows)) if (j.active() && j.owner != null) cancel(j.id, null);
+        }
+    }
+
+    static void cancelOwner(String owner) {
+        synchronized (Jobs.class) {
+            for (Job j : new ArrayList<>(rows)) if (j.active() && owner.equalsIgnoreCase(j.owner)) cancel(j.id, null);
+        }
+    }
+
+    public static synchronized void dismiss(int id, String viewer) {
+        rows.removeIf(j -> j.id == id && !j.active() && mayTouch(j, viewer));
+        changed();
+    }
+
+    /** Hosting tab: set a job's priority (higher starts first). */
+    public static synchronized void setPriority(int id, int priority) {
+        for (Job j : rows) if (j.id == id) j.priority = priority;
+        changed();
+        pump();
+    }
+
+    /** Hosting tab: put a queued job ahead of everything else. */
+    public static synchronized void moveToTop(int id) {
+        int max = 0;
+        for (Job j : rows) if (j.active()) max = Math.max(max, j.priority);
+        setPriority(id, max + 1);
     }
 
     public static boolean busy() {
         return running() + queued() > 0;
     }
 
-    private static synchronized int running() {
+    static synchronized int running() {
         int n = 0;
         for (Job j : rows) if (j.state.equals("running")) n++;
         return n;
     }
 
-    private static synchronized int queued() {
+    static synchronized int queued() {
         int n = 0;
         for (Job j : rows) if (j.state.equals("queued")) n++;
         return n;
     }
 
-    public static synchronized int atOnce() {
-        return POOL.getCorePoolSize();
+    /** Jobs that may run at once: the web core budget. */
+    public static int atOnce() {
+        return CpuLimit.webCores();
     }
 
     public static int maxAtOnce() {
-        return MAX_AT_ONCE;
+        return CpuLimit.TOTAL;
     }
 
-    public static synchronized void setAtOnce(int n) {
-        n = Math.max(1, Math.min(MAX_AT_ONCE, n));
-        if (n >= POOL.getCorePoolSize()) {
-            POOL.setMaximumPoolSize(n);
-            POOL.setCorePoolSize(n);
-        } else {
-            POOL.setCorePoolSize(n);
-            POOL.setMaximumPoolSize(n);
-        }
-        AppConfig.get().setField("jobs.atOnce", String.valueOf(n));
+    /** Web CPU cores: how many cores browser-mode jobs may use together. Saved in the settings. */
+    public static void setAtOnce(int n) {
+        CpuLimit.setWebCores(n);
+        AppConfig.get().setField("hosting.webCores", String.valueOf(CpuLimit.webCores()));
+        AppConfig.get().save();
+        pump();
+        changed();
     }
 
-    /** The job list plus the newest job's fields at the top level (the page's tabs read their own job by id). */
+    public static int memoryBudgetMb() {
+        return memoryBudgetMb;
+    }
+
+    public static void setMemoryBudgetMb(int mb) {
+        memoryBudgetMb = Math.max(512, mb);
+        AppConfig.get().setField("hosting.webMemoryGb", String.valueOf(memoryBudgetMb / 1024.0));
+        AppConfig.get().save();
+        pump();
+        changed();
+    }
+
+    /** Estimated heap of the running jobs, in MB. */
+    public static synchronized int memoryInUseMb() {
+        int n = 0;
+        for (Job j : rows) if (j.state.equals("running")) n += j.memMb;
+        return n;
+    }
+
+    /** The job list (only the viewer's own jobs unless the viewer is the host), plus the newest job's fields. */
     public static synchronized Map<String, Object> status(long logFrom) {
+        return status(logFrom, null);
+    }
+
+    public static synchronized Map<String, Object> status(long logFrom, String viewer) {
         long now = System.currentTimeMillis();
         rows.removeIf(j -> (j.state.equals("done") || j.state.equals("stopped")) && j.endedAt > 0 && now - j.endedAt > KEEP_FINISHED_MS
                 && j != latest);
         List<Object> list = new ArrayList<>();
-        for (Job j : rows) list.add(j.json());
-        int run = running(), q = queued();
+        Job mineLatest = null;
+        int run = 0, q = 0;
+        for (Job j : rows) {
+            if (!mayTouch(j, viewer)) continue;
+            list.add(j.json());
+            mineLatest = j;
+            if (j.state.equals("running")) run++;
+            else if (j.state.equals("queued")) q++;
+        }
         Map<String, Object> out = new LinkedHashMap<>();
-        if (latest != null) out.putAll(latest.json());
+        if (viewer == null && latest != null) out.putAll(latest.json());
+        else if (mineLatest != null) out.putAll(mineLatest.json());
         else out.putAll(Json.map("name", "", "state", "idle"));
         out.put("jobs", list);
         out.put("summary", run == 0 && q == 0 ? "Idle" : run + " running" + (q > 0 ? ", " + q + " queued" : ""));
         out.put("atOnce", atOnce());
-        out.put("maxAtOnce", MAX_AT_ONCE);
+        out.put("maxAtOnce", maxAtOnce());
         out.put("logEnd", LogBuffer.end());
         return out;
     }
 
-    /** One job's fields, or null once it has left the list. */
-    public static synchronized Map<String, Object> job(int id) {
-        for (Job j : rows) if (j.id == id) return j.json();
-        return latest != null && latest.id == id ? latest.json() : null;
+    /** Every job, for the Hosting tab. */
+    public static synchronized List<Map<String, Object>> all() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Job j : rows) out.add(j.json());
+        return out;
+    }
+
+    /** One job's fields, or null once it has left the list (or isn't the viewer's). */
+    public static synchronized Map<String, Object> job(int id, String viewer) {
+        for (Job j : rows) if (j.id == id && mayTouch(j, viewer)) return j.json();
+        return latest != null && latest.id == id && mayTouch(latest, viewer) ? latest.json() : null;
+    }
+
+    public static Map<String, Object> job(int id) {
+        return job(id, null);
+    }
+
+    public static void addListener(Runnable r) {
+        listeners.add(r);
+    }
+
+    private static void changed() {
+        for (Runnable r : listeners) {
+            try {
+                r.run();
+            } catch (RuntimeException ignored) {
+            }
+        }
     }
 }

@@ -297,6 +297,21 @@ The free plan allows 1 GB of traffic a month, plenty for the page and results bu
 
 Run these from the arc-sim folder (`cd` into it first), or Java answers *Unable to access jarfile*. Don't also run `ngrok http ...` yourself: the free dev domain can only be online once, and a hand-started `ngrok http 8080` holds it while pointing at a port where nothing is listening, which shows visitors *ERR_NGROK_8012*. Arc-Sim now refuses to start in that case and says which agent to close (`pkill ngrok` closes them all).
 
+### Hosting from the app (menu bar)
+
+The *Hosting* tab (also *File > Hosting...*) runs the ngrok address from inside ArcSim.app, so the site is the app you already have open rather than a second Java process. *Start Hosting* asks for the access password the first time and shows the address with *Copy Link* and *Open*.
+
+- Menu bar icon: Arc-Sim adds an icon to the macOS menu bar (green dot while hosting). From it: start or stop hosting, copy or open the link, pick the web CPU cores, see who is signed in and kick or block them, the count of web jobs, show the window, quit. While hosting, closing the window leaves Arc-Sim running in the menu bar; clicking the Dock icon brings it back.
+- Running in the background: *Start hosting when Arc-Sim opens*; *Hide the Dock icon* (menu bar only, from the next launch, via `-Dapple.awt.UIElement=true` in the launcher); *Keep the Mac awake while hosting* (`caffeinate -i -w <pid>`, so idle sleep can't drop the site; a closed lid on battery still sleeps); *Open Arc-Sim in the background at login* (a LaunchAgent, `~/Library/LaunchAgents/org.arcsim.app.plist`, that runs `open -g -a ArcSim.app --args --background`: no window, hosting starts if a password is set).
+- Web CPU cores (default half the Mac's cores): every web job runs inside a shared budget of that many threads, so visitors together use at most that many cores at full load. Your own work in the window isn't limited. macOS can't pin an app to particular cores, so this is a thread budget rather than core affinity.
+- Web memory (default 4 GB): each web job reserves an estimate for its kind (design 450 MB, weather 700 MB, CFD 600 MB, geometry and reports 300 MB) and waits in the queue while the running ones would pass the budget or the Java heap is short. One job may always run. ArcSim.app starts Java with `-Xmx` = the web budget + 3 GB (at most 3/4 of the Mac's RAM), read from the settings file at launch.
+- Users: visitors pick a user ID on the sign-in page (2 to 32 letters, digits, `.`, `_`, `-`) along with the password. The ID is their workspace: their own folder `OpenRocket/Web Users/<ID>/` (uploads, saved rockets, outputs), their own open rockets, CFD and Fin Lab pages, jobs and log. They can read the bundled designs in `OpenRocket/Designs/` and the motors, but not each other's folders. Signing in again with the same ID gets the files back. IDs are self-chosen, not accounts: two people typing the same ID share a workspace.
+- The Users table shows each ID, whether it's connected (seen in the last 20 s), the tab it's on, its address, browsers and jobs. *Kick* signs it out and stops its jobs; *Block* also refuses that ID and the addresses it used until *Unblock All* or a restart.
+- The Web jobs table lists every visitor's job with its priority, state, progress, threads and memory. *Raise Priority*, *Lower Priority* and *Run Next* reorder the queue (highest priority first, then oldest), *Cancel Job* stops one, *Kick Its User* removes its owner. Each user may have 3 jobs queued or running.
+- Left out of shared links because they run for hours: Engine 1 (the tab is gone and the API refuses sweeps), Live Launch, the 2D and 3D finite-volume solvers (the button is greyed out) and the Fin Lab 3D model. The CFD fast solver, fin sweep and Fin Lab's quick models stay. Your own browser on this Mac keeps everything.
+- Stopping hosting signs everyone out and stops their jobs; browser mode on this Mac stays on.
+- ngrok needs the internet, so the site is down whenever the Mac is offline.
+
 ### Fixed address with a password (Tailscale Funnel)
 
 Same `https://<mac-name>.<tailnet>.ts.net` address every time, no domain needed, free. Visitors open it, see a sign-in page and type the Arc-Sim password; they don't need Tailscale.
@@ -338,8 +353,8 @@ java -jar ArcSim.jar web --public --tunnel arcsim --hostname arcsim.example.org
 
 - No router ports are opened. The tunnel is an outbound connection from the Mac to Cloudflare, and it forwards only to Arc-Sim on `127.0.0.1:8765`; the Mac's other services, files and the LAN stay unreachable. Public mode keeps Arc-Sim bound to `127.0.0.1` unless network sharing is also on.
 - Every visitor from another computer, or through any proxy or tunnel on this Mac, needs the key. Arc-Sim treats Cloudflare and other forwarded requests as remote even though they arrive on `127.0.0.1`.
-- Remote visitors can only read and write inside `OpenRocket/` and `motors/`, can only upload rocket, motor and data files (`.ork .eng .rse .rkt .csv .parquet .xlsx`), never see the Mac's folder paths, and cannot change Arc-Sim's settings. The app, its launchers, the settings file and the source tree are out of reach, so a visitor can't plant a program for the Mac to run.
-- They can still run simulations (CPU time) and change or overwrite rocket files in those two folders, so give the link only to the team, use an email allow-list for anything public, rotate the key with *New key* if a link leaks, and stop the public link when you're done (*Stop public link*, or quit Arc-Sim).
+- Remote visitors sign in with a user ID and can only write inside their own `OpenRocket/Web Users/<ID>/` folder (reading also `OpenRocket/Designs/` and `motors/`), can only upload rocket, motor and data files (`.ork .eng .rse .rkt .csv .parquet .xlsx`), never see the Mac's folder paths, and cannot change Arc-Sim's settings. The app, its launchers, the settings file and the source tree are out of reach, so a visitor can't plant a program for the Mac to run.
+- They can still run simulations (CPU time, within the web core and memory budgets) and fill their own folder, so give the link only to the team, use an email allow-list for anything public, rotate the key with *New key* if a link leaks, and stop the public link when you're done (*Stop public link*, or quit Arc-Sim).
 
 ## Command line
 

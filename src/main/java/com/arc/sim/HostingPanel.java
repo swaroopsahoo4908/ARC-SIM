@@ -1,0 +1,467 @@
+package com.arc.sim;
+
+import com.arc.sim.web.Jobs;
+import com.arc.sim.web.Users;
+import com.arc.sim.web.WebServer;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.table.AbstractTableModel;
+import java.awt.*;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
+
+/**
+ * The Hosting tab: the public ngrok address, how much of this Mac the web version may use, who is signed in, and
+ * every web job, which the host can reorder, cancel, or end by kicking its user.
+ */
+public final class HostingPanel extends JPanel {
+
+    private final BooleanSupplier askPassword;
+    private final JLabel status = new JLabel(" ");
+    private final JTextField linkField = new JTextField(36);
+    private final JButton startStop = new JButton("Start Hosting");
+    private final JButton copy = new JButton("Copy Link");
+    private final JButton open = new JButton("Open");
+    private final JSpinner cores = new JSpinner(new SpinnerNumberModel(CpuLimit.webCores(), 1, CpuLimit.TOTAL, 1));
+    private final JSpinner memory;
+    private final JLabel memoryNote = new JLabel();
+    private final JCheckBox autoStart = new JCheckBox("Start hosting when Arc-Sim opens");
+    private final JCheckBox keepInMenuBar = new JCheckBox("Keep running in the menu bar when the window closes");
+    private final JCheckBox menuBarOnly = new JCheckBox("Hide the Dock icon (menu bar only, from the next launch)");
+    private final JCheckBox keepAwake = new JCheckBox("Keep the Mac awake while hosting");
+    private final JCheckBox atLogin = new JCheckBox("Open Arc-Sim in the background at login");
+    private final UsersModel users = new UsersModel();
+    private final JobsModel jobs = new JobsModel();
+    private final JTable usersTable = new JTable(users);
+    private final JTable jobsTable = new JTable(jobs);
+    private final JLabel usersTitle = new JLabel();
+    private final JLabel jobsTitle = new JLabel();
+    private boolean updating;
+
+    public HostingPanel(BooleanSupplier askPassword) {
+        super(new BorderLayout(0, 8));
+        this.askPassword = askPassword;
+        setBorder(new EmptyBorder(8, 8, 8, 8));
+
+        double maxGb = Math.max(1, Runtime.getRuntime().maxMemory() / 1024.0 / 1024 / 1024);
+        memory = new JSpinner(new SpinnerNumberModel(Math.round(Jobs.memoryBudgetMb() / 1024.0 * 2) / 2.0, 0.5, 64.0, 0.5));
+
+        JPanel top = new JPanel(new GridLayout(1, 3, 8, 0));
+        top.add(addressBox());
+        top.add(limitsBox(maxGb));
+        top.add(backgroundBox());
+        add(top, BorderLayout.NORTH);
+
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, usersBox(), jobsBox());
+        split.setResizeWeight(0.4);
+        split.setBorder(null);
+        add(split, BorderLayout.CENTER);
+
+        Hosting.addListener(() -> SwingUtilities.invokeLater(this::refresh));
+        new Timer(1000, e -> {
+            if (isShowing()) refresh();
+        }).start();
+        refresh();
+    }
+
+    // ---- Public address ----
+
+    private JComponent addressBox() {
+        JPanel p = titled("Public Address");
+        linkField.setEditable(false);
+        startStop.addActionListener(e -> toggleHosting());
+        copy.addActionListener(e -> {
+            String l = Hosting.link();
+            if (l != null) Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(l), null);
+        });
+        open.addActionListener(e -> {
+            String l = Hosting.link();
+            if (l != null) WebServer.openBrowser(l);
+        });
+        JButton password = new JButton("Set Access Password...");
+        password.addActionListener(e -> askPassword.getAsBoolean());
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        buttons.add(startStop);
+        buttons.add(copy);
+        buttons.add(open);
+        JPanel buttons2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        buttons2.add(password);
+        p.add(row(status));
+        p.add(row(linkField));
+        p.add(buttons);
+        p.add(buttons2);
+        p.add(row(note("<html>Visitors pick a user ID on the sign-in page and enter your password. Each ID gets its own "
+                + "folder (OpenRocket/Web Users/&lt;ID&gt;), rockets, jobs and log.</html>")));
+        return p;
+    }
+
+    private void toggleHosting() {
+        if (Hosting.isOn()) {
+            int ok = JOptionPane.showConfirmDialog(this, "Stop hosting? Everyone signed in is signed out and their jobs stop.",
+                    "Hosting", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
+            if (ok == JOptionPane.OK_OPTION) Hosting.stop();
+            return;
+        }
+        startHosting(this, askPassword);
+    }
+
+    /** Shared by the tab and the menu bar icon: checks ngrok and the password, then starts in the background. */
+    static void startHosting(Component parent, BooleanSupplier askPassword) {
+        if (!Hosting.ngrokInstalled()) {
+            JOptionPane.showMessageDialog(parent, "<html>Hosting goes through ngrok (free account, address like "
+                    + "abc123.ngrok-free.dev).<br><br>1. Sign up at ngrok.com and copy your authtoken from the dashboard.<br>"
+                    + "2. In Terminal: <tt>brew install ngrok</tt><br>3. Then: <tt>ngrok config add-authtoken &lt;your token&gt;</tt><br>"
+                    + "4. Come back and press Start Hosting.</html>", "Hosting", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        if (!WebServer.hasPassword()) {
+            JOptionPane.showMessageDialog(parent, "Pick the password visitors will sign in with.", "Hosting",
+                    JOptionPane.INFORMATION_MESSAGE);
+            if (!askPassword.getAsBoolean() || !WebServer.hasPassword()) return;
+        }
+        new Thread(() -> {
+            try {
+                Hosting.start();
+            } catch (Exception ex) {
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(parent, ex.getMessage(), "Hosting",
+                        JOptionPane.ERROR_MESSAGE));
+            }
+        }, "start-hosting").start();
+    }
+
+    // ---- Limits ----
+
+    private JComponent limitsBox(double maxGb) {
+        JPanel p = titled("Web Limits");
+        cores.addChangeListener(e -> {
+            if (!updating) Jobs.setAtOnce((Integer) cores.getValue());
+        });
+        memory.addChangeListener(e -> {
+            if (!updating) {
+                Jobs.setMemoryBudgetMb((int) Math.round(((Number) memory.getValue()).doubleValue() * 1024));
+                updateMemoryNote();
+            }
+        });
+        JPanel r1 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        r1.add(new JLabel("CPU cores for the web:"));
+        r1.add(cores);
+        r1.add(new JLabel("of " + CpuLimit.TOTAL));
+        JPanel r2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        r2.add(new JLabel("Memory for the web (GB):"));
+        r2.add(memory);
+        p.add(r1);
+        p.add(r2);
+        p.add(row(memoryNote));
+        p.add(row(note("<html>Web jobs together use at most this many threads, so this many cores at full load; your own "
+                + "work in the window is not limited. macOS has no way to pin an app to particular cores. Jobs wait in "
+                + "the queue (highest priority first) until cores and memory free up; each user may have 3 going.</html>")));
+        updateMemoryNote();
+        return p;
+    }
+
+    private void updateMemoryNote() {
+        double heapGb = Runtime.getRuntime().maxMemory() / 1024.0 / 1024 / 1024;
+        double want = ((Number) memory.getValue()).doubleValue();
+        memoryNote.setText(String.format("<html><small>Java can use %.1f GB in all right now%s</small></html>", heapGb,
+                heapGb < want + 2 ? "; ArcSim.app raises this to the web amount + 3 GB on its next launch." : "."));
+    }
+
+    // ---- Background ----
+
+    private JComponent backgroundBox() {
+        JPanel p = titled("Running in the Background");
+        bind(autoStart, Hosting.AUTO_START, false);
+        bind(keepInMenuBar, Hosting.KEEP_IN_MENU_BAR, true);
+        bind(menuBarOnly, Hosting.MENU_BAR_ONLY, false);
+        bind(keepAwake, Hosting.KEEP_AWAKE, true);
+        atLogin.setSelected(Hosting.opensAtLogin());
+        atLogin.setEnabled(CpuLimit.os() == CpuLimit.Os.MAC);
+        atLogin.addActionListener(e -> {
+            try {
+                Hosting.setOpenAtLogin(atLogin.isSelected());
+            } catch (Exception ex) {
+                atLogin.setSelected(Hosting.opensAtLogin());
+                JOptionPane.showMessageDialog(this, ex.getMessage(), "Open at login", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+        for (JCheckBox b : new JCheckBox[]{autoStart, keepInMenuBar, menuBarOnly, keepAwake, atLogin}) p.add(row(b));
+        p.add(row(note("<html>With the window closed, Arc-Sim stays in the menu bar and keeps hosting. Quit from the "
+                + "menu bar icon. Keeping awake stops idle sleep only; closing the lid on battery still sleeps the Mac.</html>")));
+        return p;
+    }
+
+    private static void bind(JCheckBox b, String key, boolean def) {
+        b.setSelected(Hosting.bool(key, def));
+        b.addActionListener(e -> Hosting.set(key, b.isSelected()));
+    }
+
+    // ---- Users ----
+
+    private JComponent usersBox() {
+        JPanel p = new JPanel(new BorderLayout(0, 4));
+        p.add(usersTitle, BorderLayout.NORTH);
+        usersTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        usersTable.setRowHeight(22);
+        widths(usersTable, 140, 90, 200, 130, 90, 90, 70, 160);
+        p.add(new JScrollPane(usersTable), BorderLayout.CENTER);
+        JButton kick = new JButton("Kick");
+        kick.setToolTipText("Signs the user out and stops their jobs. They can sign back in with the password.");
+        kick.addActionListener(e -> {
+            for (String id : selectedUsers()) Users.kick(id);
+        });
+        JButton block = new JButton("Block");
+        block.setToolTipText("Kicks the user and refuses that ID and its network address until you unblock or restart Arc-Sim.");
+        block.addActionListener(e -> {
+            List<String> ids = selectedUsers();
+            if (ids.isEmpty()) return;
+            int ok = JOptionPane.showConfirmDialog(this, "Block " + String.join(", ", ids) + "?", "Block",
+                    JOptionPane.OK_CANCEL_OPTION);
+            if (ok == JOptionPane.OK_OPTION) for (String id : ids) Users.block(id);
+        });
+        JButton unblock = new JButton("Unblock All");
+        unblock.addActionListener(e -> Users.unblockAll());
+        JPanel b = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        b.add(kick);
+        b.add(block);
+        b.add(unblock);
+        p.add(b, BorderLayout.SOUTH);
+        return p;
+    }
+
+    private List<String> selectedUsers() {
+        List<String> out = new ArrayList<>();
+        for (int r : usersTable.getSelectedRows()) out.add(String.valueOf(users.rows.get(usersTable.convertRowIndexToModel(r)).get("id")));
+        return out;
+    }
+
+    // ---- Jobs ----
+
+    private JComponent jobsBox() {
+        JPanel p = new JPanel(new BorderLayout(0, 4));
+        p.add(jobsTitle, BorderLayout.NORTH);
+        jobsTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        jobsTable.setRowHeight(22);
+        widths(jobsTable, 40, 110, 260, 70, 80, 150, 70, 100, 170);
+        p.add(new JScrollPane(jobsTable), BorderLayout.CENTER);
+        JButton up = new JButton("Raise Priority");
+        up.addActionListener(e -> bump(1));
+        JButton down = new JButton("Lower Priority");
+        down.addActionListener(e -> bump(-1));
+        JButton top = new JButton("Run Next");
+        top.setToolTipText("Puts the job ahead of everything else in the queue.");
+        top.addActionListener(e -> {
+            Integer id = selectedJob();
+            if (id != null) Jobs.moveToTop(id);
+        });
+        JButton cancel = new JButton("Cancel Job");
+        cancel.addActionListener(e -> {
+            Integer id = selectedJob();
+            if (id != null) Jobs.cancel(id);
+        });
+        JButton kickOwner = new JButton("Kick Its User");
+        kickOwner.addActionListener(e -> {
+            int r = jobsTable.getSelectedRow();
+            if (r < 0) return;
+            Object owner = jobs.rows.get(jobsTable.convertRowIndexToModel(r)).get("owner");
+            if (owner != null) Users.kick(owner.toString());
+        });
+        JPanel b = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        b.add(up);
+        b.add(down);
+        b.add(top);
+        b.add(cancel);
+        b.add(kickOwner);
+        p.add(b, BorderLayout.SOUTH);
+        return p;
+    }
+
+    private Integer selectedJob() {
+        int r = jobsTable.getSelectedRow();
+        return r < 0 ? null : ((Number) jobs.rows.get(jobsTable.convertRowIndexToModel(r)).get("id")).intValue();
+    }
+
+    private void bump(int d) {
+        int r = jobsTable.getSelectedRow();
+        if (r < 0) return;
+        Map<String, Object> j = jobs.rows.get(jobsTable.convertRowIndexToModel(r));
+        Jobs.setPriority(((Number) j.get("id")).intValue(), ((Number) j.get("priority")).intValue() + d);
+    }
+
+    // ---- Refresh ----
+
+    void refresh() {
+        updating = true;
+        try {
+            boolean on = Hosting.isOn();
+            String err = Hosting.lastError();
+            status.setText(Hosting.isStarting() ? "Starting ngrok..."
+                    : on ? "Hosting. " + Users.connectedCount() + " connected."
+                    : err != null ? "<html>Not hosting. <font color='#b01c2e'>" + err + "</font></html>"
+                    : Hosting.ngrokInstalled() ? "Not hosting." : "Not hosting. ngrok is not installed yet.");
+            linkField.setText(on ? Hosting.link() : "");
+            startStop.setText(on ? "Stop Hosting" : "Start Hosting");
+            startStop.setEnabled(!Hosting.isStarting());
+            copy.setEnabled(on);
+            open.setEnabled(on);
+            if (!cores.getValue().equals(CpuLimit.webCores())) cores.setValue(CpuLimit.webCores());
+
+            List<Map<String, Object>> u = Users.list();
+            List<String> sel = selectedUsers();
+            users.set(u);
+            for (int i = 0; i < u.size(); i++) {
+                if (sel.contains(String.valueOf(u.get(i).get("id")))) usersTable.addRowSelectionInterval(i, i);
+            }
+            List<String> blocked = Users.blockedIds();
+            usersTitle.setText("Users: " + u.size() + " signed in, " + Users.connectedCount() + " connected"
+                    + (blocked.isEmpty() ? "" : ", blocked: " + String.join(", ", blocked)));
+
+            Integer job = selectedJob();
+            List<Map<String, Object>> all = new ArrayList<>();
+            for (Map<String, Object> j : Jobs.all()) if (j.get("owner") != null) all.add(j);
+            all.sort((a, b) -> {
+                int sa = rank(a), sb = rank(b);
+                if (sa != sb) return Integer.compare(sa, sb);
+                int pa = ((Number) a.get("priority")).intValue(), pb = ((Number) b.get("priority")).intValue();
+                if (pa != pb) return Integer.compare(pb, pa);
+                return Integer.compare(((Number) a.get("id")).intValue(), ((Number) b.get("id")).intValue());
+            });
+            jobs.set(all);
+            for (int i = 0; i < all.size(); i++) {
+                if (job != null && ((Number) all.get(i).get("id")).intValue() == job) jobsTable.setRowSelectionInterval(i, i);
+            }
+            jobsTitle.setText(String.format("Web jobs: %d MB of the %d MB memory budget in use, %d %s", Jobs.memoryInUseMb(),
+                    Jobs.memoryBudgetMb(), CpuLimit.webCores(), CpuLimit.webCores() == 1 ? "core" : "cores"));
+        } finally {
+            updating = false;
+        }
+    }
+
+    private static int rank(Map<String, Object> j) {
+        return switch (String.valueOf(j.get("state"))) {
+            case "running" -> 0;
+            case "queued" -> 1;
+            default -> 2;
+        };
+    }
+
+    // ---- Helpers ----
+
+    private static void widths(JTable t, int... w) {
+        for (int i = 0; i < w.length && i < t.getColumnCount(); i++) t.getColumnModel().getColumn(i).setPreferredWidth(w[i]);
+    }
+
+    private static JPanel titled(String title) {
+        JPanel p = new JPanel();
+        p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
+        p.setBorder(BorderFactory.createTitledBorder(title));
+        return p;
+    }
+
+    private static JComponent row(JComponent c) {
+        JPanel r = new JPanel(new BorderLayout());
+        r.setBorder(new EmptyBorder(2, 4, 2, 4));
+        r.add(c, BorderLayout.CENTER);
+        r.setMaximumSize(new Dimension(Integer.MAX_VALUE, r.getPreferredSize().height + 40));
+        return r;
+    }
+
+    private static JLabel note(String html) {
+        JLabel l = new JLabel(html.replace("<html>", "<html><small>").replace("</html>", "</small></html>"));
+        l.setForeground(Color.DARK_GRAY);
+        return l;
+    }
+
+    private static final SimpleDateFormat TIME = new SimpleDateFormat("HH:mm:ss");
+
+    private static String time(Object ms) {
+        return ms instanceof Number n ? TIME.format(new Date(n.longValue())) : "";
+    }
+
+    private static String ago(Object ms) {
+        if (!(ms instanceof Number n)) return "";
+        long s = (System.currentTimeMillis() - n.longValue()) / 1000;
+        return s < 5 ? "now" : s < 120 ? s + " s ago" : s / 60 + " min ago";
+    }
+
+    private static final class UsersModel extends AbstractTableModel {
+        final List<Map<String, Object>> rows = new ArrayList<>();
+        final String[] cols = {"User ID", "Status", "Looking at", "Address", "Signed in", "Last seen", "Browsers", "Jobs"};
+
+        void set(List<Map<String, Object>> r) {
+            rows.clear();
+            rows.addAll(r);
+            fireTableDataChanged();
+        }
+
+        @Override public int getRowCount() { return rows.size(); }
+        @Override public int getColumnCount() { return cols.length; }
+        @Override public String getColumnName(int c) { return cols[c]; }
+
+        @Override
+        public Object getValueAt(int r, int c) {
+            Map<String, Object> u = rows.get(r);
+            return switch (c) {
+                case 0 -> u.get("id");
+                case 1 -> Boolean.TRUE.equals(u.get("connected")) ? "Connected" : "Away";
+                case 2 -> u.get("tab");
+                case 3 -> u.get("address");
+                case 4 -> time(u.get("signedIn"));
+                case 5 -> ago(u.get("lastSeen"));
+                case 6 -> u.get("sessions");
+                default -> jobsOf(String.valueOf(u.get("id")));
+            };
+        }
+
+        private static String jobsOf(String id) {
+            int run = 0, q = 0;
+            for (Map<String, Object> j : Jobs.all()) {
+                if (!id.equalsIgnoreCase(String.valueOf(j.get("owner")))) continue;
+                if ("running".equals(j.get("state"))) run++;
+                else if ("queued".equals(j.get("state"))) q++;
+            }
+            if (run + q == 0) return "";
+            return run == 0 ? q + " queued" : run + " running" + (q > 0 ? ", " + q + " queued" : "");
+        }
+    }
+
+    private static final class JobsModel extends AbstractTableModel {
+        final List<Map<String, Object>> rows = new ArrayList<>();
+        final String[] cols = {"#", "User", "Job", "Priority", "State", "Progress", "Threads", "Memory (MB)", "Time"};
+
+        void set(List<Map<String, Object>> r) {
+            rows.clear();
+            rows.addAll(r);
+            fireTableDataChanged();
+        }
+
+        @Override public int getRowCount() { return rows.size(); }
+        @Override public int getColumnCount() { return cols.length; }
+        @Override public String getColumnName(int c) { return cols[c]; }
+
+        @Override
+        public Object getValueAt(int r, int c) {
+            Map<String, Object> j = rows.get(r);
+            return switch (c) {
+                case 0 -> j.get("id");
+                case 1 -> j.get("owner");
+                case 2 -> j.get("name");
+                case 3 -> j.get("priority");
+                case 4 -> Boolean.TRUE.equals(j.get("stopping")) ? "stopping" : j.get("state");
+                case 5 -> {
+                    long done = ((Number) j.get("processed")).longValue(), total = ((Number) j.get("total")).longValue();
+                    yield total > 0 ? String.format("%d / %d (%.0f%%)", done, total, 100.0 * done / total) : "";
+                }
+                case 6 -> "running".equals(j.get("state")) ? j.get("threads") : "";
+                case 7 -> j.get("memMb");
+                default -> "queued".equals(j.get("state"))
+                        ? "waiting " + EtaTracker.formatDuration(((Number) j.get("waiting")).doubleValue())
+                        : j.get("elapsed") == null ? "" : j.get("elapsed") + (j.get("eta") != null ? ", " + j.get("eta") + " left" : "");
+            };
+        }
+    }
+}

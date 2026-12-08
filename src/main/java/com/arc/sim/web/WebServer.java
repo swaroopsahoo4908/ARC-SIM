@@ -56,6 +56,8 @@ public final class WebServer {
         final RocketBuilderModel model;
         File file;
         boolean dirty;
+        /** Web user who opened it; null = the host. */
+        String owner;
 
         Session(String id, RocketBuilderModel model, File file) {
             this.id = id;
@@ -70,6 +72,11 @@ public final class WebServer {
     private volatile String shareKey;
 
     private WebServer(int port, boolean lan, boolean keyed) throws IOException {
+        Users.onKick = id -> {
+            Jobs.cancelOwner(id);
+            Views.dropOwner(id);
+            sessions.values().removeIf(x -> id.equalsIgnoreCase(x.owner));
+        };
         this.appDir = AppConfig.appDir().getCanonicalFile();
         this.lan = lan;
         this.shareKey = keyed ? shareKey() : null;
@@ -163,6 +170,7 @@ public final class WebServer {
             running.server.stop(0);
             running = null;
         }
+        Users.clear();
     }
 
     /** Port the server listens on, or -1 when it isn't running. */
@@ -221,6 +229,16 @@ public final class WebServer {
         System.out.println("Fixed public address (ngrok): " + link
                 + (Access.hasPassword() ? "  (password protected)" : "  (set a password to share the plain address)"));
         return link;
+    }
+
+    /**
+     * Turns the public address off but keeps browser mode on this computer: closes ngrok, signs every web user out
+     * and stops their jobs.
+     */
+    public static synchronized void stopHosting() {
+        Ngrok.stop();
+        Jobs.cancelRemote();
+        Users.clear();
     }
 
     public static boolean hasPassword() {
@@ -355,7 +373,15 @@ public final class WebServer {
         try {
             r.local = isLocal(ex);
             REMOTE.set(!r.local);
-            if (!r.local) admitRemote(ex, r);
+            // The sign-in page shows the app icon before anyone has signed in.
+            if (!r.local && !("icon.png".equals(r.part(0)) && "GET".equals(r.method))) {
+                admitRemote(ex, r);
+                Users.User u = USER.get();
+                if (u != null) {
+                    Jobs.REQUEST_OWNER.set(u.id);
+                    LogBuffer.OWNER.set(u.id);
+                }
+            }
             if ("api".equals(r.part(0))) {
                 if (!"GET".equals(r.method)) {
                     // Writes only from this app's own page: the Origin must be this server as the browser reached it.
@@ -391,6 +417,9 @@ public final class WebServer {
             }
         } finally {
             REMOTE.remove();
+            USER.remove();
+            Jobs.REQUEST_OWNER.remove();
+            LogBuffer.OWNER.remove();
             ex.close();
         }
     }
@@ -419,9 +448,29 @@ public final class WebServer {
         }
     }
 
+    /** The signed-in web user of this request; null for this computer. */
+    static final ThreadLocal<Users.User> USER = new ThreadLocal<>();
+
+    private static String requireUser() {
+        String u = user();
+        if (u == null) throw new HttpError(401, "Sign in first.");
+        return u;
+    }
+
+    private static String user() {
+        Users.User u = USER.get();
+        return u == null ? null : u.id;
+    }
+
+    private static boolean keyMatches(String given, String key) {
+        return given != null && key != null && java.security.MessageDigest.isEqual(given.getBytes(StandardCharsets.UTF_8),
+                key.getBytes(StandardCharsets.UTF_8));
+    }
+
     /**
-     * Lets a remote browser in with the share key (link {@code ?key=}, cookie or X-ArcSim-Key header). When an access
-     * password is set, a browser without the key gets a sign-in page instead; the right password sets the same cookie.
+     * Lets a remote browser in. Everyone signs in with a user ID of their own; the credential is the key from the link
+     * (query, cookie or X-ArcSim-Key header) or, when one is set, the access password. Signing in sets a session
+     * cookie, which is what every later request carries. Programs may send X-ArcSim-Key and X-ArcSim-User instead.
      */
     private void admitRemote(HttpExchange ex, Req r) throws IOException {
         String key = shareKey;
@@ -429,25 +478,50 @@ public final class WebServer {
             throw new HttpError(403, "Arc-Sim browser mode only answers the computer it runs on. Start it with --share "
                     + "(or File > Share Browser Mode) to let others in.");
         }
+        String address = Access.clientId(ex);
         if ("login".equals(r.part(0))) {
-            login(ex, r, key);
+            login(ex, r, key, address);
             throw new Handled();
+        }
+        String token = cookie(ex, "arcsim_session");
+        if ("logout".equals(r.part(0))) {
+            if (token != null) Users.signOut(token);
+            ex.getResponseHeaders().add("Set-Cookie", "arcsim_session=; Path=/; Max-Age=0");
+            ex.getResponseHeaders().set("Location", "/");
+            ex.sendResponseHeaders(303, -1);
+            throw new Handled();
+        }
+        Users.User u = Users.byToken(token);
+        if (u != null && !Users.blocked(u.id, address)) {
+            u.lastSeen = System.currentTimeMillis();
+            u.address = address;
+            String tab = ex.getRequestHeaders().getFirst("X-ArcSim-Tab");
+            if (tab != null) u.tab = tab.length() > 60 ? tab.substring(0, 60) : tab;
+            USER.set(u);
+            return;
         }
         String given = r.q.get("key");
         boolean fromQuery = given != null;
-        if (given == null) given = ex.getRequestHeaders().getFirst("X-ArcSim-Key");
+        String header = ex.getRequestHeaders().getFirst("X-ArcSim-Key");
+        if (given == null) given = header;
         if (given == null) given = cookie(ex, "arcsim_key");
-        if (given != null && java.security.MessageDigest.isEqual(given.getBytes(StandardCharsets.UTF_8),
-                key.getBytes(StandardCharsets.UTF_8))) {
-            if (fromQuery) setKeyCookie(ex, key);
-            return;
+        boolean keyOk = keyMatches(given, key);
+        if (keyOk && fromQuery) setKeyCookie(ex, key);
+        if (keyOk && header != null) {
+            String id = Users.cleanId(ex.getRequestHeaders().getFirst("X-ArcSim-User"));
+            if (id != null && !Users.blocked(id, address)) {
+                USER.set(Users.programUser(id, address));
+                return;
+            }
         }
-        if (Access.hasPassword() && !"api".equals(r.part(0))) {
-            sendLoginPage(ex, 200, null);
+        String note = token == null ? null : Users.kickedNoteForToken(token);
+        if (note != null && "api".equals(r.part(0))) throw new HttpError(401, note);
+        if (!"api".equals(r.part(0)) && (keyOk || Access.hasPassword())) {
+            sendLoginPage(ex, 200, note, !keyOk && Access.hasPassword(), fromQuery ? given : null);
             throw new Handled();
         }
-        throw new HttpError(Access.hasPassword() ? 401 : 403, Access.hasPassword()
-                ? "Sign in at this address first." : "Arc-Sim: this link needs the share key. Ask the person running it for the full link.");
+        if (keyOk || Access.hasPassword()) throw new HttpError(401, note != null ? note : "Sign in at this address first.");
+        throw new HttpError(403, "Arc-Sim: this link needs the share key. Ask the person running it for the full link.");
     }
 
     private static String cookie(HttpExchange ex, String name) {
@@ -461,63 +535,97 @@ public final class WebServer {
         return found;
     }
 
-    /** Session cookie carrying the key. Secure whenever the browser came in by name (every tunnel is https). */
-    private static void setKeyCookie(HttpExchange ex, String key) {
+    private static boolean byName(HttpExchange ex) {
         String host = ex.getRequestHeaders().getFirst("Host");
         String name = host == null ? "" : host.replaceAll(":\\d+$", "");
-        boolean byName = !name.isEmpty() && !name.matches("[0-9.]+|\\[.*\\]|localhost");
-        ex.getResponseHeaders().add("Set-Cookie", "arcsim_key=" + key + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000"
-                + (byName ? "; Secure" : ""));
+        return !name.isEmpty() && !name.matches("[0-9.]+|\\[.*\\]|localhost");
     }
 
-    /** POST /login with password=...: checks it (with a lockout after repeated misses) and sets the session cookie. */
-    private void login(HttpExchange ex, Req r, String key) throws IOException {
-        if (!Access.hasPassword()) throw new HttpError(404, "No password is set on this Arc-Sim.");
+    /** Cookie carrying the key. Secure whenever the browser came in by name (every tunnel is https). */
+    private static void setKeyCookie(HttpExchange ex, String key) {
+        ex.getResponseHeaders().add("Set-Cookie", "arcsim_key=" + key + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000"
+                + (byName(ex) ? "; Secure" : ""));
+    }
+
+    /**
+     * POST /login with user=...&password=... (or the key from the link): checks them, with a lockout after repeated
+     * wrong passwords, signs the user in and sets the session cookie.
+     */
+    private void login(HttpExchange ex, Req r, String key, String address) throws IOException {
+        boolean keyCookie = keyMatches(cookie(ex, "arcsim_key"), key);
         if (!"POST".equals(r.method)) {
-            sendLoginPage(ex, 200, null);
+            sendLoginPage(ex, 200, null, !keyCookie && Access.hasPassword(), null);
             return;
         }
-        String client = Access.clientId(ex);
-        long wait = Access.lockedForSeconds(client);
-        if (wait > 0) {
-            sendLoginPage(ex, 429, "Too many wrong tries. Wait " + Math.max(1, wait / 60) + " min and try again.");
-            return;
-        }
-        String pw = null;
+        Map<String, String> form = new LinkedHashMap<>();
         for (String kv : new String(r.bytes(), StandardCharsets.UTF_8).split("&")) {
             int i = kv.indexOf('=');
-            if (i > 0 && kv.substring(0, i).equals("password")) pw = URLDecoder.decode(kv.substring(i + 1), StandardCharsets.UTF_8);
+            if (i > 0) form.put(kv.substring(0, i), URLDecoder.decode(kv.substring(i + 1), StandardCharsets.UTF_8));
         }
-        if (pw == null || !Access.check(pw)) {
-            Access.recordFailure(client);
-            try {
-                Thread.sleep(600); // slows guessing a little more; the lockout does the real work
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-            sendLoginPage(ex, 401, "Wrong password.");
+        boolean keyOk = keyCookie || keyMatches(form.get("key"), key);
+        boolean needPw = !keyOk && Access.hasPassword();
+        if (!keyOk && !Access.hasPassword()) throw new HttpError(403, "Arc-Sim: this link needs the share key.");
+        String id = Users.cleanId(form.get("user"));
+        if (id == null) {
+            sendLoginPage(ex, 400, "Pick a user ID: 2 to 32 letters, digits, dots, dashes or underscores.", needPw, form.get("key"));
             return;
         }
-        Access.recordSuccess(client);
-        setKeyCookie(ex, key);
+        if (Users.blocked(id, address)) {
+            sendLoginPage(ex, 403, "The host has blocked this user ID.", needPw, form.get("key"));
+            return;
+        }
+        if (needPw) {
+            long wait = Access.lockedForSeconds(address);
+            if (wait > 0) {
+                sendLoginPage(ex, 429, "Too many wrong tries. Wait " + Math.max(1, wait / 60) + " min and try again.", true, null);
+                return;
+            }
+            String pw = form.get("password");
+            if (pw == null || !Access.check(pw)) {
+                Access.recordFailure(address);
+                try {
+                    Thread.sleep(600); // slows guessing a little more; the lockout does the real work
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                sendLoginPage(ex, 401, "Wrong password.", true, null);
+                return;
+            }
+            Access.recordSuccess(address);
+        }
+        Users.User u = Users.signIn(id, address, ex.getRequestHeaders().getFirst("User-Agent"));
+        ex.getResponseHeaders().add("Set-Cookie", "arcsim_session=" + u.token + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000"
+                + (byName(ex) ? "; Secure" : ""));
+        if (keyOk) setKeyCookie(ex, key);
         ex.getResponseHeaders().set("Location", "/");
         ex.sendResponseHeaders(303, -1);
     }
 
-    private static void sendLoginPage(HttpExchange ex, int code, String message) throws IOException {
+    /** The sign-in page, in the app's look: a user ID, and the password unless the link's key already vouches. */
+    private static void sendLoginPage(HttpExchange ex, int code, String message, boolean askPassword, String key) throws IOException {
         String html = """
                 <!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-                <title>Arc-Sim sign in</title><style>
-                body{margin:0;min-height:100vh;display:grid;place-items:center;background:#16171b;color:#e8e8ea;font:15px -apple-system,system-ui,sans-serif}
-                form{background:#202127;border:1px solid #33343c;border-radius:10px;padding:28px 28px 22px;width:300px}
-                h1{font-size:18px;margin:0 0 4px}h1 span{color:#ff7a3d}p{color:#a3a4ad;margin:0 0 18px;font-size:13px}
-                input{width:100%;box-sizing:border-box;padding:10px;border-radius:6px;border:1px solid #3a3b44;background:#16171b;color:#e8e8ea;font-size:15px}
-                button{margin-top:12px;width:100%;padding:10px;border:0;border-radius:6px;background:#ff7a3d;color:#111;font-weight:600;font-size:15px;cursor:pointer}
-                .err{color:#ff8a80;margin:10px 0 0;font-size:13px}</style></head><body>
-                <form method="post" action="/login"><h1><span>Arc-Sim</span> browser mode</h1><p>This Arc-Sim is password protected.</p>
-                <input type="password" name="password" placeholder="Password" autofocus autocomplete="current-password" required>
-                <button type="submit">Sign in</button>{{MESSAGE}}</form></body></html>
-                """.replace("{{MESSAGE}}", message == null ? "" : "<p class=\"err\">" + message + "</p>");
+                <title>Arc-Sim sign in</title><link rel="icon" href="/icon.png"><style>
+                body{margin:0;min-height:100vh;display:grid;place-items:center;background:#eeeeee;color:#333;font:12px "Lucida Grande","Lucida Sans Unicode","DejaVu Sans",Verdana,sans-serif}
+                .dlg{background:#eeeeee;border:1px solid #8e8e8e;box-shadow:0 8px 30px rgba(0,0,0,.25);width:330px}
+                .title{height:22px;line-height:22px;text-align:center;background:linear-gradient(#ebebeb,#d5d5d5);border-bottom:1px solid #a8a8a8}
+                form{padding:14px 16px 14px;display:grid;grid-template-columns:max-content 1fr;gap:8px 8px;align-items:center}
+                .head{grid-column:1/-1;display:flex;gap:10px;align-items:center;margin-bottom:4px}.head img{width:40px;height:40px}
+                .head b{font-size:14px}.head p{margin:2px 0 0;color:#808080}
+                input{height:22px;border:1px solid #7a8a99;background:#fff;padding:1px 3px;font:inherit}
+                .btns{grid-column:1/-1;display:flex;justify-content:flex-end}
+                button{height:25px;padding:0 18px;border:1px solid #7a8a99;background:linear-gradient(#dde8f3,#fff 30%,#b8cfe5);box-shadow:inset 1px 1px 0 #fff;font:inherit;color:#333}
+                button:active{background:#b8cfe5}.hint{grid-column:1/-1;color:#808080;font-style:italic}
+                .err{grid-column:1/-1;color:#b01c2e;margin:0}</style></head><body><div class="dlg"><div class="title">Arc-Sim</div>
+                <form method="post" action="/login"><div class="head"><img src="/icon.png" alt=""><div><b>Arc-Sim browser mode</b>
+                <p>{{SUB}}</p></div></div>
+                <label for="u">User ID:</label><input id="u" name="user" autofocus autocomplete="username" required pattern="[A-Za-z0-9._-]{2,32}">
+                {{PW}}{{KEY}}<div class="hint">Your user ID keeps your rockets, runs and files apart from everyone else's. Use the same one next time to get them back.</div>
+                {{MESSAGE}}<div class="btns"><button type="submit">Sign In</button></div></form></div></body></html>
+                """.replace("{{SUB}}", askPassword ? "This Arc-Sim is password protected." : "Pick a user ID to start.")
+                .replace("{{PW}}", askPassword ? "<label for=\"p\">Password:</label><input id=\"p\" type=\"password\" name=\"password\" autocomplete=\"current-password\" required>" : "")
+                .replace("{{KEY}}", key == null ? "" : "<input type=\"hidden\" name=\"key\" value=\"" + key.replaceAll("[^A-Za-z0-9_-]", "") + "\">")
+                .replace("{{MESSAGE}}", message == null ? "" : "<p class=\"err\">" + message.replace("<", "&lt;") + "</p>");
         send(ex, code, "text/html; charset=utf-8", html.getBytes(StandardCharsets.UTF_8), null);
     }
 
@@ -585,17 +693,43 @@ public final class WebServer {
      */
     private File appFile(String rel) throws IOException {
         if (rel == null || rel.isBlank()) throw new HttpError(400, "Missing path.");
-        if (REMOTE.get() && (rel.equals(".") || rel.equals("./"))) rel = "OpenRocket";
+        if (REMOTE.get() && (rel.equals(".") || rel.equals("./"))) return userRoot();
         File f = new File(rel);
         if (!f.isAbsolute()) f = new File(appDir, rel);
         File c = f.getCanonicalFile();
         if (!c.toPath().startsWith(appDir.toPath())) throw new HttpError(403, "Only files inside the Arc-Sim folder are reachable: " + rel);
         if (REMOTE.get()) {
-            boolean ok = false;
-            for (String root : REMOTE_ROOTS) ok |= c.toPath().startsWith(new File(appDir, root).getCanonicalFile().toPath());
-            if (!ok) throw new HttpError(403, "From a shared link only the OpenRocket and motors folders are reachable.");
+            boolean ok = c.toPath().startsWith(userRoot().toPath());
+            for (String root : REMOTE_READ_ROOTS) ok |= c.toPath().startsWith(new File(appDir, root).getCanonicalFile().toPath());
+            if (!ok) throw new HttpError(403, "From a shared link only your own folder, the ARC designs and the motor files are reachable.");
         }
         return c;
+    }
+
+    /** Folders every web user may read: the bundled ARC designs and the motor files. Writes go to their own folder. */
+    private static final List<String> REMOTE_READ_ROOTS = List.of("OpenRocket/Designs", "motors");
+
+    /** The signed-in web user's own folder: {@code OpenRocket/Web Users/<id>}. */
+    private File userRoot() throws IOException {
+        String id = user();
+        File d = new File(new File(new File(appDir, "OpenRocket"), "Web Users"), id == null ? "_anonymous" : id);
+        d.mkdirs();
+        return d.getCanonicalFile();
+    }
+
+    /** A path a web user is about to write: must be in their own folder. The host may write anywhere in the app folder. */
+    private File writable(File f) throws IOException {
+        if (!REMOTE.get()) return f;
+        File c = f.getCanonicalFile();
+        if (!c.toPath().startsWith(userRoot().toPath())) {
+            throw new HttpError(403, "From a shared link you can only save into your own folder (" + rel(userRoot()) + ").");
+        }
+        return c;
+    }
+
+    /** Where an engine puts its runs by default: next to the app for the host, in the user's folder for a web user. */
+    private File defaultFolder(String folder) throws IOException {
+        return REMOTE.get() ? new File(userRoot(), folder) : OutputNaming.appRelativeFolder(appDir, folder);
     }
 
     private String rel(File f) {
@@ -621,10 +755,14 @@ public final class WebServer {
             case "jobs" -> jobs(r);
             case "weather" -> weather(r);
             case "config" -> config(r);
-            case "log" -> Json.map("log", LogBuffer.since(Long.parseLong(r.q("from", "0"))), "end", LogBuffer.end());
+            case "log" -> r.local ? Json.map("log", LogBuffer.since(Long.parseLong(r.q("from", "0"))), "end", LogBuffer.end())
+                    : Json.map("log", LogBuffer.since(requireUser(), Long.parseLong(r.q("from", "0"))), "end", LogBuffer.end(requireUser()));
             case "view" -> view(r);
             case "inspect" -> inspect(r.json());
-            case "gridconfig" -> gridConfig(r);
+            case "gridconfig" -> {
+                if (!r.local) throw new HttpError(403, "Engine 1 runs for hours, so shared links leave it out.");
+                yield gridConfig(r);
+            }
             case "text" -> textFile(r);
             case "location" -> location(r);
             case "quickstart" -> quickstart();
@@ -646,7 +784,8 @@ public final class WebServer {
                 "motorFolder", remote ? "motors" : MotorLibrary.motorDir().getAbsolutePath(), "localMotors", MotorLibrary.localReport(),
                 "weatherKeySet", !AppConfig.get().weatherApiKey.isBlank(), "sites", sites,
                 "busy", Jobs.busy(), "meshUsesCad", MeshSource.useCad(), "shared", lan, "publicUrl", Tunnel.url() != null ? Tunnel.url() : Ngrok.url() != null ? Ngrok.url() : Funnel.url(), "remote", remote,
-                "passwordSet", Access.hasPassword(), "cpu", cpuText(), "atOnce", Jobs.atOnce(), "maxAtOnce", Jobs.maxAtOnce(),
+                "passwordSet", Access.hasPassword(), "user", user(), "userFolder", remote && user() != null ? "OpenRocket/Web Users/" + user() : null,
+                "cpu", cpuText(), "atOnce", Jobs.atOnce(), "maxAtOnce", Jobs.maxAtOnce(),
                 "printMaterial", PrintMaterial.current().name(), "printMaterials", printMaterials(),
                 "folders", Json.map("fullFactorial", OutputNaming.FULL_FACTORIAL_FOLDER, "solves", OutputNaming.OPENROCKET_SOLVES_FOLDER,
                         "engine3", OutputNaming.ENGINE_3_FOLDER, "cad", OutputNaming.CAD_FILES_FOLDER));
@@ -683,7 +822,7 @@ public final class WebServer {
         if (r.part(2).equals("template")) {
             // "ARC designs" menu: the ARC V2 CAD template in a print material, written to OpenRocket/.
             PrintMaterial m = PrintMaterial.fromId(Json.str(r.json(), "material", "basic"));
-            File dir = new File(appDir, "OpenRocket");
+            File dir = r.local ? new File(appDir, "OpenRocket") : userRoot();
             dir.mkdirs();
             File dest = new File(dir, m.templateFileName());
             Files.copy(CadTemplate.extractBundled(m).toPath(), dest.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
@@ -723,17 +862,19 @@ public final class WebServer {
                 }
             }
             String folder = r.q("folder", "OpenRocket/Uploads");
-            File dir = appFile(folder);
+            File dir = r.local ? appFile(folder) : new File(userRoot(), "Uploads");
             dir.mkdirs();
             File out = new File(dir, name);
             Files.write(out.toPath(), r.bytes());
             return Json.map("path", rel(out), "bytes", out.length());
         }
-        File root = appFile(r.q("dir", "."));
+        String dirQ = r.q("dir", ".");
+        File root = appFile(dirQ);
         int max = Integer.parseInt(r.q("max", "2000"));
         List<Object> out = new ArrayList<>();
         Deque<File> stack = new ArrayDeque<>();
         stack.push(root);
+        if (!r.local && (dirQ.equals(".") || dirQ.equals("./"))) stack.push(new File(appDir, "OpenRocket/Designs"));
         while (!stack.isEmpty() && out.size() < max) {
             File d = stack.pop();
             File[] kids = d.listFiles();
@@ -805,7 +946,9 @@ public final class WebServer {
 
     private Session session(String id) {
         Session s = sessions.get(id);
-        if (s == null) throw new HttpError(404, "No open rocket " + id + " (it may have been closed).");
+        if (s == null || (REMOTE.get() && (s.owner == null || !s.owner.equalsIgnoreCase(user())))) {
+            throw new HttpError(404, "No open rocket " + id + " (it may have been closed).");
+        }
         return s;
     }
 
@@ -814,6 +957,7 @@ public final class WebServer {
             if (r.method.equals("POST")) return openRocket(r.json());
             List<Object> out = new ArrayList<>();
             for (Session s : sessions.values()) {
+                if (REMOTE.get() && (s.owner == null || !s.owner.equalsIgnoreCase(user()))) continue;
                 out.add(Json.map("id", s.id, "name", s.model.getRocket().getName(), "file", s.file == null ? null : rel(s.file), "dirty", s.dirty));
             }
             return out;
@@ -871,6 +1015,7 @@ public final class WebServer {
                     Map<String, Object> b = r.json();
                     File out = b.containsKey("path") ? appFile(Json.str(b, "path", "")) : s.file;
                     if (out == null) throw new HttpError(400, "Give a path to save to.");
+                    out = writable(out);
                     if (!out.getName().toLowerCase(Locale.ROOT).endsWith(".ork")) out = new File(out.getPath() + ".ork");
                     out.getParentFile().mkdirs();
                     s.model.saveToOrk(out);
@@ -957,6 +1102,7 @@ public final class WebServer {
         }
         String id = UUID.randomUUID().toString().substring(0, 8);
         Session s = new Session(id, model, f);
+        s.owner = REMOTE.get() ? user() : null;
         sessions.put(id, s);
         return rocketJson(s);
     }
@@ -1221,6 +1367,7 @@ public final class WebServer {
             return j;
         }
         if (sub.equals("import")) {
+            if (!r.local) throw new HttpError(403, "Only the host can add motors to the library.");
             List<Object> out = new ArrayList<>();
             for (ThrustCurveMotor m : MotorLibrary.importBytes(r.q("name", "motor.eng"), r.bytes())) out.add(MotorLibrary.toJson(m));
             return Json.map("imported", out, "motorCount", MotorLibrary.motorCount());
@@ -1259,6 +1406,7 @@ public final class WebServer {
             return Json.map("filaments", fil, "printProfiles", prof, "defaultPrintProfile", lib.defaultProfile().id,
                     "parachutes", ch, "cords", co, "payloads", pl, "materials", mats, "file", lib.file().getAbsolutePath());
         }
+        if (!r.local && !kind.equals("print-calc")) throw new HttpError(403, "From a shared link the library is read-only.");
         if (r.method.equals("DELETE")) {
             String id = r.part(3);
             if (kind.equals("materials")) {
@@ -1338,32 +1486,38 @@ public final class WebServer {
 
     private Object jobs(Req r) throws Exception {
         String kind = r.part(2);
-        if (kind.isEmpty() || kind.equals("status")) return Jobs.status(Long.parseLong(r.q("from", "-1")));
+        String viewer = r.local ? null : user();
+        if (!r.local && viewer == null) throw new HttpError(401, "Sign in first.");
+        if (kind.isEmpty() || kind.equals("status")) return Jobs.status(Long.parseLong(r.q("from", "-1")), viewer);
         if (kind.equals("cancel")) {
             Map<String, Object> b = r.json();
-            return Json.map("cancelled", b.containsKey("id") ? Jobs.cancel((int) Json.num(b, "id", -1)) : Jobs.cancel());
+            return Json.map("cancelled", b.containsKey("id") ? Jobs.cancel((int) Json.num(b, "id", -1), viewer) : Jobs.cancelAll(viewer));
         }
         if (kind.equals("dismiss")) {
-            Jobs.dismiss((int) Json.num(r.json(), "id", -1));
-            return Jobs.status(-1);
+            Jobs.dismiss((int) Json.num(r.json(), "id", -1), viewer);
+            return Jobs.status(-1, viewer);
         }
         if (kind.equals("atonce")) {
             if (!r.local) throw new HttpError(403, "Only the computer running Arc-Sim can change how many jobs run at once.");
             Jobs.setAtOnce((int) Json.num(r.json(), "n", Jobs.atOnce()));
-            return Jobs.status(-1);
+            return Jobs.status(-1, null);
         }
         if (kind.equals("job")) {
-            Map<String, Object> j = Jobs.job(Integer.parseInt(r.q("id", "-1")));
+            Map<String, Object> j = Jobs.job(Integer.parseInt(r.q("id", "-1")), viewer);
             return j == null ? Json.map("gone", true) : j;
         }
+        if ((kind.equals("sweep") || kind.equals("preview")) && !r.local) {
+            throw new HttpError(403, "Engine 1 runs for hours, so browser mode leaves it out. Run it in the Arc-Sim app.");
+        }
+        if (kind.equals("motorsync") && !r.local) throw new HttpError(403, "Only the host can add motors to the library.");
         Map<String, Object> b = r.json();
         return switch (kind) {
             case "geometry" -> startGeometry(b);
-            case "preview" -> startPreview(b);
-            case "sweep" -> startSweep(b);
             case "design" -> startDesign(b);
             case "weather" -> startWeather(b);
             case "report" -> startReport(b);
+            case "sweep" -> startSweep(b);
+            case "preview" -> startPreview(b);
             case "motorsync" -> Jobs.start("Motor sync from ThrustCurve.org", l -> {
                 MotorLibrary.SyncResult res = MotorLibrary.syncFromThrustCurve((m, d, t) -> {
                     l.onProgress(d, Math.max(t, 1), Double.NaN);
@@ -1381,7 +1535,7 @@ public final class WebServer {
         File ork;
         if (b.get("rocket") != null) {
             Session s = session(Json.str(b, "rocket", ""));
-            File dir = new File(new File(appDir, "OpenRocket"), "Browser");
+            File dir = REMOTE.get() ? new File(userRoot(), "Browser") : new File(new File(appDir, "OpenRocket"), "Browser");
             dir.mkdirs();
             String base = s.file != null ? s.file.getName().replaceFirst("(?i)\\.ork$", "") : s.model.getRocket().getName().replaceAll("[^A-Za-z0-9._-]", "_");
             ork = new File(dir, base + (s.dirty ? "_edited" : "") + ".ork");
@@ -1397,7 +1551,7 @@ public final class WebServer {
 
     private File outDir(Map<String, Object> b, File ork, String folder) throws IOException {
         String o = Json.str(b, "outDir", "");
-        return o.isBlank() ? OutputNaming.appRelativeFolder(appDir, folder) : appFile(o);
+        return o.isBlank() ? defaultFolder(folder) : writable(appFile(o));
     }
 
     private static GridAxis axis(Map<String, Object> b, String key, GridAxis def) {
@@ -1610,6 +1764,7 @@ public final class WebServer {
         if (id.endsWith(".png")) {
             id = id.substring(0, id.length() - 4);
             if (Views.find(id) == null) makeView(id, r.q("kind", "preview"), "1".equals(r.q("masses", "0")));
+            ownView(id);
             long have = Long.parseLong(r.q("have", "0"));
             long[] hash = new long[1];
             byte[] png = Views.png(id, Integer.parseInt(r.q("w", "800")), Integer.parseInt(r.q("h", "180")),
@@ -1619,6 +1774,7 @@ public final class WebServer {
             return new byte[][]{"image/png".getBytes(StandardCharsets.UTF_8), png, "".getBytes(StandardCharsets.UTF_8)};
         }
         String what = r.part(3);
+        if (Views.find(id) != null) ownView(id);
         if (what.equals("map")) return Views.map(id);
         Map<String, Object> b = r.json();
         switch (what) {
@@ -1669,33 +1825,81 @@ public final class WebServer {
         }
     }
 
-    /** The CFD, Live Launch and Fin Lab panels of the window, one set per page, plus rocket previews. */
-    private void makeView(String id, String kind, boolean masses) {
+    /** Long CFD runs the web version leaves out; null when the job is fine to run from a browser. */
+    static String heavyWork(String jobName) {
+        String n = jobName.toLowerCase(Locale.ROOT);
+        if (n.startsWith("cfd finite volume") || n.startsWith("cfd 3d finite volume")) return "The finite-volume solver";
+        if (n.startsWith("live launch")) return "Live Launch";
+        if (n.startsWith("fin 3d")) return "The 3D fin model";
+        return null;
+    }
+
+    /** Greys out the long-run buttons and drops the 3D fin model from a panel served to a browser. */
+    private static void leaveOutHeavyWork(java.awt.Component c) {
+        if (c instanceof javax.swing.JButton b && "Run Finite Volume".equals(b.getText())) {
+            b.setEnabled(false);
+            b.setToolTipText("Runs for a long time, so browser mode leaves it out. Use the Arc-Sim app.");
+        }
+        if (c instanceof javax.swing.JComboBox<?> box) {
+            for (int i = box.getItemCount() - 1; i >= 0; i--) {
+                if (String.valueOf(box.getItemAt(i)).startsWith("3D fin on a wall")) box.removeItemAt(i);
+            }
+        }
+        if (c instanceof java.awt.Container k) for (java.awt.Component ch : k.getComponents()) leaveOutHeavyWork(ch);
+    }
+
+    /** The CFD and Fin Lab panels of the window, one set per page, plus rocket previews. */
+    private void makeView(String id, String kind, boolean masses) throws IOException {
         if (kind.equals("preview")) {
             Views.preview(id, masses);
             return;
         }
         boolean remote = REMOTE.get();
+        String owner = user();
+        File ownRoot = remote ? userRoot() : null;
+        Views.View[] holder = new Views.View[1];
         com.arc.sim.cfd.CfdPanel.Host host = new com.arc.sim.cfd.CfdPanel.Host() {
             @Override
             public void run(String name, com.arc.sim.cfd.CfdPanel.Task task) {
-                Jobs.start(name, "cfd", l -> {
-                    task.run(l);
-                    return null;
-                });
+                String heavy = remote ? heavyWork(name) : null;
+                if (heavy != null) {
+                    if (holder[0] != null) holder[0].event(Json.map("type", "message", "title", "Browser mode", "kind", "info",
+                            "text", heavy + " runs for a long time, so browser mode leaves it out. Run it in the Arc-Sim app."));
+                    return;
+                }
+                try {
+                    Jobs.start(name, "cfd", owner, l -> {
+                        task.run(l);
+                        return null;
+                    });
+                } catch (IllegalStateException e) {
+                    if (holder[0] != null) holder[0].event(Json.map("type", "message", "title", "Browser mode", "kind", "warn", "text", e.getMessage()));
+                }
             }
 
             @Override
             public void log(String text) {
+                LogBuffer.appendFor(owner, text);
+                String before = LogBuffer.OWNER.get();
+                LogBuffer.OWNER.remove();
                 System.out.print(text);
+                if (before != null) LogBuffer.OWNER.set(before);
             }
         };
-        Views.View v = Views.getOrCreate(id, () -> switch (kind) {
-            case "cfd" -> new com.arc.sim.cfd.CfdPanel(host);
-            case "launch" -> new com.arc.sim.cfd.LaunchPanel(host);
-            case "finlab" -> new com.arc.sim.fin.FinLabPanel(host);
-            default -> throw new HttpError(400, "No panel " + kind);
+        if (kind.equals("launch") && remote) throw new HttpError(403, "Live Launch runs for a long time, so shared links leave it out.");
+        // Shared and hosted pages get their own panels (ids carry the user), without the multi-hour runs.
+        Views.View v = Views.getOrCreate(id, () -> {
+            javax.swing.JComponent c = switch (kind) {
+                case "cfd" -> new com.arc.sim.cfd.CfdPanel(host);
+                case "finlab" -> new com.arc.sim.fin.FinLabPanel(host);
+                case "launch" -> new com.arc.sim.cfd.LaunchPanel(host);
+                default -> throw new HttpError(400, "No panel " + kind);
+            };
+            if (remote) leaveOutHeavyWork(c);
+            return c;
         });
+        holder[0] = v;
+        v.owner = remote ? owner : ""; // "" = the host's own page; a shared link can't take it over
         String base = appDir.getAbsolutePath() + File.separator;
         if (remote) v.shownPath = s -> s.startsWith(base) ? s.substring(base.length()).replace('\\', '/') : new File(s).isAbsolute() ? "(host computer)" : s;
         Views.View fv = v;
@@ -1714,14 +1918,14 @@ public final class WebServer {
 
             @Override
             public File saveTarget(File suggested) {
+                File base = ownRoot != null ? ownRoot : new File(appDir, "OpenRocket");
                 try {
                     File c = suggested.getCanonicalFile();
-                    if (c.toPath().startsWith(new File(appDir, "OpenRocket").getCanonicalFile().toPath())) return c;
+                    if (c.toPath().startsWith(base.getCanonicalFile().toPath())) return c;
                 } catch (IOException ignored) {
                 }
-                File dir = new File(appDir, "OpenRocket");
-                dir.mkdirs();
-                return new File(dir, suggested.getName());
+                base.mkdirs();
+                return new File(base, suggested.getName());
             }
 
             @Override
@@ -1729,6 +1933,15 @@ public final class WebServer {
                 fv.event(Json.map("type", "opened", "path", rel(f), "dir", f.isDirectory()));
             }
         }));
+    }
+
+    /** A web user only reaches the views their own pages made. */
+    private static void ownView(String id) {
+        Views.View v = Views.find(id);
+        if (v == null || !REMOTE.get()) return;
+        String me = user();
+        if (v.owner == null) v.owner = me;
+        else if (me == null || !v.owner.equalsIgnoreCase(me)) throw new HttpError(404, "No view " + id);
     }
 
     /** Inspect Rocket: the mass components, parachutes and trapezoidal fin sets with the solver's default picks. */

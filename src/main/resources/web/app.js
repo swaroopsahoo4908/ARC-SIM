@@ -31,11 +31,14 @@ const S = { info: null, lib: null, rocket: null, sel: null };
 
 async function api(path, opts = {}) {
   const o = { method: opts.method || (opts.body !== undefined ? 'POST' : 'GET'), headers: {} };
+  // Lets the host's Hosting tab show which tab each visitor is on.
+  if (MainTabs && MainTabs.current) o.headers['X-ArcSim-Tab'] = MainTabs.current();
   if (opts.body !== undefined) {
     if (opts.raw) { o.body = opts.body; o.headers['Content-Type'] = 'application/octet-stream'; }
     else { o.body = JSON.stringify(opts.body); o.headers['Content-Type'] = 'application/json'; }
   }
   const r = await fetch(path, o);
+  if (r.status === 401 && S.info && S.info.remote) signedOut(r);
   const type = r.headers.get('Content-Type') || '';
   if (!type.includes('json')) { if (!r.ok) throw new Error('HTTP ' + r.status); return r; }
   const j = await r.json();
@@ -46,6 +49,16 @@ async function api(path, opts = {}) {
     throw err;
   }
   return j;
+}
+/** The host kicked this user or stopped hosting: say so once, then go back to the sign-in page. */
+let signingOut = false;
+async function signedOut(r) {
+  if (signingOut) return;
+  signingOut = true;
+  let msg = 'You were signed out.';
+  try { msg = (await r.clone().json()).error || msg; } catch { /* not json */ }
+  await D.message('Signed out', msg, 'warn');
+  location.href = '/';
 }
 function download(path) { const a = el('a', { href: path, download: '' }); document.body.append(a); a.click(); a.remove(); }
 function logLine(s) { Log.append(s.endsWith('\n') ? s : s + '\n'); }
@@ -192,7 +205,9 @@ const W = {
     const strip = el('div', { class: 'tabstrip' }), body = el('div', { class: 'tabbody' });
     box.append(strip, body);
     const tabs = [];
+    let current = 0;
     box.select = (i) => {
+      current = i;
       tabs.forEach((t, j) => { t.tab.classList.toggle('sel', i === j); t.page.classList.toggle('sel', i === j); });
       if (opts.key) store.set(opts.key, i);
       if (tabs[i].onShow) tabs[i].onShow();
@@ -207,6 +222,8 @@ const W = {
       tabs.push({ tab, page, onShow });
     });
     box.tabs = tabs;
+    box.current = () => pages[current][0];
+    box.selectTitle = (title) => { const i = pages.findIndex((p) => p[0] === title); if (i >= 0) box.select(i); };
     box.select(Math.min(opts.key ? store.get(opts.key, 0) : 0, tabs.length - 1));
     return box;
   },
@@ -1080,12 +1097,16 @@ async function discardOk() {
 async function doSave() {
   if (!S.rocket) return;
   if (!S.rocket.file) return doSaveAs();
+  if (S.info.remote && S.info.userFolder && !S.rocket.file.startsWith(S.info.userFolder + '/')) return doSaveAs();
   await api(`/api/rockets/${S.rocket.id}/save`, { body: {} });
   setRocket(await api('/api/rockets/' + S.rocket.id));
 }
 async function doSaveAs() {
   if (!S.rocket) return;
-  const f = await chooseFile('Save', ['ork'], { current: S.rocket.file || ('OpenRocket/Rocket Builder/' + S.rocket.name.replace(/[^A-Za-z0-9._-]+/g, '_') + '.ork'), okText: 'Save' });
+  // On a shared link everything you save goes in your own folder.
+  const home = S.info.remote && S.info.userFolder ? S.info.userFolder : 'OpenRocket/Rocket Builder';
+  const mine = S.rocket.file && (!S.info.remote || !S.info.userFolder || S.rocket.file.startsWith(S.info.userFolder + '/'));
+  const f = await chooseFile('Save', ['ork'], { current: (mine && S.rocket.file) || (home + '/' + S.rocket.name.replace(/[^A-Za-z0-9._-]+/g, '_') + '.ork'), okText: 'Save' });
   if (!f) return;
   const path = f.toLowerCase().endsWith('.ork') ? f : f + '.ork';
   await api(`/api/rockets/${S.rocket.id}/save`, { body: { path } });
@@ -1379,7 +1400,7 @@ function libraryTab() {
   }));
   const dt = W.table(['Design', 'Title', 'Date', 'Motors', 'Mass model', 'Layout', 'Notes']);
   const designs = withButtons(dt,
-    W.button('Open in Rocket Builder', async () => { const d = dt.selected(); if (!d) return; if (!await discardOk()) return; await openRocket({ source: 'design', id: d.id }); MainTabs.select(4); }),
+    W.button('Open in Rocket Builder', async () => { const d = dt.selected(); if (!d) return; if (!await discardOk()) return; await openRocket({ source: 'design', id: d.id }); MainTabs.selectTitle('Rocket Builder'); }),
     W.button('Copy to OpenRocket/Designs', async () => { const d = dt.selected(); if (!d) return; const r = await api('/api/designs/' + d.id); D.message('Message', 'Written to ' + r.path); }));
 
   L.reload = async () => {
@@ -1449,7 +1470,7 @@ function dataViewerTab() {
     'File (.xlsx / .csv / .parquet):', path, browse, open,
     'Sheet (xlsx only):', sheet, 'Row cap:', cap,
     'Filter (any column contains):', filter, el('span', { style: { gridColumn: 'span 2' } }, highlight));
-  DataViewer.open = (p) => { path.value = p; load(); MainTabs.select(6); };
+  DataViewer.open = (p) => { path.value = p; load(); MainTabs.selectTitle('Data Viewer'); };
   return el('div', { class: 'pad fill' }, grid, table, info);
 }
 const DataViewer = {};
@@ -1557,7 +1578,10 @@ function remotePanel(kind) {
 }
 
 function cfdTab() {
-  const rocket = remotePanel('cfd'), launch = remotePanel('launch');
+  const rocket = remotePanel('cfd');
+  // Live Launch runs for hours, so a shared link gets the Rocket page only (finite volume is off there too).
+  if (S.info.remote) return W.tabs([['Rocket', rocket, () => rocket.refresh()]], { key: 'cfdtab.remote' });
+  const launch = remotePanel('launch');
   return W.tabs([['Rocket', rocket, () => rocket.refresh()], ['Live Launch', launch, () => launch.refresh()]], { key: 'cfdtab' });
 }
 function finLabTab() {
@@ -1638,7 +1662,15 @@ function about() {
 function statusBar() {
   const spin = W.spin(S.info.atOnce, 1, S.info.maxAtOnce, 1, { decimals: 0, width: 46 });
   spin.dataset.tip = 'How many jobs run at the same time. Each heavy job (a sweep, a 3D CFD run) already uses several cores, so running many at once mostly shares the CPU between them.';
-  if (S.info.remote) spin.setEnabled(false);
+  if (S.info.remote) {
+    spin.setEnabled(false);
+    spin.dataset.tip = 'How many web jobs run at once. The person hosting Arc-Sim sets this.';
+    // Who this browser is signed in as, and a way out.
+    if (S.info.user) {
+      const out = el('a', { href: '/logout', title: 'Sign out of this browser' }, 'Sign Out');
+      $('status').before(el('span', { class: 'flow g4', id: 'whoami' }, 'Signed in as', el('b', {}, S.info.user), out));
+    }
+  }
   spin.addEventListener('change', () => api('/api/jobs/atonce', { body: { n: spin.value } }).then(Jobs.poll));
   $('atonce').append(spin);
   Jobs.atOnce = spin;
@@ -1694,8 +1726,9 @@ async function init() {
   menuBar();
   statusBar();
   mainSplit();
+  // Engine 1 sweeps run for hours, so a shared link leaves it out.
   MainTabs = W.tabs([
-    ['Engine 1: Full Factorial Sweep', engine1Tab()],
+    ...(S.info.remote ? [] : [['Engine 1: Full Factorial Sweep', engine1Tab()]]),
     ['Engine 2: Design Solver', engine2Tab()],
     ['Engine 3: Weather-Driven Design', engine3Tab()],
     ['Geometry Exporter', geometryTab()],
@@ -1704,7 +1737,7 @@ async function init() {
     ['Data Viewer', dataViewerTab()],
     ['CFD', cfdTab()],
     ['Fin Lab', finLabTab()],
-  ], { key: 'maintab', id: 'maintabs' });
+  ], { key: S.info.remote ? 'maintab.remote' : 'maintab', id: 'maintabs' });
   $('toppane').append(MainTabs);
   Log.start();
   setInterval(Jobs.poll, 1000);

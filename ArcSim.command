@@ -39,4 +39,17 @@ fi
 # still lands in the (now-minimized) window either way. Backgrounded so it never delays launch.
 osascript -e 'tell application "Terminal" to set miniaturized of front window to true' >/dev/null 2>&1 &
 
-exec java -jar "$JAR"
+# Memory: the web version's budget (Hosting tab, default 4 GB) plus 3 GB for the app itself, capped at 3/4 of RAM.
+CONFIG=".arc-sim-config.properties"
+cfg() { [ -f "$CONFIG" ] && grep -E "^field\.$1=" "$CONFIG" | tail -1 | cut -d= -f2- | tr -d '[:space:]\\'; }
+WEB_GB=$(cfg hosting.webMemoryGb)
+case "$WEB_GB" in ''|*[!0-9.]*) WEB_GB=4 ;; esac
+HEAP_GB=$(awk -v w="$WEB_GB" 'BEGIN { h = int(w + 3 + 0.999); if (h < 4) h = 4; print h }')
+RAM_GB=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 17179869184) / 1073741824 ))
+CAP_GB=$(( RAM_GB * 3 / 4 ))
+[ "$CAP_GB" -ge 2 ] && [ "$HEAP_GB" -gt "$CAP_GB" ] && HEAP_GB=$CAP_GB
+JAVA_OPTS=("-Xmx${HEAP_GB}g")
+# "Hide the Dock icon" on the Hosting tab: Arc-Sim lives in the menu bar only.
+[ "$(cfg hosting.menuBarOnly)" = "true" ] && JAVA_OPTS+=("-Dapple.awt.UIElement=true")
+
+exec java "${JAVA_OPTS[@]}" -jar "$JAR" "$@"

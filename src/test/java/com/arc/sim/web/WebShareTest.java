@@ -33,8 +33,10 @@ class WebShareTest {
     }
 
     @AfterAll
-    static void stop() {
+    static void stop() throws Exception {
         WebServer.stop();
+        WebUsersTest.deleteUserFolder("tester");
+        WebUsersTest.deleteUserFolder("alice");
     }
 
     private static HttpResponse<String> get(String path, String... headers) throws Exception {
@@ -55,17 +57,32 @@ class WebShareTest {
     }
 
     @Test
-    void remoteWithKeyGetsInAndACookie() throws Exception {
+    void remoteWithKeyPicksAUserIdThenGetsASession() throws Exception {
         HttpResponse<String> r = get("?key=" + key, "X-Forwarded-For", "10.0.0.9");
         assertEquals(200, r.statusCode());
+        assertTrue(r.body().contains("User ID"), "sign-in page asks for a user ID");
+        assertFalse(r.body().contains("type=\"password\""), "the key vouches, no password asked");
         String cookie = r.headers().firstValue("Set-Cookie").orElse("");
         assertTrue(cookie.startsWith("arcsim_key=" + key) && cookie.contains("HttpOnly"), cookie);
-        assertEquals(200, get("api/info", "X-Forwarded-For", "10.0.0.9", "Cookie", "arcsim_key=" + key).statusCode());
+        assertEquals(401, get("api/info", "X-Forwarded-For", "10.0.0.9", "Cookie", "arcsim_key=" + key).statusCode(),
+                "the key alone is not a session");
+
+        HttpRequest login = HttpRequest.newBuilder(URI.create(base + "login")).header("X-Forwarded-For", "10.0.0.9")
+                .header("Cookie", "arcsim_key=" + key).header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString("user=alice")).build();
+        HttpResponse<String> ok = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).followRedirects(HttpClient.Redirect.NEVER)
+                .build().send(login, HttpResponse.BodyHandlers.ofString());
+        assertEquals(303, ok.statusCode());
+        String session = ok.headers().allValues("Set-Cookie").stream().filter(c -> c.startsWith("arcsim_session=")).findFirst().orElse("");
+        assertFalse(session.isEmpty(), ok.headers().toString());
+        HttpResponse<String> info = get("api/info", "X-Forwarded-For", "10.0.0.9", "Cookie", session.substring(0, session.indexOf(';')));
+        assertEquals(200, info.statusCode());
+        assertTrue(info.body().contains("\"user\":\"alice\""), info.body());
     }
 
     private static HttpResponse<String> remote(String method, String path, String body) throws Exception {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path))
-                .header("X-Forwarded-For", "10.0.0.9").header("X-ArcSim-Key", key);
+                .header("X-Forwarded-For", "10.0.0.9").header("X-ArcSim-Key", key).header("X-ArcSim-User", "tester");
         b.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
         return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
     }
@@ -80,7 +97,9 @@ class WebShareTest {
         assertEquals(403, remote("POST", "api/files/upload?name=ArcSim.jar&folder=.", "x").statusCode());
         HttpResponse<String> ok = remote("POST", "api/files/upload?name=webshare-test.csv&folder=OpenRocket/Uploads", "a,b\n1,2\n");
         assertEquals(200, ok.statusCode(), ok.body());
-        new java.io.File(com.arc.sim.AppConfig.appDir(), "OpenRocket/Uploads/webshare-test.csv").delete();
+        java.io.File up = new java.io.File(com.arc.sim.AppConfig.appDir(), "OpenRocket/Web Users/tester/Uploads/webshare-test.csv");
+        assertTrue(up.isFile(), "uploads land in the user's own folder");
+        assertFalse(new java.io.File(com.arc.sim.AppConfig.appDir(), "OpenRocket/Uploads/webshare-test.csv").exists());
         assertTrue(remote("GET", "api/info", null).body().contains("(host computer)"), "host path hidden");
     }
 
@@ -114,7 +133,7 @@ class WebShareTest {
     @Test
     void remoteCannotChangeSettings() throws Exception {
         HttpRequest req = HttpRequest.newBuilder(URI.create(base + "api/config"))
-                .header("X-Forwarded-For", "10.0.0.9").header("X-ArcSim-Key", key)
+                .header("X-Forwarded-For", "10.0.0.9").header("X-ArcSim-Key", key).header("X-ArcSim-User", "tester")
                 .POST(HttpRequest.BodyPublishers.ofString("{\"meshUsesCad\":false}")).build();
         assertEquals(403, http.send(req, HttpResponse.BodyHandlers.ofString()).statusCode());
     }

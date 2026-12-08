@@ -45,6 +45,8 @@ final class Views {
         /** Turns an absolute path inside the app folder into what the page may show; null for this computer. */
         java.util.function.UnaryOperator<String> shownPath;
         long frameHash;
+        /** Web user whose page made it; null = the host. */
+        volatile String owner;
 
         View(JComponent comp) {
             this.comp = comp;
@@ -89,6 +91,11 @@ final class Views {
         View nv = new View(c[0]);
         View prev = views.putIfAbsent(id, nv);
         return prev != null ? prev : nv;
+    }
+
+    /** Drops every view a kicked user's pages had. */
+    static void dropOwner(String owner) {
+        views.values().removeIf(v -> owner.equalsIgnoreCase(v.owner));
     }
 
     private static void sweep() {

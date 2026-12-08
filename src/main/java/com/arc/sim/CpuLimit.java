@@ -79,13 +79,82 @@ public final class CpuLimit {
         return TOTAL >= 64 ? -1L : (1L << TOTAL) - 1;
     }
 
+    // ------------------------------------------------------------------------------------------------- web share
+
+    /**
+     * Thread budget of the browser-mode job running on this thread (inherited by threads it starts), or null for the
+     * desktop's own work. Web jobs together never use more than {@link #webCores()} cores: their parallel loops share
+     * one pool of that size, and each job gets its share of it as its thread count.
+     */
+    private static final InheritableThreadLocal<Integer> WEB_BUDGET = new InheritableThreadLocal<>();
+    private static volatile int webCores = Math.max(1, TOTAL / 2);
+    private static volatile ForkJoinPool webPool;
+
+    public static int webCores() {
+        return webCores;
+    }
+
+    public static void setWebCores(int n) {
+        webCores = Math.max(1, Math.min(TOTAL, n));
+    }
+
+    /** Runs {@code body} as browser-mode work allowed {@code threads} threads. */
+    public static <T> T asWebWork(int threads, java.util.concurrent.Callable<T> body) throws Exception {
+        Integer before = WEB_BUDGET.get();
+        WEB_BUDGET.set(Math.max(1, Math.min(threads, webCores)));
+        try {
+            return body.call();
+        } finally {
+            if (before == null) WEB_BUDGET.remove();
+            else WEB_BUDGET.set(before);
+        }
+    }
+
+    public static boolean isWebWork() {
+        return WEB_BUDGET.get() != null;
+    }
+
+    private static ForkJoinPool webPool() {
+        ForkJoinPool p = webPool;
+        if (p == null || p.getParallelism() != webCores) {
+            synchronized (CpuLimit.class) {
+                p = webPool;
+                if (p == null || p.getParallelism() != webCores) {
+                    ForkJoinPool old = p;
+                    p = new ForkJoinPool(webCores, pool -> {
+                        java.util.concurrent.ForkJoinWorkerThread t = ForkJoinPool.defaultForkJoinWorkerThreadFactory.newThread(pool);
+                        t.setName("arc-sim-web-worker-" + t.getPoolIndex());
+                        t.setPriority(Thread.NORM_PRIORITY - 2);
+                        t.setDaemon(true);
+                        return t;
+                    }, null, false);
+                    webPool = p;
+                    if (old != null) old.shutdown();
+                }
+            }
+        }
+        return p;
+    }
+
     /** Worker threads an engine should start when it would like {@code wanted}. */
     public static int threads(int wanted) {
-        return enabled ? Math.max(1, Math.min(wanted, cores)) : Math.max(1, wanted);
+        int n = enabled ? Math.max(1, Math.min(wanted, cores)) : Math.max(1, wanted);
+        Integer web = WEB_BUDGET.get();
+        return web == null ? n : Math.max(1, Math.min(n, web));
     }
 
     /** Parallel loop over [from, to): on the limited shared pool when the limit is on, else the common pool. */
     public static void parallelFor(int from, int to, IntConsumer body) {
+        if (WEB_BUDGET.get() != null) {
+            ForkJoinPool p = webPool();
+            Thread t = Thread.currentThread();
+            if (t instanceof java.util.concurrent.ForkJoinWorkerThread w && w.getPool() == p) {
+                IntStream.range(from, to).parallel().forEach(body);
+            } else {
+                p.submit(() -> IntStream.range(from, to).parallel().forEach(body)).join();
+            }
+            return;
+        }
         if (!enabled) {
             IntStream.range(from, to).parallel().forEach(body);
             return;

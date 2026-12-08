@@ -1,0 +1,197 @@
+package com.arc.sim;
+
+import com.arc.sim.web.Ngrok;
+import com.arc.sim.web.WebServer;
+
+import java.io.File;
+import java.io.FileWriter;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/**
+ * Hosting the web version from inside the running app: the public ngrok address, the settings that keep it out of
+ * the way (menu bar, keep awake, open at login), and change notifications for the Hosting tab and the menu bar icon.
+ * The web server runs in this same Java process, so visitors share the app's memory and its web core budget.
+ */
+public final class Hosting {
+
+    public static final String AUTO_START = "hosting.autoStart";
+    public static final String KEEP_IN_MENU_BAR = "hosting.keepInMenuBar";
+    public static final String MENU_BAR_ONLY = "hosting.menuBarOnly";
+    public static final String KEEP_AWAKE = "hosting.keepAwake";
+
+    private static final List<Runnable> listeners = new CopyOnWriteArrayList<>();
+    private static volatile String link;
+    private static volatile String lastError;
+    private static volatile boolean starting;
+    private static Process caffeinate;
+
+    private Hosting() {
+    }
+
+    public static boolean isOn() {
+        return Ngrok.isRunning();
+    }
+
+    public static boolean isStarting() {
+        return starting;
+    }
+
+    /** The public address while hosting, else null. */
+    public static String link() {
+        return isOn() ? link : null;
+    }
+
+    public static String lastError() {
+        return lastError;
+    }
+
+    public static boolean ngrokInstalled() {
+        return Ngrok.findNgrok() != null;
+    }
+
+    /** Starts ngrok hosting (blocking, a few seconds). Needs the access password set. Returns the address. */
+    public static synchronized String start() throws Exception {
+        if (isOn()) return link;
+        if (!WebServer.hasPassword()) throw new IllegalStateException("Set the access password first.");
+        starting = true;
+        lastError = null;
+        changed();
+        try {
+            link = WebServer.startNgrok(WebServer.DEFAULT_PORT);
+            if (bool(KEEP_AWAKE, true)) keepAwake(true);
+            System.out.println("Hosting on " + link);
+            return link;
+        } catch (Exception e) {
+            lastError = e.getMessage();
+            throw e;
+        } finally {
+            starting = false;
+            changed();
+        }
+    }
+
+    /** Starts on a background thread; errors land in {@link #lastError()}. */
+    public static void startAsync() {
+        new Thread(() -> {
+            try {
+                start();
+            } catch (Exception e) {
+                System.out.println("Hosting did not start: " + e.getMessage());
+            }
+        }, "start-hosting").start();
+    }
+
+    /** Closes the public address, signs every web user out and stops their jobs. Browser mode on this Mac stays. */
+    public static synchronized void stop() {
+        WebServer.stopHosting();
+        keepAwake(false);
+        link = null;
+        System.out.println("Hosting stopped.");
+        changed();
+    }
+
+    public static boolean bool(String key, boolean def) {
+        return Boolean.parseBoolean(AppConfig.get().getField(key, String.valueOf(def)));
+    }
+
+    public static void set(String key, boolean value) {
+        AppConfig.get().setField(key, String.valueOf(value));
+        AppConfig.get().save();
+        if (key.equals(KEEP_AWAKE) && isOn()) keepAwake(value);
+        changed();
+    }
+
+    /**
+     * macOS: {@code caffeinate -i -w <pid>} keeps the Mac from idle-sleeping while Arc-Sim runs, so the site stays
+     * reachable with the lid open and the screen off. It ends by itself when Arc-Sim quits.
+     */
+    private static synchronized void keepAwake(boolean on) {
+        if (caffeinate != null) {
+            caffeinate.destroy();
+            caffeinate = null;
+        }
+        if (!on || CpuLimit.os() != CpuLimit.Os.MAC) return;
+        try {
+            caffeinate = new ProcessBuilder("/usr/bin/caffeinate", "-i", "-w", String.valueOf(ProcessHandle.current().pid()))
+                    .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        } catch (Exception e) {
+            System.out.println("Could not keep the Mac awake: " + e.getMessage());
+        }
+    }
+
+    // ---- Open at login (macOS LaunchAgent) ----
+
+    private static File loginAgent() {
+        return new File(System.getProperty("user.home"), "Library/LaunchAgents/org.arcsim.app.plist");
+    }
+
+    public static boolean opensAtLogin() {
+        return loginAgent().isFile();
+    }
+
+    /** The ArcSim.app next to the jar, or null when running from somewhere else (e.g. an IDE). */
+    public static File appBundle() {
+        File app = new File(AppConfig.appDir(), "ArcSim.app");
+        return app.isDirectory() ? app : null;
+    }
+
+    /**
+     * Adds or removes a LaunchAgent that opens ArcSim.app in the background at login ({@code --background}: no window,
+     * hosting starts if a password is set). Uses {@code open} so macOS launches it like a normal app.
+     */
+    public static void setOpenAtLogin(boolean on) throws Exception {
+        File plist = loginAgent();
+        if (!on) {
+            if (plist.isFile()) {
+                runQuiet("launchctl", "unload", plist.getPath());
+                if (!plist.delete()) throw new IllegalStateException("Could not remove " + plist);
+            }
+            changed();
+            return;
+        }
+        File app = appBundle();
+        if (app == null) throw new IllegalStateException("ArcSim.app was not found next to ArcSim.jar.");
+        plist.getParentFile().mkdirs();
+        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                + "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                + "<plist version=\"1.0\">\n<dict>\n"
+                + "    <key>Label</key><string>org.arcsim.app</string>\n"
+                + "    <key>ProgramArguments</key>\n    <array>\n"
+                + "        <string>/usr/bin/open</string>\n        <string>-g</string>\n        <string>-a</string>\n"
+                + "        <string>" + escape(app.getAbsolutePath()) + "</string>\n"
+                + "        <string>--args</string>\n        <string>--background</string>\n"
+                + "    </array>\n"
+                + "    <key>RunAtLoad</key><true/>\n"
+                + "</dict>\n</plist>\n";
+        try (FileWriter w = new FileWriter(plist, StandardCharsets.UTF_8)) {
+            w.write(xml);
+        }
+        changed();
+    }
+
+    private static String escape(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    private static void runQuiet(String... cmd) {
+        try {
+            new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor();
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void addListener(Runnable r) {
+        listeners.add(r);
+    }
+
+    static void changed() {
+        for (Runnable r : listeners) {
+            try {
+                r.run();
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+}
