@@ -257,12 +257,21 @@ The ballast and chute sizes in MOD2B and MOD3B were tuned in OpenRocket 24.12 fo
 
 `java -jar ArcSim.jar --web` (or *File > Open Browser Mode* in the desktop app) starts a small web server on `127.0.0.1:8765` and opens the page. It has every desktop feature: the Rocket Builder with undo/redo, a to-scale profile and live stability, flight simulation with plots, Engines 1 to 3 with progress, cancel and PDF reports, the Component Library, the Data Viewer and settings. Jobs run one at a time and their console output streams into the page. The server listens on this computer only, refuses requests from other sites, and only reads and writes files inside the Arc-Sim folder.
 
+### Sharing it
+
+`java -jar ArcSim.jar web --share` (or *File > Share Browser Mode on Network...*) listens on every network interface and prints one link per address of this computer, for example `http://192.168.1.20:8765/?key=...`. Teammates open the link; the key becomes a cookie, so later visits need only the address. Without the key, other computers get a 403.
+
+- Same Wi-Fi: send the link. macOS asks once whether Java may accept incoming connections; click Allow.
+- Different networks: install Tailscale on your Mac and on their devices, sign in to the same tailnet, and send the link with your Mac's Tailscale address (100.x.y.z). It stays private to the tailnet. A public tunnel (`cloudflared tunnel --url http://localhost:8765`) also works: requests through a tunnel or proxy are treated as remote and still need the key.
+- Everyone works on the same server: open rockets, the job queue (one job at a time) and the files in the Arc-Sim folder are shared. Anyone with the link can run jobs and read, add or change files there. Only this computer can change Arc-Sim's settings.
+- The key is kept in the local settings so a link stays valid across restarts. `--new-key` (or *New key* in the share dialog) replaces it and old links stop working. The app has to stay open for others to use it.
+
 ## Command line
 
 ```
 java -jar ArcSim.jar fullsweep <input.ork> <sweep_grid.properties> [outputDir] [--force] [--resume=N]
 java -jar ArcSim.jar design <input.ork> <apogeeM> <timeMinS> <timeMaxS> <site> <wind> <windSd> <turbPct> <windDir> <tempC> <mbar>
-java -jar ArcSim.jar web [port] [--no-browser]
+java -jar ArcSim.jar web [port] [--no-browser] [--share] [--new-key]
 java -jar ArcSim.jar motors [search text]
 java -jar ArcSim.jar motorsync [--cert]
 java -jar ArcSim.jar prepare <input.ork> '{"motor":"F42T","delayS":4,"payload":"arc2027-eggs-max"}' [outDir]
@@ -284,7 +293,7 @@ At 30% turbulence and 5 m/s wind, different seeds move apogee by about 6.5 m (st
 
 ## Building and testing
 
-`mvn test` runs 110 tests: unit tests, the per-part CAD export, the CFD, Live Launch and Fin Lab validation cases, end-to-end sweep runs on a 12-combination grid, every bundled ARC design flown once, the rocket options, the component catalogs and print model, motor lookup and a ThrustCurve.org sync against a fake server, and a browser-mode smoke test on a free port. The physics and sweep tests need `OpenRocket/CSWARCMOD1E.ork` and skip themselves if it is missing. `mvn package` builds the shaded jar.
+`mvn test` runs 114 tests: unit tests, the per-part CAD export, the CFD, Live Launch and Fin Lab validation cases, end-to-end sweep runs on a 12-combination grid, every bundled ARC design flown once, the rocket options, the component catalogs and print model, motor lookup and a ThrustCurve.org sync against a fake server, and a browser-mode smoke test on a free port. The physics and sweep tests need `OpenRocket/CSWARCMOD1E.ork` and skip themselves if it is missing. `mvn package` builds the shaded jar.
 
 ## Settings file
 

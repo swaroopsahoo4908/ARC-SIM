@@ -7,12 +7,14 @@
 - Engine 2 writes `<solved .ork name>_parts/` next to the solved design (desktop, browser mode and the CLI), and has a *CAD parts* mesh-source box.
 - Engine 3 writes the main design's parts to `<name>_weatherdesign_<time>_parts/` alongside the whole-rocket STL/OBJ.
 - Geometry Exporter: *Each part separately* (on by default) writes a `parts/` subfolder. Browser mode: *Parts (.zip)* button.
+- Shared browser mode: `web --share` / *File > Share Browser Mode on Network...* listens on the network and admits other computers that present the share key (link, then cookie). Requests through a proxy or tunnel count as remote. Remote visitors cannot change settings. `--new-key` replaces the key. `WebShareTest` (4 tests).
 
 ### Changed
 - Engine 3's margin fin exports are one fin laid flat (`..._fin_wind<speed>ms_<plus|minus><n>sigma.stl/.obj`, so conditions with the same wind no longer collide) instead of the whole four-fin set around the body.
 - Fin meshes take the fin thickness from the .ork (the V2 airfoil fin is scaled from its 2.66 mm; the generated plate used a fixed 3 mm).
 
 ### Fixed
+- Browser mode used to trust any request from this computer, so a tunnel or proxy running here would have exposed it without a check; those requests now count as remote.
 - Generated nose-cone tip triangles were wound inside-out, and the generated fin plate had mixed winding, so their normals and volumes were wrong in STL/OBJ exports.
 
 ## 1.3.0 (2026-12-07)

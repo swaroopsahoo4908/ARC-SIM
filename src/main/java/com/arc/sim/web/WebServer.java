@@ -33,7 +33,10 @@ import java.util.concurrent.Executors;
 
 /**
  * Browser mode: the whole app (engines, builder, library, data viewer, exporter) behind a local JSON API with a
- * single-page UI served from the jar. Listens on 127.0.0.1 only. Files are read and written inside the app folder.
+ * single-page UI served from the jar. By default it listens on 127.0.0.1 only. With sharing on it listens on every
+ * network interface and lets other computers in when they present the share key (link ?key=..., then a cookie).
+ * Requests that arrive through a proxy or tunnel count as remote even when they come from this computer. Files are
+ * read and written inside the app folder.
  *
  * <p>Start with {@code java -jar ArcSim.jar --web [port]} or File &gt; Open Browser Mode in the desktop app.
  */
@@ -61,9 +64,14 @@ public final class WebServer {
         }
     }
 
-    private WebServer(int port) throws IOException {
+    private final boolean share;
+    private final String shareKey;
+
+    private WebServer(int port, boolean share) throws IOException {
         this.appDir = AppConfig.appDir().getCanonicalFile();
-        this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+        this.share = share;
+        this.shareKey = share ? shareKey() : null;
+        this.server = HttpServer.create(share ? new InetSocketAddress(port) : new InetSocketAddress("127.0.0.1", port), 0);
         server.createContext("/", this::handle);
         server.setExecutor(Executors.newFixedThreadPool(8, r -> {
             Thread t = new Thread(r, "arc-sim-web");
@@ -72,16 +80,68 @@ public final class WebServer {
         }));
     }
 
-    /** Starts (once per JVM) and returns the URL. */
+    /** Starts (once per JVM) for this computer only and returns the URL. */
     public static synchronized String start(int port) throws IOException {
+        return start(port, false);
+    }
+
+    /**
+     * Starts and returns the local URL. With {@code share}, other computers can open {@link #shareUrls()}. Switching
+     * between shared and local-only restarts the server on the same port.
+     */
+    public static synchronized String start(int port, boolean share) throws IOException {
+        if (running != null && running.share != share) stop();
         if (running == null) {
             LogBuffer.install();
             info.openrocket.core.startup.OpenRocketCore.initialize();
-            running = new WebServer(port);
+            running = new WebServer(port, share);
             running.server.start();
             System.out.println("Arc-Sim browser mode at http://127.0.0.1:" + running.server.getAddress().getPort() + "/");
+            if (share) {
+                System.out.println("Shared on your network. Send one of these links (it carries the access key):");
+                for (String u : shareUrls()) System.out.println("  " + u);
+                System.out.println("Anyone with the link can run simulations and read or change files in the Arc-Sim folder.");
+            }
         }
         return "http://127.0.0.1:" + running.server.getAddress().getPort() + "/";
+    }
+
+    public static synchronized boolean isShared() {
+        return running != null && running.share;
+    }
+
+    /** Links for other computers, one per IPv4 address of this machine, each with the share key. Empty when not shared. */
+    public static synchronized List<String> shareUrls() {
+        List<String> out = new ArrayList<>();
+        if (running == null || !running.share) return out;
+        int port = running.server.getAddress().getPort();
+        try {
+            for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                for (java.net.InetAddress a : java.util.Collections.list(ni.getInetAddresses())) {
+                    if (a instanceof java.net.Inet4Address && !a.isLinkLocalAddress()) {
+                        out.add("http://" + a.getHostAddress() + ":" + port + "/?key=" + running.shareKey);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    /** The share key, kept in the app settings so a link sent once keeps working; new key with {@link #newShareKey()}. */
+    private static String shareKey() {
+        String k = AppConfig.get().getField("web.shareKey", null);
+        return k != null && k.matches("[A-Za-z0-9_-]{16,}") ? k : newShareKey();
+    }
+
+    /** Makes and saves a fresh share key; old links stop working once the server restarts. */
+    public static String newShareKey() {
+        byte[] b = new byte[18];
+        new java.security.SecureRandom().nextBytes(b);
+        String k = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(b);
+        AppConfig.get().setField("web.shareKey", k);
+        return k;
     }
 
     public static synchronized void stop() {
@@ -101,12 +161,13 @@ public final class WebServer {
         }
     }
 
-    /** Headless entry point: {@code --web [port] [--no-browser]}. */
+    /** Headless entry point: {@code --web [port] [--no-browser] [--share] [--new-key]}. */
     public static void main(String[] args) throws Exception {
         System.setProperty("java.awt.headless", String.valueOf(Arrays.asList(args).contains("--no-browser")));
         int port = DEFAULT_PORT;
         for (String a : args) if (a.matches("\\d+")) port = Integer.parseInt(a);
-        String url = start(port);
+        if (Arrays.asList(args).contains("--new-key")) newShareKey();
+        String url = start(port, Arrays.asList(args).contains("--share"));
         if (!Arrays.asList(args).contains("--no-browser")) openBrowser(url);
         System.out.println("Press Ctrl+C to stop.");
         Thread.currentThread().join();
@@ -128,6 +189,7 @@ public final class WebServer {
         final String method;
         final String[] parts;
         final Map<String, String> q = new LinkedHashMap<>();
+        boolean local;
         private byte[] body;
 
         Req(HttpExchange ex) {
@@ -177,16 +239,16 @@ public final class WebServer {
     private void handle(HttpExchange ex) throws IOException {
         Req r = new Req(ex);
         try {
-            if (!"127.0.0.1".equals(ex.getRemoteAddress().getAddress().getHostAddress())
-                    && !ex.getRemoteAddress().getAddress().isLoopbackAddress()) {
-                throw new HttpError(403, "Browser mode only answers this computer.");
-            }
+            r.local = isLocal(ex);
+            if (!r.local) admitRemote(ex, r);
             if ("api".equals(r.part(0))) {
                 if (!"GET".equals(r.method)) {
+                    // Writes only from this app's own page: the Origin must be this server as the browser reached it.
                     String origin = ex.getRequestHeaders().getFirst("Origin");
-                    if (origin != null && !origin.startsWith("http://127.0.0.1:") && !origin.startsWith("http://localhost:")) {
-                        throw new HttpError(403, "Cross-site request refused.");
-                    }
+                    String host = ex.getRequestHeaders().getFirst("Host");
+                    boolean sameOrigin = origin == null || (host != null && origin.equals("http://" + host))
+                            || (r.local && (origin.startsWith("http://127.0.0.1:") || origin.startsWith("http://localhost:")));
+                    if (!sameOrigin) throw new HttpError(403, "Cross-site request refused.");
                 }
                 Object out = api(r);
                 if (out instanceof byte[][] file) {
@@ -209,6 +271,49 @@ public final class WebServer {
             }
         } finally {
             ex.close();
+        }
+    }
+
+    /**
+     * This computer, reached directly: loopback address, a localhost Host header and no proxy headers. A tunnel or
+     * reverse proxy running here connects from loopback too, so its forwarding headers or public Host mark it remote.
+     */
+    private static boolean isLocal(HttpExchange ex) {
+        if (!ex.getRemoteAddress().getAddress().isLoopbackAddress()) return false;
+        var h = ex.getRequestHeaders();
+        for (String k : List.of("X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "X-Real-IP", "CF-Connecting-IP")) {
+            if (h.containsKey(k)) return false;
+        }
+        String host = h.getFirst("Host");
+        if (host == null) return true;
+        String name = host.replaceAll(":\\d+$", "").replaceAll("^\\[|\\]$", "");
+        return name.equals("127.0.0.1") || name.equals("localhost") || name.equals("::1");
+    }
+
+    /** Lets a remote browser in with the share key (query, cookie or X-ArcSim-Key header), else 403. */
+    private void admitRemote(HttpExchange ex, Req r) {
+        if (shareKey == null) {
+            throw new HttpError(403, "Arc-Sim browser mode only answers the computer it runs on. Start it with --share "
+                    + "(or File > Share Browser Mode) to let others in.");
+        }
+        String given = r.q.get("key");
+        boolean fromQuery = given != null;
+        if (given == null) given = ex.getRequestHeaders().getFirst("X-ArcSim-Key");
+        if (given == null) {
+            String cookies = ex.getRequestHeaders().getFirst("Cookie");
+            if (cookies != null) {
+                for (String c : cookies.split(";")) {
+                    String t = c.trim();
+                    if (t.startsWith("arcsim_key=")) given = t.substring("arcsim_key=".length());
+                }
+            }
+        }
+        if (given == null || !java.security.MessageDigest.isEqual(given.getBytes(StandardCharsets.UTF_8),
+                shareKey.getBytes(StandardCharsets.UTF_8))) {
+            throw new HttpError(403, "Arc-Sim: this link needs the share key. Ask the person running it for the full link.");
+        }
+        if (fromQuery) {
+            ex.getResponseHeaders().add("Set-Cookie", "arcsim_key=" + shareKey + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000");
         }
     }
 
@@ -300,7 +405,7 @@ public final class WebServer {
                 "libraryFile", Library.get().file().getAbsolutePath(), "motorCount", MotorLibrary.motorCount(),
                 "motorFolder", MotorLibrary.motorDir().getAbsolutePath(), "localMotors", MotorLibrary.localReport(),
                 "weatherKeySet", !AppConfig.get().weatherApiKey.isBlank(), "sites", sites,
-                "busy", Jobs.busy(), "meshUsesCad", MeshSource.useCad());
+                "busy", Jobs.busy(), "meshUsesCad", MeshSource.useCad(), "shared", share);
     }
 
     private static Map<String, Object> site(String id, LaunchSite s) {
@@ -1170,6 +1275,7 @@ public final class WebServer {
 
     private Object config(Req r) throws Exception {
         AppConfig cfg = AppConfig.get();
+        if (r.method.equals("POST") && !r.local) throw new HttpError(403, "Only the computer running Arc-Sim can change its settings.");
         if (r.method.equals("POST")) {
             Map<String, Object> b = r.json();
             if (b.containsKey("weatherApiKey")) cfg.weatherApiKey = Json.str(b, "weatherApiKey", "").trim();

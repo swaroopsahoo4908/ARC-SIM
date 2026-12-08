@@ -1377,6 +1377,53 @@ public class ArcSimGui extends JFrame {
         field.getDocument().addDocumentListener(listener);
     }
 
+    /** Turns sharing on (restarting browser mode if it was local-only) and shows the links to send. */
+    private void showShareDialog() {
+        int port = com.arc.sim.web.WebServer.DEFAULT_PORT;
+        if (!com.arc.sim.web.WebServer.isShared()) {
+            int ok = JOptionPane.showConfirmDialog(this,
+                    "Anyone who has the link can run simulations and read, add or change files in the Arc-Sim folder.\n"
+                            + "Send it only to your team. Only this computer can change Arc-Sim's settings.\n\nShare browser mode on your network?",
+                    "Share browser mode", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
+            if (ok != JOptionPane.OK_OPTION) return;
+        }
+        try {
+            com.arc.sim.web.WebServer.start(port, true);
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Could not start browser mode: " + ex.getMessage(), "Share browser mode",
+                    JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        java.util.List<String> urls = com.arc.sim.web.WebServer.shareUrls();
+        JTextArea links = new JTextArea(String.join("\n", urls), Math.max(2, urls.size()), 60);
+        links.setEditable(false);
+        JPanel p = new JPanel(new BorderLayout(0, 8));
+        p.add(new JLabel("<html>Send one of these links to people on the same network (Wi-Fi or Tailscale).<br>"
+                + "If macOS asks whether Java may accept incoming connections, click Allow.</html>"), BorderLayout.NORTH);
+        p.add(new JScrollPane(links), BorderLayout.CENTER);
+        Object[] options = {"Copy first link", "New key", "Stop sharing", "Close"};
+        int choice = JOptionPane.showOptionDialog(this, p, "Share browser mode", JOptionPane.DEFAULT_OPTION,
+                JOptionPane.INFORMATION_MESSAGE, null, options, options[0]);
+        try {
+            if (choice == 0 && !urls.isEmpty()) {
+                java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                        .setContents(new java.awt.datatransfer.StringSelection(urls.get(0)), null);
+                appendLog("Copied share link.\n");
+            } else if (choice == 1) {
+                com.arc.sim.web.WebServer.newShareKey();
+                com.arc.sim.web.WebServer.stop();
+                com.arc.sim.web.WebServer.start(port, true);
+                appendLog("New share key; old links no longer work.\n");
+                showShareDialog();
+            } else if (choice == 2) {
+                com.arc.sim.web.WebServer.start(port, false);
+                appendLog("Browser mode is back to this computer only.\n");
+            }
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Share browser mode", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
     private static void bindPersistentCheck(String key, JCheckBox box) {
         String saved = AppConfig.get().getField(key, null);
         if (saved != null) box.setSelected(Boolean.parseBoolean(saved));
@@ -1795,7 +1842,9 @@ public class ArcSimGui extends JFrame {
         webItem.setToolTipText("Serves the full app at http://127.0.0.1:" + com.arc.sim.web.WebServer.DEFAULT_PORT + "/ and opens it");
         webItem.addActionListener(e -> {
             try {
-                String url = com.arc.sim.web.WebServer.start(com.arc.sim.web.WebServer.DEFAULT_PORT);
+                // Keeps sharing on if it was on.
+                String url = com.arc.sim.web.WebServer.start(com.arc.sim.web.WebServer.DEFAULT_PORT,
+                        com.arc.sim.web.WebServer.isShared());
                 appendLog("Browser mode running at " + url + "\n");
                 com.arc.sim.web.WebServer.openBrowser(url);
             } catch (Exception ex) {
@@ -1803,10 +1852,14 @@ public class ArcSimGui extends JFrame {
                         JOptionPane.ERROR_MESSAGE);
             }
         });
+        JMenuItem shareItem = new JMenuItem("Share Browser Mode on Network...");
+        shareItem.setToolTipText("Lets other computers on your network open the app with a link that carries an access key");
+        shareItem.addActionListener(e -> showShareDialog());
         JMenuItem exitItem = new JMenuItem("Exit");
         exitItem.addActionListener(e -> dispose());
         fileMenu.add(prefsItem);
         fileMenu.add(webItem);
+        fileMenu.add(shareItem);
         fileMenu.addSeparator();
         fileMenu.add(exitItem);
 
