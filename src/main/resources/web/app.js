@@ -1,33 +1,33 @@
 'use strict';
-// Arc-Sim browser mode. Talks to the local JSON API in com.arc.sim.web.WebServer.
+// Arc-Sim browser mode: the desktop window rebuilt in the page, tab for tab, talking to com.arc.sim.web.WebServer.
+// Each tab below follows the matching Swing builder (ArcSimGui.buildFullSweepTab and friends, RocketBuilderPanel,
+// LibraryPanel, DataViewerPanel) so the two stay the same; the rocket previews are the app's own RocketPreviewPanel,
+// drawn on the server.
 
+// ================================================================== basics
 const $ = (id) => document.getElementById(id);
-const el = (tag, attrs = {}, ...kids) => {
+function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === undefined || v === null || v === false) continue;
     if (k === 'class') e.className = v;
+    else if (k === 'style' && typeof v === 'object') Object.assign(e.style, v);
     else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
     else if (k === 'html') e.innerHTML = v;
-    else if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? '' : v);
+    else e.setAttribute(k, v === true ? '' : v);
   }
-  for (const k of kids.flat()) if (k !== null && k !== undefined) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k.nodeType ? k : document.createTextNode(String(k)));
   return e;
-};
-// Motors with several thrust curves show one row per curve; this tells them apart.
-const curveLabel = (m) => `${m.samples ?? '?'} pts${m.certData ? ', cert data' : ''}`;
-// Rounds but stays a number, so sortable table columns still sort numerically.
-const rnd = (v, d) => (typeof v === 'number' && Number.isFinite(v)) ? +v.toFixed(d) : v;
-const fmt = (v, d = 2) => (v === null || v === undefined || Number.isNaN(v)) ? '-' : (typeof v === 'number' ? v.toFixed(d) : String(v));
+}
+const q = (o) => Object.entries(o).filter(([, v]) => v !== '' && v !== null && v !== undefined)
+  .map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
 const store = {
   get: (k, d) => { try { const v = localStorage.getItem('arcsim.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem('arcsim.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
-
-function toast(msg, err = false) {
-  const t = el('div', { class: 'toast' + (err ? ' err' : '') }, msg);
-  document.body.append(t);
-  setTimeout(() => t.remove(), err ? 7000 : 3500);
-}
+const fmt = (v, d = 2) => (v === null || v === undefined || Number.isNaN(v)) ? '-' : (typeof v === 'number' ? v.toFixed(d) : String(v));
+const grp = (n) => Number(n).toLocaleString('en-US');
+const S = { info: null, lib: null, rocket: null, sel: null };
 
 async function api(path, opts = {}) {
   const o = { method: opts.method || (opts.body !== undefined ? 'POST' : 'GET'), headers: {} };
@@ -37,746 +37,1682 @@ async function api(path, opts = {}) {
   }
   const r = await fetch(path, o);
   const type = r.headers.get('Content-Type') || '';
-  if (!type.includes('json')) {
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r;
-  }
+  if (!type.includes('json')) { if (!r.ok) throw new Error('HTTP ' + r.status); return r; }
   const j = await r.json();
-  if (!r.ok) { toast(j.error || ('HTTP ' + r.status), true); throw new Error(j.error); }
+  if (!r.ok) {
+    const err = new Error(j.error || ('HTTP ' + r.status));
+    err.shown = true;
+    if (!opts.quiet) D.message('Error', j.error || ('HTTP ' + r.status), 'err');
+    throw err;
+  }
   return j;
 }
-const q = (o) => Object.entries(o).filter(([, v]) => v !== '' && v !== null && v !== undefined)
-  .map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
+function download(path) { const a = el('a', { href: path, download: '' }); document.body.append(a); a.click(); a.remove(); }
+function logLine(s) { Log.append(s.endsWith('\n') ? s : s + '\n'); }
 
-function download(path) {
-  const a = el('a', { href: path, download: '' });
-  document.body.append(a); a.click(); a.remove();
-}
+// ================================================================== Metal widgets
+const W = {
+  button(text, onclick, opts = {}) {
+    const b = el('button', { class: 'btn' + (opts.primary ? ' primary' : '') + (opts.cls ? ' ' + opts.cls : ''), title: opts.tip, type: 'button' }, text);
+    if (onclick) b.addEventListener('click', (e) => { if (!b.disabled) onclick(e); });
+    if (opts.disabled) b.disabled = true;
+    return b;
+  },
+  tf(cols, value = '', opts = {}) {
+    const i = el('input', { class: 'tf' + (opts.num ? ' num' : ''), type: opts.type || 'text', value, spellcheck: 'false', autocomplete: opts.type === 'password' ? 'new-password' : 'off' });
+    if (cols) i.style.width = (cols * 7 + 10) + 'px';
+    if (opts.grow) i.style.width = '100%';
+    return i;
+  },
+  /** JSpinner with a SpinnerNumberModel. */
+  spin(value, min, max, step, opts = {}) {
+    const dec = opts.decimals ?? (Number.isInteger(step) && Number.isInteger(value) ? 0 : 3);
+    const box = el('span', { class: 'spin' });
+    const inp = el('input', { type: 'text', spellcheck: 'false' });
+    const up = el('b', { class: 'up' }), dn = el('b', { class: 'dn' });
+    box.append(inp, el('span', { class: 'arrows' }, up, dn));
+    box.style.width = (opts.width || 80) + 'px';
+    let v = value;
+    const show = () => { inp.value = Number(v).toLocaleString('en-US', { maximumFractionDigits: dec, minimumFractionDigits: 0 }); };
+    const set = (x, fire = true) => {
+      if (Number.isNaN(x)) { show(); return; }
+      x = Math.max(min, Math.min(max, x));
+      x = dec === 0 ? Math.round(x) : x;
+      const changed = x !== v; v = x; show();
+      if (changed && fire) box.dispatchEvent(new Event('change'));
+    };
+    inp.addEventListener('change', () => set(parseFloat(inp.value.replace(/,/g, ''))));
+    inp.addEventListener('keydown', (e) => { if (e.key === 'ArrowUp') { set(+(v + step).toFixed(10)); e.preventDefault(); } if (e.key === 'ArrowDown') { set(+(v - step).toFixed(10)); e.preventDefault(); } });
+    const hold = (d) => (e) => {
+      if (box.classList.contains('disabled')) return;
+      e.preventDefault(); set(+(v + d).toFixed(10));
+      let t = setTimeout(function rep() { set(+(v + d).toFixed(10)); t = setTimeout(rep, 60); }, 400);
+      const stop = () => { clearTimeout(t); window.removeEventListener('mouseup', stop); };
+      window.addEventListener('mouseup', stop);
+    };
+    up.addEventListener('mousedown', hold(step)); dn.addEventListener('mousedown', hold(-step));
+    Object.defineProperty(box, 'value', { get: () => v, set: (x) => set(+x, false) });
+    box.setValue = (x) => set(+x, true);
+    box.setEnabled = (on) => { box.classList.toggle('disabled', !on); inp.disabled = !on; };
+    show();
+    return box;
+  },
+  /** JComboBox: items are strings or {value, label}. */
+  combo(items, value, opts = {}) {
+    const wrap = el('span', { class: 'combo' + (opts.cls ? ' ' + opts.cls : ''), title: opts.tip });
+    const s = el('select');
+    wrap.append(s);
+    wrap.select = s;
+    wrap.setItems = (list, val) => {
+      s.innerHTML = '';
+      for (const it of list) {
+        const o = typeof it === 'object' ? it : { value: it, label: it };
+        s.append(el('option', { value: o.value, selected: val !== undefined && String(o.value) === String(val) }, o.label));
+      }
+    };
+    wrap.setItems(items, value);
+    if (opts.width) wrap.style.width = opts.width + 'px';
+    if (opts.grow) wrap.style.width = '100%';
+    Object.defineProperty(wrap, 'value', { get: () => s.value, set: (x) => { s.value = x; } });
+    Object.defineProperty(wrap, 'selectedIndex', { get: () => s.selectedIndex, set: (x) => { s.selectedIndex = x; } });
+    wrap.setEnabled = (on) => { s.disabled = !on; wrap.classList.toggle('disabled', !on); };
+    s.addEventListener('change', () => wrap.dispatchEvent(new Event('change')));
+    return wrap;
+  },
+  cb(label, checked = false, opts = {}) {
+    const i = el('input', { type: 'checkbox', checked });
+    const l = el('label', { class: 'cb' + (opts.light ? ' light' : '') + (opts.radio ? ' radio' : ''), title: opts.tip }, i, label);
+    if (opts.radio) { i.type = 'radio'; i.name = opts.radio; }
+    Object.defineProperty(l, 'checked', { get: () => i.checked, set: (x) => { i.checked = !!x; } });
+    l.input = i;
+    l.setEnabled = (on) => { i.disabled = !on; l.classList.toggle('disabled', !on); };
+    i.addEventListener('change', () => l.dispatchEvent(new Event('toggle')));
+    return l;
+  },
+  label: (t, cls) => el('span', { class: cls }, t),
+  hint: (html, wide) => el('div', { class: 'hint' + (wide ? ' wide' : ''), html }),
+  flow: (...kids) => el('div', { class: 'flow' }, ...kids),
+  /** A titled group (TitledBorder). */
+  group(title, ...content) { return el('fieldset', { class: 'tb grp' }, el('legend', {}, title), el('div', { class: 'inner' }, ...content)); },
+  titled(title, ...content) { return el('fieldset', { class: 'tb' }, el('legend', {}, title), ...content); },
+  /** FormBuilder: label/field rows like the app's GridBagLayout forms. */
+  form() {
+    const f = el('div', { class: 'form' });
+    f.row = (label, field) => { f.append(el('span', { class: 'lab' }, label || ''), field); return field; };
+    f.full = (field) => { field.classList.add('full'); f.append(field); return field; };
+    return f;
+  },
+  /** JTable with a row sorter. cols: [{name, w, align}] or names. */
+  table(cols, opts = {}) {
+    const wrap = el('div', { class: 'table' });
+    const t = el('table', { class: 'jt' });
+    const thead = el('thead'), tbody = el('tbody');
+    t.append(thead, tbody); wrap.append(t);
+    let rows = [], sortCol = -1, asc = true, selKey = null;
+    const C = cols.map((c) => typeof c === 'string' ? { name: c } : c);
+    const head = el('tr');
+    C.forEach((c, i) => {
+      const th = el('th', { style: c.w ? { width: c.w + 'px' } : {} }, c.name);
+      th.addEventListener('click', () => { if (opts.sortable === false) return; asc = sortCol === i ? !asc : true; sortCol = i; render(); });
+      head.append(th);
+    });
+    thead.append(head);
+    const cell = (v, c) => {
+      if (c.bool) return el('td', { class: 'c' }, el('span', { class: 'tick' + (v ? ' on' : '') }));
+      const n = typeof v === 'number';
+      return el('td', { class: c.align === 'left' ? '' : (c.align === 'right' || (n && c.align !== 'left') ? 'n' : '') , title: v === null || v === undefined ? '' : String(v) },
+        v === null || v === undefined ? '' : (n && c.dec !== undefined ? v.toFixed(c.dec) : String(v)));
+    };
+    function render() {
+      tbody.innerHTML = '';
+      head.querySelectorAll('th').forEach((th, i) => th.textContent = C[i].name + (i === sortCol ? (asc ? ' ▲' : ' ▼') : ''));
+      let rs = rows.slice();
+      if (sortCol >= 0) rs.sort((a, b) => { const x = a.cells[sortCol], y = b.cells[sortCol]; const c = (typeof x === 'number' && typeof y === 'number') ? x - y : String(x ?? '').localeCompare(String(y ?? ''), undefined, { numeric: true }); return asc ? c : -c; });
+      if (opts.filter) rs = rs.filter(opts.filter);
+      const frag = document.createDocumentFragment();
+      for (const r of rs) {
+        const tr = el('tr', { class: (r.key !== undefined && r.key === selKey ? 'sel' : '') + (opts.highlight && opts.highlight(r) ? ' hl' : '') });
+        r.cells.forEach((v, i) => tr.append(cell(v, C[i] || {})));
+        tr.addEventListener('mousedown', () => { selKey = r.key; tbody.querySelectorAll('tr.sel').forEach((x) => x.classList.remove('sel')); tr.classList.add('sel'); if (opts.onSelect) opts.onSelect(r.item, r); });
+        if (opts.onDblClick) tr.addEventListener('dblclick', () => opts.onDblClick(r.item, r));
+        frag.append(tr);
+      }
+      tbody.append(frag);
+      if (opts.onRender) opts.onRender(rs.length);
+    }
+    wrap.setRows = (rs) => { rows = rs.map((r, i) => ({ key: r.key ?? i, ...r })); if (!rows.some((r) => r.key === selKey)) selKey = null; render(); };
+    wrap.selected = () => { const r = rows.find((x) => x.key === selKey); return r ? r.item : null; };
+    wrap.refresh = render;
+    wrap.setColumns = (cs) => { C.length = 0; cs.forEach((c) => C.push(typeof c === 'string' ? { name: c } : c)); head.innerHTML = ''; C.forEach((c, i) => { const th = el('th', {}, c.name); th.addEventListener('click', () => { asc = sortCol === i ? !asc : true; sortCol = i; render(); }); head.append(th); }); sortCol = -1; };
+    return wrap;
+  },
+  /** JTabbedPane. pages: [[title, element], ...]. */
+  tabs(pages, opts = {}) {
+    const box = el('div', { class: 'tabs', id: opts.id });
+    const strip = el('div', { class: 'tabstrip' }), body = el('div', { class: 'tabbody' });
+    box.append(strip, body);
+    const tabs = [];
+    box.select = (i) => {
+      tabs.forEach((t, j) => { t.tab.classList.toggle('sel', i === j); t.page.classList.toggle('sel', i === j); });
+      if (opts.key) store.set(opts.key, i);
+      if (tabs[i].onShow) tabs[i].onShow();
+      if (opts.onChange) opts.onChange(i);
+      window.dispatchEvent(new Event('resize'));
+    };
+    pages.forEach(([title, content, onShow], i) => {
+      const tab = el('div', { class: 'tab' }, el('span', {}, title));
+      const page = el('div', { class: 'page' }, content);
+      tab.addEventListener('mousedown', () => box.select(i));
+      strip.append(tab); body.append(page);
+      tabs.push({ tab, page, onShow });
+    });
+    box.tabs = tabs;
+    box.select(Math.min(opts.key ? store.get(opts.key, 0) : 0, tabs.length - 1));
+    return box;
+  },
+  /** JSplitPane (one-touch expandable, continuous). weight = share of the first part. */
+  split(first, second, opts = {}) {
+    const vert = opts.horizontal !== true;
+    const box = el('div', { class: 'fill', style: { flexDirection: vert ? 'column' : 'row' } });
+    const div = el('div', { class: 'divider' + (vert ? '' : ' v') }, el('span', { class: 'arrows' }, el('i', { class: 'up' }), el('i', { class: 'down' })));
+    const a = el('div', { class: 'fill', style: { flex: 'none', minHeight: '0', minWidth: '0' } }, first);
+    const b = el('div', { class: 'fill', style: { minHeight: '0', minWidth: '0' } }, second);
+    box.append(a, div, b);
+    let frac = opts.key ? store.get('split.' + opts.key, opts.weight ?? 0.5) : (opts.weight ?? 0.5);
+    let fixed = opts.firstSize ? store.get('splitpx.' + (opts.key || ''), opts.firstSize) : null;
+    const apply = () => {
+      const total = vert ? box.clientHeight : box.clientWidth;
+      if (!total) return;
+      const size = fixed !== null ? fixed : Math.round((total - 9) * frac);
+      a.style[vert ? 'height' : 'width'] = Math.max(0, Math.min(total - 9, size)) + 'px';
+    };
+    new ResizeObserver(apply).observe(box);
+    div.addEventListener('mousedown', (e) => {
+      if (e.target.tagName === 'I') return;
+      e.preventDefault();
+      const r0 = box.getBoundingClientRect();
+      const move = (ev) => {
+        const total = vert ? box.clientHeight : box.clientWidth;
+        const pos = vert ? ev.clientY - r0.top : ev.clientX - r0.left;
+        if (fixed !== null) fixed = Math.max(0, Math.min(total - 9, pos)); else frac = Math.max(0, Math.min(1, pos / (total - 9)));
+        apply();
+      };
+      const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); if (opts.key) { store.set('split.' + opts.key, frac); if (fixed !== null) store.set('splitpx.' + opts.key, fixed); } };
+      window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+    });
+    const [i1, i2] = div.querySelectorAll('i');
+    i1.addEventListener('click', () => { if (fixed !== null) fixed = 0; else frac = frac >= 0.999 ? (opts.weight ?? 0.5) : 0; apply(); });
+    i2.addEventListener('click', () => { if (fixed !== null) fixed = 100000; else frac = frac <= 0.001 ? (opts.weight ?? 0.5) : 1; apply(); });
+    return box;
+  },
+};
 
-// ------------------------------------------------------------------ dialog
-function dialog(title, body, okText = 'OK') {
-  return new Promise((resolve) => {
-    const d = $('dlg');
-    $('dlgTitle').textContent = title;
-    const b = $('dlgBody'); b.innerHTML = ''; b.append(body);
-    $('dlgOk').textContent = okText;
-    d.onclose = () => resolve(d.returnValue === 'ok');
-    d.showModal();
+// ------------------------------------------------------------------ tooltips (ToolTipManager: 750 ms, Ocean colours)
+(() => {
+  let timer = null, tip = null, target = null;
+  const hide = () => { clearTimeout(timer); if (tip) tip.remove(); tip = null; };
+  document.addEventListener('mouseover', (e) => {
+    const t = e.target.closest('[title],[data-tip]');
+    if (!t || t === target) return;
+    if (t.hasAttribute('title')) { const s = t.getAttribute('title'); t.removeAttribute('title'); if (s) t.dataset.tip = s; }
+    hide(); target = t;
+    if (!t.dataset.tip) return;
+    timer = setTimeout(() => {
+      tip = el('div', { class: 'tip' }, t.dataset.tip);
+      document.body.append(tip);
+      const r = t.getBoundingClientRect();
+      let x = e.clientX, y = r.bottom + 4;
+      if (x + tip.offsetWidth > innerWidth - 4) x = innerWidth - tip.offsetWidth - 4;
+      if (y + tip.offsetHeight > innerHeight - 4) y = r.top - tip.offsetHeight - 4;
+      tip.style.left = x + 'px'; tip.style.top = y + 'px';
+    }, 750);
   });
+  document.addEventListener('mouseout', (e) => { if (target && !target.contains(e.relatedTarget)) { target = null; hide(); } });
+  document.addEventListener('mousedown', hide);
+})();
+
+// ------------------------------------------------------------------ popup menus (JPopupMenu / JMenu)
+const Menu = {
+  open: null,
+  show(x, y, items, owner) {
+    Menu.close();
+    const stack = [];
+    const build = (list, px, py, level) => {
+      const p = el('div', { class: 'popup' });
+      for (const it of list) {
+        if (it === '-') { p.append(el('div', { class: 'sep' })); continue; }
+        const row = el('div', { class: 'item' + (it.disabled ? ' disabled' : '') + (it.sub ? ' sub' : ''), title: it.tip }, it.label);
+        row.addEventListener('mouseenter', () => {
+          while (stack.length > level + 1) stack.pop().remove();
+          p.querySelectorAll('.item.open').forEach((x) => x.classList.remove('open'));
+          if (it.sub) { row.classList.add('open'); const r = row.getBoundingClientRect(); stack.push(build(it.sub, r.right - 2, r.top - 2, level + 1)); }
+        });
+        row.addEventListener('mouseup', () => { if (it.sub || it.disabled) return; Menu.close(); it.action && it.action(); });
+        p.append(row);
+      }
+      document.body.append(p);
+      const w = p.offsetWidth, h = p.offsetHeight;
+      p.style.left = Math.min(px, innerWidth - w - 2) + 'px';
+      p.style.top = Math.max(0, Math.min(py, innerHeight - h - 2)) + 'px';
+      return p;
+    };
+    stack.push(build(items, x, y, 0));
+    Menu.open = { stack, owner };
+    Menu.shownAt = Date.now();
+    if (owner) owner.classList.add('open');
+  },
+  below(anchor, items) { const r = anchor.getBoundingClientRect(); Menu.show(r.left, r.bottom, items, anchor.classList.contains('menu') ? anchor : null); },
+  close() { if (!Menu.open) return; Menu.open.stack.forEach((p) => p.remove()); if (Menu.open.owner) Menu.open.owner.classList.remove('open'); Menu.open = null; },
+};
+document.addEventListener('mousedown', (e) => { if (Menu.open && Date.now() - Menu.shownAt > 60 && !e.target.closest('.popup') && !e.target.closest('#menubar .menu')) Menu.close(); });
+
+// ------------------------------------------------------------------ dialogs (JOptionPane)
+const D = {
+  /** A modal dialog. buttons: [label, ...]; resolves with the index pressed (or -1 when closed). */
+  show(title, content, buttons = ['OK'], opts = {}) {
+    return new Promise((resolve) => {
+      const back = el('div', { class: 'modal' });
+      const btns = buttons.map((b, i) => W.button(b, () => done(i)));
+      const dlg = el('div', { class: 'dlg', style: opts.width ? { width: opts.width + 'px' } : {} },
+        el('div', { class: 'title' }, el('span', { class: 'x', onclick: () => done(-1) }), title),
+        el('div', { class: 'body' }, opts.icon ? el('div', { class: 'icon ' + opts.icon }) : null, el('div', { class: 'msg', style: { flex: '1', minWidth: '0' } }, content)),
+        el('div', { class: 'buttons' }, ...btns));
+      back.append(dlg); document.body.append(back);
+      const key = (e) => { if (e.key === 'Escape') done(-1); if (e.key === 'Enter' && !(e.target.tagName === 'TEXTAREA')) { e.preventDefault(); done(opts.enter ?? (buttons.length - 1)); } };
+      document.addEventListener('keydown', key);
+      function done(i) { if (opts.validate && i >= 0 && opts.validate(i) === false) return; document.removeEventListener('keydown', key); back.remove(); resolve(i); }
+      const f = dlg.querySelector('input,textarea,select'); if (f) setTimeout(() => f.focus(), 0); else btns[btns.length - 1].focus();
+    });
+  },
+  message(title, msg, kind = 'info') {
+    const body = typeof msg === 'string' ? el('div', { style: { whiteSpace: 'pre-wrap', maxWidth: '560px' } }, msg) : msg;
+    return D.show(title, body, ['OK'], { icon: kind });
+  },
+  async confirm(title, msg, buttons = ['Cancel', 'OK'], kind = 'q') {
+    return D.show(title, el('div', { style: { whiteSpace: 'pre-wrap', maxWidth: '560px' } }, msg), buttons, { icon: kind });
+  },
+  async input(title, prompt, def = '') {
+    const f = W.tf(28, def ?? ''); f.style.width = '100%';
+    const i = await D.show(title, el('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', minWidth: '300px' } }, el('div', { html: prompt }), f), ['Cancel', 'OK'], { icon: 'q' });
+    return i === 1 ? f.value : null;
+  },
+};
+
+// ================================================================== persistence like bindPersistentText / Spinner / Check
+const P = {
+  text(key, input) { const v = store.get('f.' + key, null); if (v !== null && v !== '') input.value = v; input.addEventListener('input', () => store.set('f.' + key, input.value)); input.addEventListener('change', () => store.set('f.' + key, input.value)); return input; },
+  spin(key, s) { const v = store.get('f.' + key, null); if (v !== null) s.value = v; s.addEventListener('change', () => store.set('f.' + key, s.value)); return s; },
+  check(key, c) { const v = store.get('f.' + key, null); if (v !== null) c.checked = v; c.addEventListener('toggle', () => store.set('f.' + key, c.checked)); return c; },
+  combo(key, c) { const v = store.get('f.' + key, null); if (v !== null) c.value = v; c.addEventListener('change', () => store.set('f.' + key, c.value)); return c; },
+};
+
+// ================================================================== the log (redirectSystemStreamsToLog)
+const Log = {
+  from: 0,
+  append(text) { const p = $('log'); const atEnd = p.scrollTop + p.clientHeight >= p.scrollHeight - 4; p.append(text); if (p.textContent.length > 600000) p.textContent = p.textContent.slice(-400000); if (atEnd) p.scrollTop = p.scrollHeight; },
+  async start() {
+    try { const r = await api('/api/log?from=0', { quiet: true }); Log.from = r.end; } catch { /* offline */ }
+    Log.append('ARC Rocket Simulation Toolkit ready. Pick a tab, fill in the form, and click Run.\n');
+    setInterval(Log.poll, 700);
+  },
+  async poll() {
+    try { const r = await api('/api/log?' + q({ from: Log.from }), { quiet: true }); if (r.log) Log.append(r.log); Log.from = r.end; } catch { /* retry */ }
+  },
+};
+
+// ================================================================== jobs (JobsPanel + status bar)
+const Jobs = {
+  watchers: new Map(),
+  atOnce: null,
+  /** Starts a job and calls back as it runs: onUpdate(job) every poll, onDone(job) once. */
+  async start(path, body, onUpdate, onDone) {
+    const j = await api(path, { body });
+    if (j.id !== undefined) Jobs.watchers.set(j.id, { onUpdate, onDone, done: false });
+    Jobs.poll();
+    return j;
+  },
+  async poll() {
+    let s;
+    try { s = await api('/api/jobs/status', { quiet: true }); } catch { return; }
+    $('summary').textContent = s.summary;
+    $('cancelAll').disabled = !(s.jobs || []).some((j) => j.state === 'running' || j.state === 'queued');
+    if (Jobs.atOnce && document.activeElement !== Jobs.atOnce.querySelector('input')) Jobs.atOnce.value = s.atOnce;
+    Jobs.render(s.jobs || []);
+    for (const [id, w] of Jobs.watchers) {
+      let j = (s.jobs || []).find((x) => x.id === id);
+      if (!j && s.id === id) j = s;
+      if (!j) { try { j = await api('/api/jobs/job?id=' + id, { quiet: true }); } catch { j = null; } }
+      if (!j || j.gone) { Jobs.watchers.delete(id); continue; }
+      if (w.onUpdate) w.onUpdate(j);
+      if (!w.done && !['queued', 'running'].includes(j.state)) { w.done = true; Jobs.watchers.delete(id); if (w.onDone) w.onDone(j); }
+    }
+  },
+  render(list) {
+    const box = $('jobrows');
+    box.style.display = list.length ? 'block' : 'none';
+    box.innerHTML = '';
+    const colors = { queued: '#808080', running: '#1f5fa8', done: '#2e7d32', stopped: '#9a6a00', failed: '#b01c2e' };
+    const names = { queued: 'Queued', running: 'Running', done: 'Done', stopped: 'Stopped', failed: 'Failed' };
+    for (const j of list) {
+      const pct = j.total > 0 ? Math.max(0, Math.min(100, 100 * j.processed / j.total)) : 0;
+      let text = 'waiting for a free slot';
+      if (j.state === 'running') text = j.stopping ? 'stopping at the next safe checkpoint...' : (j.total > 0 ? `${grp(j.processed)} / ${grp(j.total)}  (${pct.toFixed(0)}%)` : 'starting');
+      else if (j.state === 'done') text = 'complete';
+      else if (j.state !== 'queued') text = (j.error || j.state).length > 60 ? (j.error || j.state).slice(0, 57) + '...' : (j.error || j.state);
+      const bar = el('span', { class: 'pbar' + (j.state === 'running' && !(j.total > 0) ? ' ind' : '') }, el('i', { style: { width: (j.state === 'done' ? 100 : pct) + '%' } }), el('span', {}, text));
+      const time = j.state === 'running' ? `elapsed ${j.elapsed}${j.eta ? '   ETA ' + j.eta : ''}` : (j.elapsed && j.state !== 'queued' ? 'took ' + j.elapsed : ' ');
+      const active = j.state === 'queued' || j.state === 'running';
+      const b = W.button(active ? 'Cancel' : 'Dismiss', async () => { await api(active ? '/api/jobs/cancel' : '/api/jobs/dismiss', { body: { id: j.id } }); Jobs.poll(); }, { cls: 'small' });
+      if (j.stopping) b.disabled = true;
+      box.append(el('div', { class: 'jrow' }, el('span', { class: 'jstate', style: { color: colors[j.state] } }, names[j.state] || j.state),
+        el('span', { class: 'jname', title: j.name }, `${j.tag}  ${j.name}`), bar, el('span', { class: 'jtime' }, time), b));
+    }
+  },
+};
+
+// ================================================================== file pickers (JFileChooser, inside the Arc-Sim folder)
+async function chooseFile(title, exts, opts = {}) {
+  const files = await api('/api/files?' + q({ dir: '.' }));
+  let list = files.filter((f) => !exts || exts.some((x) => f.name.toLowerCase().endsWith('.' + x)));
+  let picked = null;
+  const t = W.table([{ name: 'Name' }, { name: 'Folder' }, { name: 'Modified', w: 150 }], {
+    onSelect: (f) => { picked = f; name.value = f.path; },
+    onDblClick: (f) => { picked = f; name.value = f.path; dlgOk(); },
+  });
+  t.style.height = '320px';
+  const name = W.tf(0, opts.current || ''); name.style.width = '100%';
+  if (opts.dirs) {
+    const dirs = new Set(['OpenRocket']);
+    files.forEach((f) => { const p = f.path.split('/'); p.pop(); for (let i = 1; i <= p.length; i++) dirs.add(p.slice(0, i).join('/')); });
+    list = [...dirs].filter(Boolean).sort().map((d) => ({ path: d, name: d.split('/').pop(), folder: d.split('/').slice(0, -1).join('/'), modified: null }));
+  }
+  t.setRows(list.map((f) => ({ item: f, cells: [f.name, f.path.split('/').slice(0, -1).join('/') || '.', f.modified ? new Date(f.modified).toLocaleString() : ''] })));
+  const up = el('input', { type: 'file', accept: exts ? exts.map((x) => '.' + x).join(',') : '', style: { display: 'none' }, multiple: !!opts.multiple });
+  up.addEventListener('change', async () => {
+    const out = [];
+    for (const f of up.files) {
+      const r = await api('/api/files/upload?' + q({ name: f.name, folder: opts.uploadFolder || 'OpenRocket/Uploads' }), { body: await f.arrayBuffer(), raw: true });
+      out.push(r.path);
+    }
+    if (out.length) { name.value = out[0]; picked = { path: out[0] }; logLine('Uploaded ' + out.join(', ')); dlgOk(); }
+  });
+  let dlgOk = () => {};
+  const content = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', width: '720px' } },
+    el('div', { class: 'flow' }, 'Look in: ', el('b', {}, S.info && S.info.remote ? 'OpenRocket and motors (shared link)' : 'the Arc-Sim folder'), el('span', { style: { flex: 1 } }),
+      opts.dirs ? null : W.button('Upload from this computer...', () => up.click())), t,
+    el('div', { class: 'row' }, el('span', {}, opts.dirs ? 'Folder name:' : 'File name:'), el('span', { class: 'grow' }, name)), up);
+  const p = new Promise((resolve) => {
+    D.show(title, content, ['Cancel', opts.okText || 'Open'], {}).then((i) => resolve(i === 1 ? (name.value.trim() || null) : null));
+    dlgOk = () => { const b = document.querySelectorAll('.dlg .buttons .btn'); b[b.length - 1].click(); };
+  });
+  return p;
 }
 
-// ------------------------------------------------------------------ state
-const S = { rocket: null, sel: null, lib: null, info: null, files: [], lastSweep: null, lastWeatherKey: null };
+/** FormBuilder.addFileRow: text field, Browse..., and for .ork files the "ARC designs" menu. */
+function fileRow(field, ext, opts = {}) {
+  const row = el('div', { class: 'row' }, el('span', { class: 'grow' }, field));
+  field.style.width = '100%';
+  const buttons = el('div', { class: 'flow g4 nowrap' });
+  buttons.append(W.button('Browse...', async () => { const f = await chooseFile(opts.title || 'Open', ext ? [ext] : null, { current: field.value }); if (f) { field.value = f; field.dispatchEvent(new Event('change')); } }));
+  if (ext === 'ork') {
+    const arc = W.button('ARC designs ▾', null, { tip: 'Use a bundled ARC rocket: the V2 CAD template or one of the CSW designs MOD1E to MOD3C' });
+    arc.addEventListener('mousedown', async (e) => {
+      e.preventDefault();
+      const designs = await api('/api/designs');
+      const items = designs.map((d) => ({ label: d.id + ' - ' + d.title, tip: d.summary + ' ' + d.motors, action: async () => { const r = await api('/api/designs/' + d.id); field.value = r.path; field.dispatchEvent(new Event('change')); } }));
+      items.push('-');
+      for (const m of S.info.printMaterials) items.push({ label: 'ARC V2 CAD template, ' + m.label, action: async () => { const r = await api('/api/designs/template', { body: { material: m.id } }); field.value = r.path; field.dispatchEvent(new Event('change')); Previews.refreshAll(); } });
+      const r = arc.getBoundingClientRect(); Menu.show(r.left, r.bottom, items);
+    });
+    buttons.append(arc);
+  }
+  row.append(buttons);
+  row.buttons = buttons;
+  return row;
+}
+function dirRow(field) {
+  const row = el('div', { class: 'row' }, el('span', { class: 'grow' }, field));
+  field.style.width = '100%';
+  row.append(el('div', { class: 'flow g4' }, W.button('Browse...', async () => { const f = await chooseFile('Choose a folder', null, { dirs: true, current: field.value, okText: 'Choose' }); if (f) { field.value = f; field.dispatchEvent(new Event('change')); } })));
+  return row;
+}
+function axisRow(min, max, count) {
+  return el('div', { class: 'flow g4' }, min, 'to', max, 'at', count, 'steps');
+}
 
-// ------------------------------------------------------------------ tabs
-document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => {
-  document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + b.dataset.tab));
-  store.set('tab', b.dataset.tab);
-  if (b.dataset.tab === 'data') refreshFiles();
-}));
-document.querySelectorAll('#libTabs button').forEach((b) => b.addEventListener('click', () => {
-  document.querySelectorAll('#libTabs button').forEach((x) => x.classList.toggle('active', x === b));
-  document.querySelectorAll('.lib').forEach((t) => t.classList.toggle('active', t.id === 'lib-' + b.dataset.lib));
-}));
+// ================================================================== rocket previews (RocketPreviewPanel on the server)
+const Previews = {
+  all: [],
+  id: () => 'v' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36),
+  /** A preview box; masses = show point masses (Rocket Builder). */
+  make(height, masses) {
+    const id = Previews.id();
+    const img = el('img', { draggable: 'false', alt: '' });
+    const cad = W.cb('ARC V2 CAD model', S.info.meshUsesCad, { light: true, tip: 'On: show and export the ARC V2 CAD model. Off: the generated body-of-revolution mesh.' });
+    const mat = W.combo(S.info.printMaterials.map((m) => ({ value: m.id, label: m.label })), S.info.printMaterial, { tip: 'Print material: sets the printed mass shown here and the template New Rocket starts from.', cls: 'dark' });
+    const box = el('div', { class: 'preview', style: { height: height + 'px' } }, img, el('div', { class: 'overlay' }, cad, mat));
+    if (S.info.remote) { cad.setEnabled(false); mat.setEnabled(false); }
+    cad.addEventListener('toggle', async () => { await api('/api/prefs', { body: { meshUsesCad: cad.checked } }); S.info.meshUsesCad = cad.checked; Previews.syncControls(); Previews.refreshAll(); });
+    mat.addEventListener('change', async () => { await api('/api/prefs', { body: { printMaterial: mat.value } }); S.info.printMaterial = mat.value; Previews.syncControls(); Previews.refreshAll(); });
+    let pending = false, again = false;
+    const refresh = () => {
+      if (!box.isConnected || !box.offsetParent) return;
+      if (pending) { again = true; return; }
+      const w = box.clientWidth, h = box.clientHeight; if (w < 20 || h < 20) return;
+      pending = true;
+      const next = new Image();
+      next.onload = next.onerror = () => { pending = false; if (next.naturalWidth) img.src = next.src; if (again) { again = false; refresh(); } };
+      next.src = `/api/view/${id}.png?` + q({ w, h, s: Math.min(2, window.devicePixelRatio || 1), masses: masses ? 1 : 0, t: Date.now() });
+    };
+    let chain = Promise.resolve();
+    const send = (type, e, extra = {}) => {
+      const r = img.getBoundingClientRect();
+      const body = JSON.stringify({ type, x: Math.round(e.clientX - r.left), y: Math.round(e.clientY - r.top), button: e.button, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey, meta: e.metaKey, clicks: e.detail || 1, ...extra });
+      chain = chain.then(() => fetch(`/api/view/${id}/event`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })).catch(() => {});
+      return chain;
+    };
+    let dragging = false, lastMove = 0;
+    img.addEventListener('mousedown', (e) => {
+      e.preventDefault(); dragging = true; send('press', e);
+      const move = (ev) => { const now = Date.now(); if (now - lastMove < 30) return; lastMove = now; send('drag', ev, { button: e.button }).then(refresh); };
+      const up = (ev) => { dragging = false; window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); send('release', ev).then(refresh); };
+      window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+    });
+    img.addEventListener('contextmenu', (e) => e.preventDefault());
+    img.addEventListener('dblclick', (e) => send('click', e, { clicks: 2 }).then(refresh));
+    img.addEventListener('wheel', (e) => { e.preventDefault(); send('wheel', e, { delta: e.deltaY > 0 ? 1 : -1 }).then(() => setTimeout(refresh, 20)); }, { passive: false });
+    new ResizeObserver(() => refresh()).observe(box);
+    const p = { id, box, refresh, cad, mat,
+      async load(body) { const r = await api(`/api/view/${id}/rocket`, { body: { ...body, masses: !!masses } }); refresh(); return r; },
+      async clear() { await api(`/api/view/${id}/clear`, { body: { masses: !!masses } }); refresh(); } };
+    Previews.all.push(p);
+    setTimeout(refresh, 0);
+    return p;
+  },
+  refreshAll() { Previews.all.forEach((p) => p.refresh()); },
+  syncControls() { Previews.all.forEach((p) => { p.cad.checked = S.info.meshUsesCad; p.mat.value = S.info.printMaterial; }); },
+};
 
-// ------------------------------------------------------------------ units
+/** LeaderboardPanel: "#", score, apogee, flight time, conditions. */
+function leaderboard(title, scoreLabel) {
+  const t = W.table([{ name: '#', w: 40 }, { name: scoreLabel }, { name: 'Apogee (m)' }, { name: 'Flight time (s)' }, { name: 'Conditions', w: null }], { sortable: false });
+  const fs = W.titled(title, t);
+  fs.classList.add('fill');
+  fs.style.minHeight = '90px';
+  fs.update = (rows) => t.setRows((rows || []).map((r) => ({ cells: [r.rank, r.score.toFixed(2), r.apogeeM.toFixed(2), r.flightTimeS.toFixed(2), r.detail] })));
+  fs.clear = () => t.setRows([]);
+  // JTable column widths: 40 / 90 / 100 / 110 / 420 preferred, the rest shared out like AUTO_RESIZE_SUBSEQUENT_COLUMNS.
+  const cols = t.querySelectorAll('th');
+  [null, '19%', '19%', '19%', null].forEach((w, i) => { if (w) cols[i].style.width = w; });
+  fs.update([]);
+  return fs;
+}
+
+/** RocketOptionsPanel: "Rocket options (blank = as saved in the .ork)". */
+function rocketOptions(prefix) {
+  const saved = store.get('opts.' + prefix, {});
+  const motor = W.tf(16, saved.motor || ''), delay = W.tf(4, saved.delayS ?? '');
+  const payload = W.combo([], ''), chute = W.combo([], ''), cord = W.combo([], ''), print = W.combo([], '');
+  payload.style.width = '100%'; chute.style.width = '100%';
+  const cordLen = W.tf(4, saved.cordLengthM ?? ''), ballast = W.tf(5, saved.ballastG ?? '');
+  const overrides = W.cb('also replace mass overrides', !!saved.printReplacesOverrides);
+  const pick = W.button('Pick motor...', async () => { const m = await pickMotor(motor.value); if (m) { motor.value = m.manufacturerShort + '|' + m.designation; if (delay.value === '' && m.delays && m.delays.length) delay.value = m.delays[0]; save(); } });
+  const reset = W.button('Reset', () => { motor.value = ''; delay.value = ''; payload.value = ''; chute.value = ''; cord.value = ''; cordLen.value = ''; ballast.value = ''; print.value = ''; overrides.checked = false; save(); });
+  const f = W.form();
+  f.row('Motor:', el('div', { class: 'flow g4' }, motor, pick, 'delay (s):', delay, reset));
+  f.row('Payload:', payload);
+  f.row('Parachute:', chute);
+  f.row('Shock cord:', el('div', { class: 'flow g4' }, cord, 'length (m):', cordLen));
+  f.row('Ballast (g):', el('div', { class: 'flow g4' }, ballast, 'total, split over the ballast components'));
+  f.row('Print profile:', el('div', { class: 'flow g4' }, print, overrides));
+  const box = W.titled('Rocket options (blank = as saved in the .ork)', f);
+  const fill = () => {
+    const lib = S.lib; if (!lib) return;
+    const s = store.get('opts.' + prefix, {});
+    const none = { value: '', label: '(as in the .ork)' };
+    payload.setItems([none, ...lib.payloads.map((x) => ({ value: x.id, label: `${x.name} (${fmt(x.totalMassKg * 1000, 1)} g)` }))], s.payload || '');
+    chute.setItems([none, ...lib.parachutes.map((x) => ({ value: x.id, label: x.label + (x.massKg ? `, ${fmt(x.massKg * 1000, 1)} g` : '') }))], s.parachute || '');
+    cord.setItems([none, ...lib.cords.map((x) => ({ value: x.id, label: `${x.name} (${fmt(x.gramsPerMetre, 2)} g/m)` }))], s.cord || '');
+    print.setItems([none, ...lib.printProfiles.map((x) => ({ value: x.id, label: x.name }))], s.printProfile || '');
+    cord.style.width = '300px'; print.style.width = '300px';
+  };
+  const read = () => {
+    const o = {};
+    if (motor.value.trim()) o.motor = motor.value.trim();
+    if (delay.value.trim()) o.delayS = parseFloat(delay.value);
+    if (payload.value) o.payload = payload.value;
+    if (chute.value) o.parachute = chute.value;
+    if (cord.value) o.cord = cord.value;
+    if (cordLen.value.trim()) o.cordLengthM = parseFloat(cordLen.value);
+    if (ballast.value.trim()) o.ballastG = parseFloat(ballast.value);
+    if (print.value) o.printProfile = print.value;
+    if (overrides.checked) o.printReplacesOverrides = true;
+    return o;
+  };
+  const save = () => store.set('opts.' + prefix, read());
+  [motor, delay, cordLen, ballast].forEach((x) => x.addEventListener('input', save));
+  [payload, chute, cord, print].forEach((x) => x.addEventListener('change', save));
+  overrides.addEventListener('toggle', save);
+  box.read = read; box.fill = fill;
+  OptionPanels.push(box);
+  fill();
+  return box;
+}
+const OptionPanels = [];
+
+/** SiteSelector: preset combo + lat/lon/alt + Use Current Location. */
+function siteSelector(prefix) {
+  const sites = S.info.sites;
+  const combo = W.combo([...sites.map((s) => ({ value: s.id, label: s.label })), { value: 'CUSTOM', label: 'Custom...' }], sites[0].id);
+  combo.style.width = '275px';
+  const lat = W.spin(39.0, -90, 90, 0.0001, { decimals: 5, width: 90 }), lon = W.spin(-76.1, -180, 180, 0.0001, { decimals: 5, width: 90 }), alt = W.spin(100, -500, 10000, 1, { decimals: 0, width: 70 });
+  const locate = W.button('Use Current Location', async () => {
+    locate.disabled = true; locate.textContent = 'Locating...';
+    try { const r = await api('/api/location', { quiet: true }); combo.value = 'CUSTOM'; lat.value = r.lat; lon.value = r.lon; alt.value = r.altM; sync(); }
+    catch (e) { logLine('Could not resolve current location: ' + e.message); D.message('Location unavailable', 'Could not resolve current location:\n' + e.message, 'warn'); }
+    finally { locate.disabled = false; locate.textContent = 'Use Current Location'; }
+  }, { tip: "Resolve this machine's current position (on-device fix if available, otherwise an IP-geolocation approximation) and fill it in as a Custom site." });
+  const sync = () => {
+    const custom = combo.value === 'CUSTOM';
+    [lat, lon, alt].forEach((s) => s.setEnabled(custom));
+    const p = sites.find((s) => s.id === combo.value);
+    if (p) { lat.value = p.lat; lon.value = p.lon; alt.value = p.altM; }
+    store.set('site.' + prefix, { id: combo.value, lat: lat.value, lon: lon.value, alt: alt.value });
+  };
+  const sv = store.get('site.' + prefix, null);
+  if (sv) { combo.value = sv.id; if (sv.id === 'CUSTOM') { lat.value = sv.lat; lon.value = sv.lon; alt.value = sv.alt; } }
+  combo.addEventListener('change', sync);
+  [lat, lon, alt].forEach((s) => s.addEventListener('change', () => store.set('site.' + prefix, { id: combo.value, lat: lat.value, lon: lon.value, alt: alt.value })));
+  sync();
+  if (sv && sv.id === 'CUSTOM') { lat.value = sv.lat; lon.value = sv.lon; alt.value = sv.alt; }
+  const box = el('div', { class: 'flow' }, combo, 'lat:', lat, 'lon:', lon, 'alt(m):', alt, locate);
+  box.site = () => combo.value === 'CUSTOM' ? { id: 'CUSTOM', label: 'Custom site', lat: lat.value, lon: lon.value, altM: alt.value } : combo.value;
+  box.coords = () => combo.value === 'CUSTOM' ? { lat: lat.value, lon: lon.value } : sites.find((s) => s.id === combo.value);
+  return box;
+}
+
+/** MultiSiteSelector: MDRA, SPAAR and Custom check boxes. */
+function multiSiteSelector() {
+  const sites = S.info.sites;
+  const saved = store.get('sweep.sites2', { MDRA_SOD_FARM: true, SPAAR_LANCASTER: true, CUSTOM: false, lat: 39.0, lon: -76.1, alt: 100 });
+  const boxes = sites.map((s) => { const c = W.cb(s.label, saved[s.id] !== false); c.siteId = s.id; return c; });
+  const custom = W.cb('Custom...', !!saved.CUSTOM);
+  const lat = W.spin(saved.lat ?? 39.0, -90, 90, 0.0001, { decimals: 5, width: 90 }), lon = W.spin(saved.lon ?? -76.1, -180, 180, 0.0001, { decimals: 5, width: 90 }), alt = W.spin(saved.alt ?? 100, -500, 10000, 1, { decimals: 0, width: 70 });
+  const save = () => { const o = { CUSTOM: custom.checked, lat: lat.value, lon: lon.value, alt: alt.value }; boxes.forEach((b) => { o[b.siteId] = b.checked; }); store.set('sweep.sites2', o); };
+  const en = () => [lat, lon, alt].forEach((s) => s.setEnabled(custom.checked));
+  custom.addEventListener('toggle', () => { en(); save(); });
+  boxes.forEach((b) => b.addEventListener('toggle', save));
+  [lat, lon, alt].forEach((s) => s.addEventListener('change', save));
+  en();
+  const locate = W.button('Use Current Location', async () => {
+    locate.disabled = true; locate.textContent = 'Locating...';
+    try { const r = await api('/api/location', { quiet: true }); custom.checked = true; en(); lat.value = r.lat; lon.value = r.lon; alt.value = r.altM; save(); }
+    catch (e) { logLine('Could not resolve current location: ' + e.message); D.message('Location unavailable', 'Could not resolve current location:\n' + e.message, 'warn'); }
+    finally { locate.disabled = false; locate.textContent = 'Use Current Location'; }
+  }, { tip: "Resolve this machine's current position (on-device fix if available, otherwise an IP-geolocation approximation), check Custom, and fill it in." });
+  const box = el('div', { class: 'flow' }, ...boxes, custom, 'lat:', lat, 'lon:', lon, 'alt(m):', alt, locate);
+  box.sites = () => { const out = boxes.filter((b) => b.checked).map((b) => b.siteId); if (custom.checked) out.push({ id: 'CUSTOM', label: 'Custom site', lat: lat.value, lon: lon.value, altM: alt.value }); return out; };
+  box.specs = () => { const out = boxes.filter((b) => b.checked).map((b) => b.siteId); if (custom.checked) out.push(`CUSTOM:${lat.value}|${lon.value}|${alt.value}`); return out; };
+  box.setSites = (list) => {
+    boxes.forEach((b) => { b.checked = false; }); custom.checked = false;
+    for (const s of list) { const b = boxes.find((x) => x.siteId === s.id); if (b) b.checked = true; else { custom.checked = true; lat.value = s.lat; lon.value = s.lon; alt.value = s.altM; } }
+    en(); save();
+  };
+  return box;
+}
+
+/** Inspect Rocket: fills the ballast / parachute / fin set combos and the preview. */
+function inspector(field, preview, engineName) {
+  const ballast = W.combo([], ''), chute = W.combo([], ''), fins = W.combo([], '');
+  [ballast, chute, fins].forEach((c) => { c.setEnabled(false); c.style.width = '100%'; });
+  const state = { inspected: null };
+  const button = W.button('Inspect Rocket', async () => {
+    const path = field.value.trim();
+    if (!path) return D.message('Missing input', 'Please choose a rocket .ork file.', 'warn');
+    let r;
+    try { r = await api('/api/inspect', { body: { path, view: preview.id }, quiet: true }); } catch (e) { return D.message('Error', 'Could not inspect rocket: ' + e.message, 'err'); }
+    preview.refresh();
+    ballast.setItems(r.masses.map((x) => ({ value: x.id, label: x.label })), r.ballast);
+    chute.setItems(r.parachutes.map((x) => ({ value: x.id, label: x.label })), r.parachute);
+    fins.setItems(r.fins.map((x) => ({ value: x.id, label: x.label })), r.finSet);
+    ballast.setEnabled(r.masses.length > 0); chute.setEnabled(r.parachutes.length > 0); fins.setEnabled(r.fins.length > 0);
+    state.inspected = path;
+    logLine(engineName === 2
+      ? `Inspected ${r.file}: found ${r.masses.length} mass component(s), ${r.parachutes.length} parachute(s), ${r.fins.length} trapezoidal fin set(s). Defaults pre-selected -- override any of them below if the guess is wrong.`
+      : `Inspected ${r.file}: found ${r.masses.length} mass component(s), ${r.parachutes.length} parachute(s), ${r.fins.length} trapezoidal fin set(s).`);
+    if (!r.fins.length) logLine(engineName === 2 ? "WARNING: no trapezoidal fin sets found -- Engine 2 needs one to drive fin height/sweep. If your fins are a different shape (freeform/elliptical), this engine can't solve fin geometry for this rocket."
+      : 'WARNING: no trapezoidal fin sets found -- Engine 3 needs one, same as Engine 2.');
+  });
+  return { button, ballast, chute, fins, state,
+    selection: () => ({ ballast: ballast.value || null, parachute: chute.value || null, finSet: fins.value || null }) };
+}
+
+function requireFile(field, label) {
+  const p = field.value.trim();
+  if (!p) { D.message('Missing input', 'Please choose a ' + label + '.', 'warn'); return null; }
+  return p;
+}
+
+// ================================================================== Engine 1: Full Factorial Sweep (buildFullSweepTab)
+function engine1Tab() {
+  const ork = P.text('engine1.orkFile', W.tf(0, ''));
+  const config = P.text('engine1.configFile', W.tf(0, 'sweep_grid.properties'));
+  const outDir = P.text('engine1.outDir', W.tf(0, ''));
+  const force = W.cb('Force run even if over the safety cap');
+  const resume = W.tf(0, '0'); resume.style.width = '100%';
+  const AX = [['windAvg', 'Wind avg (m/s):', 0, 22, 45, 0.5], ['windStdDev', 'Wind std dev (m/s):', 0, 6, 7, 0.5], ['turbulencePct', 'Turbulence intensity (%):', 0, 60, 7, 1.0],
+    ['windDir', 'Wind direction (deg):', 0, 350, 36, 5.0], ['temp', 'Temperature (C):', -10, 40, 11, 1.0], ['pressure', 'Pressure (mbar):', 970, 1030, 7, 1.0], ['rodAngle', 'Launch rod angle (deg):', 0, 6, 3, 0.5]];
+  const savedAxes = store.get('engine1.axes', {});
+  const axes = AX.map(([key, label, mn, mx, n, step]) => {
+    const s = savedAxes[key] || {};
+    const a = { key, label, min: W.spin(s.min ?? mn, -100000, 100000, step, { width: 75 }), max: W.spin(s.max ?? mx, -100000, 100000, step, { width: 75 }), count: W.spin(s.count ?? n, 1, 5000, 1, { width: 60, decimals: 0 }) };
+    return a;
+  });
+  const saveAxes = () => { const o = {}; axes.forEach((a) => { o[a.key] = { min: a.min.value, max: a.max.value, count: a.count.value }; }); store.set('engine1.axes', o); };
+  axes.forEach((a) => [a.min, a.max, a.count].forEach((s) => s.addEventListener('change', saveAxes)));
+  const readAxes = () => { const o = {}; axes.forEach((a) => { o[a.key] = { min: a.min.value, max: a.max.value, count: a.count.value }; }); return o; };
+  const sites = multiSiteSelector();
+  const opts = rocketOptions('engine1');
+
+  const form = W.form();
+  form.row('Rocket (.ork) file:', fileRow(ork, 'ork'));
+  form.row('', opts);
+  form.row('Launch sites (swept over all checked):', sites);
+  const preset = W.combo([{ value: 0, label: 'Quick (~675 combos/site -- fast preview)' }, { value: 1, label: 'Standard (~72.8k combos/site -- default resolution)' },
+    { value: 2, label: 'Fine (~1.6M combos/site -- finer wind, turbulence, temperature, pressure, rod angle)' }], 1);
+  preset.style.width = '100%';
+  form.row('Grid preset:', preset);
+  form.row('', W.hint('Presets set the ranges/step-counts below -- pick one as a starting point, then fine-tune any individual row. Always check Preview before running.'));
+  preset.addEventListener('change', () => {
+    const presets = [[5, 1, 3, 1, 5, 3, 3], [45, 1, 7, 1, 11, 7, 3], [90, 1, 13, 1, 21, 13, 5]];
+    const counts = presets[preset.selectedIndex];
+    axes.forEach((a, i) => { a.min.value = AX[i][2]; a.max.value = AX[i][3]; a.count.value = counts[i]; });
+    saveAxes();
+    logLine(`Applied "${preset.select.options[preset.selectedIndex].text}" grid preset.`);
+  });
+  const axisForm = W.form();
+  axes.forEach((a) => axisForm.row(a.label, axisRow(a.min, a.max, a.count)));
+  const cfgRow = fileRow(config, 'properties', { title: 'Grid config (.properties)' });
+  cfgRow.buttons.append(
+    W.button('Load ranges from file', async () => {
+      const p = requireFile(config, 'grid config .properties file'); if (!p) return;
+      let r; try { r = await api('/api/gridconfig?' + q({ path: p }), { quiet: true }); } catch (e) { return D.message('Error', 'Could not load config: ' + e.message, 'err'); }
+      axes.forEach((a) => { const g = r.axes[a.key]; if (g) { a.min.value = g.min; a.max.value = g.max; a.count.value = g.count; } });
+      sites.setSites(r.sites); saveAxes();
+    }),
+    W.button('Save ranges to file', async () => {
+      try { await api('/api/gridconfig', { body: { path: config.value.trim() || 'sweep_grid.properties', axes: readAxes(), sites: sites.specs() }, quiet: true }); }
+      catch (e) { D.message('Error', 'Could not save config: ' + e.message, 'err'); }
+    }),
+    W.button('Edit sites/safety cap...', () => editPropertiesFile(config.value.trim() || 'sweep_grid.properties')));
+  form.row('Grid config (.properties):', cfgRow);
+  form.row('', axisForm);
+  form.row(`Output folder (blank = "${S.info.folders.fullFactorial}" next to the rocket file):`, dirRow(outDir));
+  form.row('', W.hint("Filename is generated automatically as &lt;rocketName&gt;_fullfactorial_&lt;timestamp&gt;.parquet -- never overwrites a previous run. Parquet instead of xlsx because a true full-factorial run can produce far more rows than Excel's ~1,048,576-row-per-sheet limit; open it in the Data Viewer tab, or pandas/DuckDB/Excel-with-a-plugin. A companion &lt;...&gt;_summary.csv (success rate + correlations) is written alongside it."));
+  form.row('', force);
+  form.row('Resume from index (0 = start from scratch):', resume);
+  form.row('', W.hint("If a run gets cancelled or fails partway through, this field auto-fills with the safe resume point after it stops -- click Run again to pick up where it left off. Resuming writes a NEW output file covering just the remainder; you'll have two files to look at together for the full grid."));
+  form.row('', W.hint('Check any combination of sites above (Custom uses the lat/lon/alt fields, "Use Current Location" fills them in for you) -- each checked site is swept as its own axis. The safety cap and thread count are still set inside the config file -- click "Edit sites/safety cap..." to change them. The ranges and sites above always take priority over the file\'s when you run or preview.'));
+
+  const board = leaderboard('Most favorable conditions seen so far (live, closest to apogee/time target)', 'Error score');
+  let lastOutput = null;
+  const report = W.button('Generate PDF Report', () => {
+    if (!lastOutput) return;
+    Jobs.start('/api/jobs/report', { kind: 'sweep', path: lastOutput });
+  }, { disabled: true, tip: 'Enabled after a run completes -- summarizes the run and any conditions meeting both targets.' });
+  const body = (path) => ({ path, config: config.value.trim(), options: opts.read(), axes: readAxes(), sites: sites.sites(), outDir: outDir.value.trim(),
+    force: force.checked, resume: parseFloat(resume.value.replace(/,/g, '')) || 0 });
+  const preview = W.button('Preview combination count & time estimate', () => {
+    if (!sites.sites().length) return D.message('No sites selected', 'Check at least one launch site.', 'warn');
+    Jobs.start('/api/jobs/preview', body(ork.value.trim()));
+  });
+  const run = W.button('Run Full Factorial Sweep', () => {
+    const p = requireFile(ork, 'rocket .ork file'); if (!p) return;
+    if (!sites.sites().length) return D.message('No sites selected', 'Check at least one launch site.', 'warn');
+    board.clear();
+    Jobs.start('/api/jobs/sweep', body(p), (j) => board.update(j.boards && j.boards.main), (j) => {
+      if (j.result && j.result.output) {
+        lastOutput = j.result.output; report.disabled = false;
+        if (j.result.safeResume !== null && j.result.safeResume !== undefined) {
+          resume.value = String(j.result.safeResume);
+          logLine(`Run stopped early -- "Resume from index" pre-filled with ${j.result.safeResume}. Click Run again to continue where this one left off.`);
+        } else resume.value = '0';
+      }
+    });
+  }, { primary: true });
+
+  const scroll = el('div', { class: 'scroll fill' }, form);
+  const page = el('div', { class: 'pad fill' }, W.split(scroll, board, { weight: 0.72, key: 'e1' }), el('div', { class: 'buttonrow' }, preview, run, report));
+  return page;
+}
+
+/** "Edit sites/safety cap...": the .properties file as text. */
+async function editPropertiesFile(path) {
+  let r;
+  try { r = await api('/api/text?' + q({ path }), { quiet: true }); } catch (e) { return D.message('Error', e.message, 'err'); }
+  const ta = el('textarea', { class: 'tf', style: { width: '720px', height: '420px', fontFamily: 'Menlo, Monaco, monospace', fontSize: '12px', resize: 'both' } });
+  ta.value = r.text;
+  const i = await D.show('Edit ' + path.split('/').pop(), ta, ['Cancel', 'Save']);
+  if (i === 1) await api('/api/text', { body: { path, text: ta.value } });
+}
+
+// ================================================================== Engine 2: Design Solver (buildDesignTab)
+function engine2Tab() {
+  const ork = P.text('engine2.orkFile', W.tf(0, ''));
+  const preview = Previews.make(180, false);
+  const site = siteSelector('engine2');
+  const sp = (key, v, mn, mx, st, w) => P.spin('engine2.' + key, W.spin(v, mn, mx, st, { width: w || 100 }));
+  const targetApogee = sp('targetApogee', 243.84, 0, 100000, 1), tMin = sp('targetTimeMin', 37.5, 0, 600, 0.5), tMax = sp('targetTimeMax', 39.5, 0, 600, 0.5);
+  const windAvg = sp('windAvg', 3.8, 0, 20, 0.1), windStd = sp('windStdDev', 0.6, 0, 5, 0.1), turb = sp('turbulencePct', 17, 0, 50, 0.5), windDir = sp('windDir', 270, 0, 360, 0.5),
+    tempC = sp('tempC', 7.06, -50, 60, 0.5), press = sp('pressureMbar', 999.76, 800, 1100, 0.5);
+  const maxBallast = sp('maxBallastKg', 5, 0, 1000, 0.5), maxFin = sp('maxFinHeightM', 0.5, 0.01, 10, 0.05), maxHole = sp('maxHoleRadiusIn', 3.5, 0, 4, 0.1),
+    maxPasses = P.spin('engine2.maxSolverPasses', W.spin(1000, 1, 100000, 50, { decimals: 0, width: 100 }));
+  [targetApogee, tMin, tMax, windAvg, windStd, turb, windDir, tempC, press, maxBallast, maxFin, maxHole, maxPasses].forEach((s) => { s.style.width = '100%'; });
+  const outDir = P.text('engine2.outDir', W.tf(0, ''));
+  const big = W.button('Big rocket? Use larger bounds', () => { maxBallast.setValue(25); maxFin.setValue(1.2); });
+  const opts = rocketOptions('engine2');
+  const ins = inspector(ork, preview, 2);
+
+  const rf = W.form();
+  rf.row('Rocket (.ork) file:', fileRow(ork, 'ork'));
+  rf.row('', opts);
+  rf.row('', el('div', {}, ins.button));
+  rf.row('Ballast component:', ins.ballast);
+  rf.row('Parachute (held fixed):', ins.chute);
+  rf.row('Fin set to solve:', ins.fins);
+  const tf = W.form();
+  tf.row('Target apogee (m):', targetApogee); tf.row('Target flight time min (s):', tMin); tf.row('Target flight time max (s):', tMax); tf.row('Launch site:', site);
+  const ef = W.form();
+  ef.row('Wind average (m/s):', windAvg); ef.row('Wind std dev (m/s):', windStd); ef.row('Turbulence intensity (%):', turb); ef.row('Wind direction (deg):', windDir);
+  ef.row('Temperature (C):', tempC); ef.row('Pressure (mbar):', press);
+  const bf = W.form();
+  bf.row('Max ballast (kg):', maxBallast); bf.row('Max fin height (m):', maxFin);
+  bf.row('Max parachute center hole radius (in, 4 in = 8 in diameter max):', maxHole); bf.row('Max solver passes (ballast+fin+hole rounds):', maxPasses);
+  bf.row('', el('div', {}, big));
+  bf.row(`Output folder (blank = "${S.info.folders.solves}" next to the rocket file):`, dirRow(outDir));
+  bf.row('CAD parts:', meshSourceCheck('Use ARC V2 CAD model for the exported parts (unchecked = generated solids)'));
+  const grouped = el('div', {}, W.group('Rocket & components', rf), W.group('Targets & launch site', tf), W.group('Fixed environment (single condition)', ef), W.group('Search bounds', bf));
+
+  const board = leaderboard('Closest simulation to target seen so far (live)', 'Error score');
+  const run = W.button('Solve Ballast + Fin Height + Parachute Hole', () => {
+    if (!ins.state.inspected) return D.message('Not inspected yet', "Click 'Inspect Rocket' first so the solver knows which ballast/parachute/fin set to use.", 'warn');
+    board.clear();
+    Jobs.start('/api/jobs/design', {
+      path: ork.value.trim(), options: opts.read(), selection: ins.selection(), outDir: outDir.value.trim(), useCad: S.info.meshUsesCad,
+      env: { site: site.site(), windAvg: windAvg.value, windStdDev: windStd.value, turbulencePct: turb.value, windDir: windDir.value, tempC: tempC.value, pressureMbar: press.value },
+      targets: { apogeeM: targetApogee.value, timeMinS: tMin.value, timeMaxS: tMax.value },
+      bounds: { maxBallastKg: maxBallast.value, maxFinHeightM: maxFin.value, maxHoleRadiusIn: maxHole.value, maxPasses: maxPasses.value },
+    }, (j) => board.update(j.boards && j.boards.main));
+  }, { primary: true });
+  const top = el('div', { class: 'fill' }, preview.box, el('div', { class: 'scroll fill' }, grouped));
+  return el('div', { class: 'pad fill' }, W.split(top, board, { weight: 0.6, key: 'e2' }), el('div', { class: 'buttonrow' }, run));
+}
+
+/** MeshSourceCheckBox: the app-wide "use the ARC V2 CAD model" switch. */
+function meshSourceCheck(label) {
+  const c = W.cb(label, S.info.meshUsesCad);
+  if (S.info.remote) c.setEnabled(false);
+  c.addEventListener('toggle', async () => { await api('/api/prefs', { body: { meshUsesCad: c.checked } }); S.info.meshUsesCad = c.checked; Previews.syncControls(); Previews.refreshAll(); MeshChecks.forEach((x) => { x.checked = c.checked; }); });
+  MeshChecks.push(c);
+  return c;
+}
+const MeshChecks = [];
+
+// ================================================================== Engine 3: Weather-Driven Design (buildWeatherTab)
+function engine3Tab() {
+  const opts = rocketOptions('engine3');
+  const site = siteSelector('engine3');
+  const status = el('span', { style: { color: '#808080' } }, 'Not fetched yet.');
+  const spinw = (v, mn, mx, st) => { const s = W.spin(v, mn, mx, st); s.style.width = '100%'; return s; };
+  const windAvg = spinw(0, 0, 100, 0.1), windGust = spinw(0, 0, 150, 0.1), windStd = spinw(0.5, 0, 20, 0.1), turb = spinw(17, 0, 50, 0.5),
+    windDir = spinw(0, 0, 360, 0.5), temp = spinw(15, -50, 60, 0.5), press = spinw(1013.25, 800, 1100, 0.5);
+  let reading = null;
+  const apply = (r) => {
+    reading = r;
+    windAvg.value = r.windAvg; windGust.value = r.windGust; windStd.value = r.windStdDevEstimate; windDir.value = r.windDir; temp.value = r.tempC; press.value = r.pressureMbar;
+    status.textContent = `${r.location} -- "${r.condition}" -- fetched ${r.fetched}`;
+    logLine(`Weather pulled for ${r.location}: wind ${r.windAvg.toFixed(2)} m/s (gust ${r.windGust.toFixed(2)} m/s), ${r.windDir.toFixed(0)} deg, ${r.tempC.toFixed(1)} C, ${r.pressureMbar.toFixed(1)} mbar -- "${r.condition}" (fetched ${r.fetched})`);
+  };
+  const fetchNow = W.button('Fetch Weather Now', async () => {
+    if (!S.info.weatherKeySet) return D.message('Weather API key required', 'No weather API key is configured yet. Set one under File > Preferences (a free key is available at weatherapi.com) to use live weather pulls.', 'warn');
+    status.textContent = 'Fetching...'; fetchNow.disabled = true;
+    try { const c = site.coords(); apply(await api('/api/weather?' + q({ lat: c.lat, lon: c.lon }), { quiet: true })); }
+    catch (e) { status.textContent = 'Fetch failed: ' + e.message; }
+    finally { fetchNow.disabled = false; }
+  });
+  const tomorrow = new Date(Date.now() + 86400000);
+  const date = W.tf(10, tomorrow.toISOString().slice(0, 10));
+  const hour = W.spin(12, 0, 23, 1, { decimals: 0, width: 50 });
+  const fetchFc = W.button('Fetch Forecast', async () => {
+    if (!S.info.weatherKeySet) return D.message('Weather API key required', 'No weather API key is configured yet. Set one under File > Preferences.', 'warn');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value.trim())) return D.message('Bad date', 'Date must be in yyyy-mm-dd format.', 'warn');
+    status.textContent = 'Fetching forecast...'; fetchFc.disabled = true;
+    try { const c = site.coords(); apply(await api('/api/weather?' + q({ lat: c.lat, lon: c.lon, date: date.value.trim(), hour: hour.value }), { quiet: true })); }
+    catch (e) { status.textContent = 'Forecast fetch failed: ' + e.message; }
+    finally { fetchFc.disabled = false; }
+  });
+  const wf = W.form();
+  wf.row('Launch site (weather pulled for this location):', site);
+  wf.row('', el('div', {}, fetchNow));
+  wf.row('Or plan for a future launch time:', el('div', { class: 'flow' }, 'Date (yyyy-mm-dd):', date, 'Hour (0-23, local time):', hour, fetchFc));
+  wf.row('', W.hint("Forecasts are limited by your weatherapi.com plan's window (a few days ahead on the free tier) -- requesting further out returns an error. Fetching either current or forecast weather fills in the same fields below, which you can still hand-edit afterward."));
+  wf.row('', status);
+  wf.row('Wind average (m/s, from API -- editable):', windAvg);
+  wf.row('Wind gust (m/s, from API -- editable):', windGust);
+  wf.row('Wind std dev (m/s, ESTIMATED from gust -- override if you know better):', windStd);
+  wf.row('Turbulence intensity (%, NOT from API -- typical default, override as needed):', turb);
+  wf.row('Wind direction (deg, from API -- editable):', windDir);
+  wf.row('Temperature (C, from API -- editable):', temp);
+  wf.row('Pressure (mbar, from API -- editable):', press);
+  wf.row('', W.hint("Wind std dev isn't reported by the weather API -- it's estimated from the gust value ((gust - avg) / 2.5, a rough turbulence rule of thumb), pre-filled but editable. Turbulence intensity isn't reported either and defaults to 17% -- override both if you have better local knowledge (a nearby anemometer log, prior field experience, etc)."));
+
+  const ork = P.text('engine4.orkFile', W.tf(0, ''));
+  const preview = Previews.make(160, false);
+  const ins = inspector(ork, preview, 3);
+  const rf = W.form();
+  rf.row('Rocket (.ork) file:', fileRow(ork, 'ork'));
+  rf.row('', opts);
+  rf.row('', el('div', {}, ins.button));
+  rf.row('Ballast component:', ins.ballast); rf.row('Parachute (held fixed):', ins.chute); rf.row('Fin set to solve:', ins.fins);
+  const sp = (key, v, mn, mx, st, dec) => { const s = P.spin('engine4.' + key, W.spin(v, mn, mx, st, { decimals: dec })); s.style.width = '100%'; return s; };
+  const targetApogee = sp('targetApogee', 243.84, 0, 100000, 1), tMin = sp('targetTimeMin', 37.5, 0, 600, 0.5), tMax = sp('targetTimeMax', 39.5, 0, 600, 0.5);
+  const tf = W.form();
+  tf.row('Target apogee (m):', targetApogee); tf.row('Target flight time min (s):', tMin); tf.row('Target flight time max (s):', tMax);
+  const maxBallast = sp('maxBallastKg', 5, 0, 1000, 0.5), maxFin = sp('maxFinHeightM', 0.5, 0.01, 10, 0.05), maxHole = sp('maxHoleRadiusIn', 3.5, 0, 4, 0.1),
+    maxPasses = sp('maxSolverPasses', 1000, 1, 100000, 50, 0), samples = sp('localSweepSamples', 1000, 50, 200000, 100, 0);
+  const big = W.button('Big rocket? Use larger bounds', () => { maxBallast.setValue(25); maxFin.setValue(1.2); });
+  const bf = W.form();
+  bf.row('Max ballast (kg):', maxBallast); bf.row('Max fin height (m):', maxFin);
+  bf.row('Max parachute center hole radius (in, 4 in = 8 in diameter max):', maxHole); bf.row('Max solver passes (ballast+fin+hole rounds):', maxPasses);
+  bf.row('Local-conditions sweep sample count:', samples);
+  bf.row('', el('div', {}, big));
+  bf.row('', W.hint("The local-conditions sweep re-uses the ALREADY-SOLVED design (fixed ballast/fin height/hole radius) across a narrow, realistic day-of envelope centered on the pulled weather -- not Engine 1's wide worst-case envelope. Margin fin sets always re-solve fin height only at +/-0.5 and +/-1.0 wind-speed std deviations around the pulled average, holding ballast and hole radius fixed."));
+  const outDir = P.text('engine4.outDir', W.tf(0, ''));
+  const of = W.form();
+  of.row(`Output folder (blank = "${S.info.folders.engine3}" next to the rocket file):`, dirRow(outDir));
+  of.row('CAD export mesh:', meshSourceCheck('Use ARC V2 CAD model for the main design and margin fin sets (unchecked = generated mesh)'));
+  of.row('', W.hint('Each run gets its own new subfolder (&lt;rocketName&gt;_weatherdesign_&lt;timestamp&gt;/) inside the output folder above -- the solved .ork, both CAD exports, the local sweep .xlsx, and all four margin fin CAD pairs land together in that one run subfolder.'));
+  const grouped = el('div', {}, W.group('Live weather source', wf), W.group('Rocket & components', rf), W.group('Targets', tf),
+    W.group('Search bounds & local sweep settings', bf), W.group('Output', of));
+
+  const mainBoard = leaderboard('Closest simulation to target seen so far -- main solve (live)', 'Error score');
+  const localBoard = leaderboard('Most favorable local conditions seen so far -- day-of variability check (live)', 'Error score');
+  const boards = el('div', { class: 'fill', style: { gap: '6px' } }, mainBoard, localBoard);
+  const eta = el('div', { class: 'bold', style: { minHeight: '15px' } }, ' ');
+  let lastKey = null;
+  const report = W.button('Generate PDF Report', () => { if (lastKey) Jobs.start('/api/jobs/report', { kind: 'weather', runKey: lastKey }); },
+    { disabled: true, tip: 'Enabled after a run completes -- summarizes the solved design, weather used, and margin fin sets.' });
+  const run = W.button('Run Weather-Driven Design (Solve + CAD + Sweep + Margin Fins)', () => {
+    if (!ins.state.inspected) return D.message('Not inspected yet', "Click 'Inspect Rocket' first so the solver knows which ballast/parachute/fin set to use.", 'warn');
+    if (!reading) return D.message('Weather not ready', 'No weather data yet -- wait for the fetch to finish (see status above).', 'warn');
+    mainBoard.clear(); localBoard.clear(); eta.textContent = 'Starting...';
+    Jobs.start('/api/jobs/weather', {
+      path: ork.value.trim(), options: opts.read(), selection: ins.selection(), outDir: outDir.value.trim(),
+      weather: { site: site.site(), location: reading.location, condition: reading.condition, windAvg: windAvg.value, windGust: windGust.value, windStdDev: windStd.value,
+        turbulencePct: turb.value, windDir: windDir.value, tempC: temp.value, pressureMbar: press.value },
+      targets: { apogeeM: targetApogee.value, timeMinS: tMin.value, timeMaxS: tMax.value },
+      bounds: { maxBallastKg: maxBallast.value, maxFinHeightM: maxFin.value, maxHoleRadiusIn: maxHole.value, maxPasses: maxPasses.value },
+      localSweepSamples: samples.value,
+    }, (j) => {
+      mainBoard.update(j.boards && j.boards.main); localBoard.update(j.boards && j.boards.local);
+      if (j.total > 0 && j.state === 'running') eta.textContent = `Progress: ${grp(j.processed)} / ${grp(j.total)} -- ETA ${j.eta || '--'}`;
+    }, (j) => { eta.textContent = 'Done.'; if (j.result && j.result.runKey) { lastKey = j.result.runKey; report.disabled = false; } });
+  }, { primary: true });
+  const top = el('div', { class: 'fill' }, preview.box, el('div', { class: 'scroll fill' }, grouped));
+  // Fetches the current weather for the default site as soon as the tab is built, like the window does.
+  setTimeout(() => { if (S.info.weatherKeySet) fetchNow.click(); }, 50);
+  return el('div', { class: 'pad fill' }, W.split(top, boards, { weight: 0.6, key: 'e3' }), eta, el('div', { class: 'buttonrow' }, run, report));
+}
+
+// ================================================================== Geometry Exporter (buildGeometryExportTab)
+function geometryTab() {
+  const ork = P.text('engine3.orkFile', W.tf(0, ''));
+  const preview = Previews.make(180, false);
+  const stl = W.cb('STL', true), obj = W.cb('OBJ', true);
+  const parts = P.check('geometry.parts', W.cb('Each part separately (one fin per fin set)', true));
+  const outDir = P.text('engine3.outDir', W.tf(0, ''));
+  let loaded = null;
+  const load = W.button('Load Rocket', async () => {
+    const p = requireFile(ork, 'rocket .ork file'); if (!p) return;
+    try {
+      const r = await preview.load({ path: p });
+      loaded = p;
+      logLine(`Loaded ${r.name}: ${r.bodies} body section(s), ${r.fins} fin set(s), total length ${r.length.toFixed(3)} m.`);
+      if (r.skipped && r.skipped.length) logLine('Skipped (not renderable as external geometry): [' + r.skipped.join(', ') + ']');
+    } catch (e) { /* shown */ }
+  });
+  load.classList.add('wide');
+  const form = W.form();
+  form.row('Rocket (.ork) file:', fileRow(ork, 'ork'));
+  form.row('', load);
+  form.row('Export format(s):', el('div', { class: 'flow g12' }, stl, obj, parts));
+  form.row('Mesh source:', meshSourceCheck('Use ARC V2 CAD model (unchecked = generated mesh)'));
+  form.row(`Output folder (blank = "${S.info.folders.cad}" next to the rocket file):`, dirRow(outDir));
+  form.row('', W.hint("With 'ARC V2 CAD model' ticked (top right of the preview), an ARC V2 airframe exports the real CAD geometry (thin-wall shells, airfoil fins resized to the loaded fin set, motor mount). Unticked, or for any other rocket, it exports the generated body-of-revolution + flat-fin mesh, which has no wall thickness, internals or airfoil sections. Units: millimeters. Each run gets its own new subfolder (&lt;rocketName&gt;_geometry_&lt;timestamp&gt;/) inside the output folder above, so nothing is ever overwritten and every export's files stay together."));
+  const exp = W.button('Export Mesh', () => {
+    if (!loaded) return D.message('Not loaded yet', "Click 'Load Rocket' first.", 'warn');
+    if (!stl.checked && !obj.checked) return D.message('Nothing to export', 'Pick at least one export format.', 'warn');
+    Jobs.start('/api/jobs/geometry', { path: loaded, stl: stl.checked, obj: obj.checked, parts: parts.checked, outDir: outDir.value.trim() }, null, (j) => {
+      if (j.result && j.state === 'done') offerDownloads(j.result);
+    });
+  }, { primary: true });
+  preview.box.style.height = '100%';
+  return el('div', { class: 'pad fill' }, W.split(el('div', { class: 'fill' }, preview.box), el('div', { class: 'scroll fill' }, form), { weight: 0.4, key: 'geo' }),
+    el('div', { class: 'buttonrow' }, exp));
+}
+
+/** After an export on another computer there is no Finder window to open, so list the files to download. */
+function offerDownloads(result) {
+  const files = Object.entries(result).filter(([k, v]) => typeof v === 'string' && /\.(stl|obj|ork|pdf|xlsx|parquet|csv)$/i.test(v));
+  if (!files.length || !S.info.remote) return;
+  const list = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } }, ...files.map(([, v]) => el('a', { href: '/api/files/download?' + q({ path: v }) }, v)));
+  D.show('Files written', list, ['OK'], { icon: 'info' });
+}
+
+// ================================================================== Rocket Builder (RocketBuilderPanel)
+const ICON_FOLDER = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="14"><path d="M1.5 2.5h5l1 1.5h7v8.5h-13z" fill="#fff" stroke="#333"/><path d="M1.5 5.5h13" stroke="#333"/></svg>');
+const ICON_LEAF = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="14"><path d="M3.5 0.5h6l3 3v10h-9z" fill="#fff" stroke="#333"/><path d="M9.5 0.5v3h3" fill="none" stroke="#333"/></svg>');
 const UNIT = { m: ['mm', 1000], kg: ['g', 1000], rad: ['deg', 180 / Math.PI] };
 const toDisp = (v, u) => (UNIT[u] && typeof v === 'number') ? v * UNIT[u][1] : v;
 const fromDisp = (v, u) => UNIT[u] ? v / UNIT[u][1] : v;
 
-// ================================================================== rockets
-async function openRocket(body) {
-  const r = await api('/api/rockets', { body });
-  setRocket(r);
-  toast('Opened ' + r.name);
-  refreshRocketPicker();
+const Builder = {};
+function builderTab() {
+  const B = Builder;
+  B.undo = W.button('Undo', () => act('undo')); B.redo = W.button('Redo', () => act('redo'));
+  B.remove = W.button('Remove Component', async () => { const ok = await D.confirm('Remove component', 'Remove the selected component and everything inside it?', ['No', 'Yes']); if (ok === 1) comp('remove', {}); });
+  B.up = W.button('Move Up', () => comp('move', { dir: 'up' })); B.down = W.button('Move Down', () => comp('move', { dir: 'down' }));
+  const newB = W.button('New Rocket', async () => { if (!await discardOk()) return; openRocket({ source: 'template', material: S.info.printMaterial }); },
+    { tip: 'Starts from the ARC V2 CAD template (airframe and fins from the CAD, motor, parachute and ballast from CSWARCMOD1E). Printed in the material picked in the preview: PLA Basic or PLA Aero' });
+  const openB = W.button('Open .ork...', async () => { if (!await discardOk()) return; const f = await chooseFile('Open', ['ork']); if (f) openRocket({ source: 'file', path: f }); });
+  const saveB = W.button('Save', () => doSave()), saveAsB = W.button('Save As...', () => doSaveAs());
+  const addB = W.button('Add Component ▾');
+  addB.addEventListener('mousedown', (e) => {
+    e.preventDefault(); if (!S.rocket) return;
+    const node = findNode(S.rocket.tree, S.sel) || S.rocket.tree;
+    const items = node.addable.length ? node.addable.map((a) => ({ label: a.label, action: () => comp('add', { type: a.id }) })) : [{ label: '(nothing can be added to this component)', disabled: true }];
+    Menu.below(addB, items);
+  });
+  const libB = W.button('Library ▾', null, { tip: 'Open an ARC design, apply a print profile to every printed part, or swap the payload' });
+  libB.addEventListener('mousedown', async (e) => {
+    e.preventDefault();
+    const designs = await api('/api/designs'); const lib = await library();
+    Menu.below(libB, [
+      { label: 'Open ARC design', sub: designs.map((d) => ({ label: d.id + ' - ' + d.title, tip: d.summary, action: async () => { if (await discardOk()) openRocket({ source: 'design', id: d.id }); } })) },
+      { label: 'Apply print profile to all printed parts', sub: lib.printProfiles.map((p) => ({ label: p.name, action: async () => {
+        const k = await D.confirm('Print profile', 'Parts with a mass override (for example weighed or CAD masses)\nkeep it unless you choose Yes. Replace mass overrides too?', ['Cancel', 'No', 'Yes']);
+        if (k <= 0) return;
+        const r = await api(`/api/rockets/${S.rocket.id}/apply`, { body: { printProfile: p.id, printReplacesOverrides: k === 2 } });
+        setRocket(r); B.status.textContent = (r.report || []).join('; ');
+      } })) },
+      { label: 'Replace payload', sub: lib.payloads.map((p) => ({ label: `${p.name} (${fmt(p.totalMassKg * 1000, 1)} g)`, tip: p.description, action: async () => setRocket(await api(`/api/rockets/${S.rocket.id}/apply`, { body: { payload: p.id } })) })) },
+    ]);
+  });
+  const sep = () => el('span', { style: { width: '2px', height: '22px', borderLeft: '1px solid #7a8a99', borderRight: '1px solid #fff', margin: '0 1px' } });
+  const toolbar = el('div', { class: 'flow' }, newB, openB, saveB, saveAsB, sep(), B.undo, B.redo, sep(), addB, B.remove, B.up, B.down, sep(), libB);
+  toolbar.style.padding = '4px 0';
+  const hint = W.hint('Build a rocket from scratch: select a node on the left and click "Add Component" to attach nose cones, body tubes, transitions, fin sets, internal structure, recovery hardware, or ballast beneath it. Edit geometry, material, and position on the right. Any body tube or inner tube can be made a motor mount and assigned a real motor from the bundled thrust-curve database. Save as a plain .ork file usable anywhere else in Arc-Sim.', true);
+  B.stability = el('div', { class: 'bold', style: { padding: '6px 2px 6px' } }, ' ');
+  B.tree = el('div', { class: 'tree' });
+  B.props = el('div', { class: 'scroll fill' });
+  const treeBox = W.titled('Component Tree', el('div', { class: 'table', style: { border: '0' } }, B.tree)); treeBox.classList.add('fill');
+  B.propBox = W.titled('Properties', B.props); B.propBox.classList.add('fill');
+  B.preview = Previews.make(190, true);
+  B.preview.box.style.height = '100%';
+  const pv = el('div', { class: 'fill', style: { border: '1px solid #b8cfe5', padding: '2px' } }, B.preview.box);
+  B.status = el('div', { class: 'gray', style: { padding: '8px 0 0' } }, ' ');
+  const treeAndProps = W.split(treeBox, B.propBox, { horizontal: true, weight: 0.32, key: 'bt' });
+  // Undo / redo shortcuts while this tab shows.
+  document.addEventListener('keydown', (e) => {
+    if (!B.page || !B.page.offsetParent || !(e.metaKey || e.ctrlKey) || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+    if (e.key === 'z' && !e.shiftKey) { e.preventDefault(); act('undo'); } else if (e.key === 'y' || (e.key === 'z' && e.shiftKey)) { e.preventDefault(); act('redo'); }
+  });
+  B.page = el('div', { class: 'pad fill' }, toolbar, hint, B.stability, W.split(treeAndProps, pv, { weight: 0.65, key: 'bm' }), B.status);
+  return B.page;
 }
+
+async function act(what) { if (S.rocket) setRocket(await api(`/api/rockets/${S.rocket.id}/${what}`, { body: {} })); }
+async function comp(action, body) { if (S.rocket && S.sel) setRocket(await api(`/api/rockets/${S.rocket.id}/components/${S.sel}/${action}`, { body })); }
+async function discardOk() {
+  if (!S.rocket || !S.rocket.dirty) return true;
+  return (await D.confirm('Unsaved changes', 'The current rocket has unsaved changes. Discard them?', ['No', 'Yes'], 'warn')) === 1;
+}
+async function doSave() {
+  if (!S.rocket) return;
+  if (!S.rocket.file) return doSaveAs();
+  await api(`/api/rockets/${S.rocket.id}/save`, { body: {} });
+  setRocket(await api('/api/rockets/' + S.rocket.id));
+}
+async function doSaveAs() {
+  if (!S.rocket) return;
+  const f = await chooseFile('Save', ['ork'], { current: S.rocket.file || ('OpenRocket/Rocket Builder/' + S.rocket.name.replace(/[^A-Za-z0-9._-]+/g, '_') + '.ork'), okText: 'Save' });
+  if (!f) return;
+  const path = f.toLowerCase().endsWith('.ork') ? f : f + '.ork';
+  await api(`/api/rockets/${S.rocket.id}/save`, { body: { path } });
+  setRocket(await api('/api/rockets/' + S.rocket.id));
+}
+async function openRocket(body) {
+  let r;
+  try { r = await api('/api/rockets', { body, quiet: true }); } catch (e) { return D.message('Error', 'Could not load rocket: ' + e.message, 'err'); }
+  if (S.rocket && S.rocket.id !== r.id && !S.rocket.dirty) api('/api/rockets/' + S.rocket.id, { method: 'DELETE', quiet: true }).catch(() => {});
+  setRocket(r);
+}
+function findNode(n, id) { if (!n) return null; if (n.id === id) return n; for (const c of n.children) { const f = findNode(c, id); if (f) return f; } return null; }
 
 function setRocket(r) {
   S.rocket = r;
-  store.set('lastRocket', r && r.file ? { source: 'file', path: r.file } : null);
+  store.set('builder.session', r ? r.id : null);
   if (r && r.selected !== undefined) S.sel = r.selected;
   if (r && (!S.sel || !findNode(r.tree, S.sel))) S.sel = r.tree.id;
   renderBuilder();
-  refreshRocketPicker();
-}
-
-function findNode(n, id) {
-  if (!n) return null;
-  if (n.id === id) return n;
-  for (const c of n.children) { const f = findNode(c, id); if (f) return f; }
-  return null;
-}
-
-async function refreshRocketPicker() {
-  const list = await api('/api/rockets');
-  const p = $('rocketPicker'); p.innerHTML = '';
-  const sel = el('select', { onchange: async (e) => { if (e.target.value) setRocket(await api('/api/rockets/' + e.target.value)); } });
-  sel.append(el('option', { value: '' }, list.length ? 'Open rockets...' : 'No rocket open'));
-  for (const r of list) sel.append(el('option', { value: r.id, selected: S.rocket && r.id === S.rocket.id }, (r.dirty ? '* ' : '') + r.name + (r.file ? ' (' + r.file.split('/').pop() + ')' : '')));
-  p.append(sel, el('button', { onclick: openDialog }, 'Open...'));
-  if (S.rocket) p.append(el('button', { onclick: async () => { await api('/api/rockets/' + S.rocket.id, { method: 'DELETE' }); S.rocket = null; renderBuilder(); refreshRocketPicker(); } }, 'Close'));
-}
-
-async function openDialog() {
-  const [designs, files] = await Promise.all([api('/api/designs'), api('/api/files?' + q({ dir: '.' }))]);
-  const orks = files.filter((f) => f.name.toLowerCase().endsWith('.ork'));
-  let choice = null;
-  const body = el('div', { class: 'form' },
-    el('h4', {}, 'ARC designs (bundled)'),
-    el('div', {}, designs.map((d) => el('div', {}, el('label', {}, el('input', { type: 'radio', name: 'src', onchange: () => { choice = { source: 'design', id: d.id }; } }), el('b', {}, d.id + ' '), d.title, el('span', { class: 'muted' }, ' ' + d.motors))))),
-    el('h4', {}, 'Templates'),
-    el('label', {}, el('input', { type: 'radio', name: 'src', onchange: () => { choice = { source: 'template', material: 'basic' }; } }), 'ARC V2 CAD template, PLA Basic'),
-    el('label', {}, el('input', { type: 'radio', name: 'src', onchange: () => { choice = { source: 'template', material: 'aero' }; } }), 'ARC V2 CAD template, PLA Aero'),
-    el('label', {}, el('input', { type: 'radio', name: 'src', onchange: () => { choice = { source: 'new' }; } }), 'Blank rocket'),
-    el('h4', {}, 'Files in the Arc-Sim folder'),
-    (() => { const s = el('select', { onchange: (e) => { choice = { source: 'file', path: e.target.value }; } }, el('option', { value: '' }, 'Pick an .ork...')); orks.forEach((f) => s.append(el('option', { value: f.path }, f.path))); return s; })(),
-    el('h4', {}, 'Upload from this computer'),
-    el('input', { type: 'file', accept: '.ork', onchange: async (e) => { const f = e.target.files[0]; if (!f) return; const up = await api('/api/files/upload?' + q({ name: f.name }), { body: await f.arrayBuffer(), raw: true }); choice = { source: 'file', path: up.path }; toast('Uploaded to ' + up.path); } }));
-  if (await dialog('Open a rocket', body, 'Open') && choice) await openRocket(choice);
 }
 
 function renderBuilder() {
-  const r = S.rocket;
-  ['btnSave', 'btnSaveAs', 'btnDownload', 'btnUndo', 'btnRedo', 'btnAdd', 'btnRemove', 'btnUp', 'btnDown', 'btnApplyOptions', 'btnExportStl', 'btnExportObj']
-    .forEach((id) => { $(id).disabled = !r; });
-  if (!r) { $('tree').innerHTML = ''; $('props').innerHTML = ''; $('profile').innerHTML = ''; $('stability').textContent = 'Open a rocket to start.'; return; }
-  $('btnUndo').disabled = !r.canUndo; $('btnUndo').title = r.undoLabel || '';
-  $('btnRedo').disabled = !r.canRedo;
+  const B = Builder, r = S.rocket;
+  if (!r) return;
+  B.undo.disabled = !r.canUndo; B.undo.dataset.tip = r.canUndo ? 'Undo: ' + r.undoLabel : 'Nothing to undo';
+  B.redo.disabled = !r.canRedo; B.redo.dataset.tip = r.canRedo ? 'Redo: ' + r.redoLabel : 'Nothing to redo';
+  const isRoot = S.sel === r.tree.id;
+  B.remove.disabled = isRoot; B.up.disabled = isRoot; B.down.disabled = isRoot;
   const st = r.stability;
-  const stab = $('stability');
-  stab.className = 'stability ' + (st.ok ? st.rating : '');
-  stab.textContent = st.ok
-    ? `${r.name}${r.dirty ? ' (unsaved)' : ''}: mass ${fmt(st.massKg * 1000, 1)} g, CG ${fmt(st.cgM * 1000, 1)} mm, CP ${fmt(st.cpM * 1000, 1)} mm (Mach 0.3), stability ${fmt(st.calibers)} cal (${st.rating.toLowerCase()})`
-    : r.name + ': ' + st.error;
-  const cs = $('configSelect'); cs.innerHTML = '';
-  for (const c of r.configs) cs.append(el('option', { value: c.id, selected: c.active }, c.name));
-  $('tree').innerHTML = '';
-  $('tree').append(treeNode(r.tree));
-  drawProfile(r.geometry, st);
+  if (!st.ok) { B.stability.textContent = st.error; B.stability.style.color = '#808080'; }
+  else {
+    const colors = { UNSTABLE: 'rgb(180,30,30)', MARGINAL: 'rgb(190,130,0)', STABLE: 'rgb(30,130,60)', OVERSTABLE: 'rgb(30,90,160)' };
+    B.stability.style.color = colors[st.rating] || '#808080';
+    B.stability.textContent = `Stability: ${st.rating} -- ${st.calibers.toFixed(2)} calibers  (CG ${st.cgM.toFixed(3)} m, CP ${st.cpM.toFixed(3)} m, mass ${st.massKg.toFixed(3)} kg)`;
+  }
+  B.status.textContent = (r.dirty ? '* ' : '') + (r.absFile || 'unsaved new rocket');
+  B.tree.innerHTML = '';
+  B.tree.append(treeNode(r.tree));
+  B.preview.load({ rocket: r.id }).catch(() => {});
   loadProps();
 }
 
 function treeNode(n) {
-  const li = el('li', {}, el('span', { class: 'node' + (n.id === S.sel ? ' sel' : ''), onclick: () => { S.sel = n.id; renderBuilder(); } },
-    n.name, el('span', { class: 't' }, n.type + (n.massOverridden ? ' (mass override)' : ''))));
-  if (n.children.length) li.append(el('ul', {}, n.children.map(treeNode)));
-  return n === S.rocket.tree ? el('ul', {}, li) : li;
+  const has = n.children.length > 0;
+  const row = el('div', { class: 'node' + (n.id === S.sel ? ' sel' : '') }, el('span', { class: 'toggle' + (has ? ' has' : '') }),
+    el('img', { class: 'icon', src: has ? ICON_FOLDER : ICON_LEAF }), el('span', { class: 'lbl' }, n.name || n.className));
+  row.addEventListener('mousedown', () => { S.sel = n.id; Builder.tree.querySelectorAll('.node.sel').forEach((x) => x.classList.remove('sel')); row.classList.add('sel'); renderBuilderButtons(); loadProps(); });
+  const box = el('div', {}, row);
+  if (has) box.append(el('div', { class: 'kids' }, n.children.map(treeNode)));
+  return box;
 }
+function renderBuilderButtons() { const root = S.rocket && S.sel === S.rocket.tree.id; [Builder.remove, Builder.up, Builder.down].forEach((b) => { b.disabled = root; }); }
 
 async function loadProps() {
   const r = S.rocket; if (!r || !S.sel) return;
   const node = findNode(r.tree, S.sel);
-  $('propsTitle').textContent = node ? node.name + ' (' + node.type + ')' : 'Properties';
   const d = await api(`/api/rockets/${r.id}/components/${S.sel}`);
-  const box = $('props'); box.innerHTML = '';
-  const grid = el('div', { class: 'propgrid' });
-  const pending = {};
+  const box = Builder.props; box.innerHTML = '';
+  const form = W.form();
+  const send = async (key, val) => setRocket(await api(`/api/rockets/${r.id}/components/${S.sel}`, { body: { props: { [key]: val } } }));
+  let first = true;
   for (const p of d.props) {
     let input;
     const u = UNIT[p.unit] ? UNIT[p.unit][0] : p.unit;
-    if (p.kind === 'bool') input = el('input', { type: 'checkbox', checked: !!p.value, onchange: (e) => { pending[p.key] = e.target.checked; } });
-    else if (p.kind === 'enum') { input = el('select', { onchange: (e) => { pending[p.key] = e.target.value; } }); p.choices.forEach((c) => input.append(el('option', { selected: c === p.value }, c))); }
-    else if (p.kind === 'material') input = materialSelect(p, (m) => { pending[p.key] = m; });
-    else if (p.kind === 'text') input = el('input', { value: p.value ?? '', size: 30, onchange: (e) => { pending[p.key] = e.target.value; } });
-    else input = el('input', { type: 'number', step: 'any', value: p.value === null ? '' : +toDisp(p.value, p.unit).toFixed(6), onchange: (e) => { pending[p.key] = fromDisp(parseFloat(e.target.value), p.unit); } });
-    grid.append(el('label', {}, p.label), el('span', {}, input, el('span', { class: 'unit' }, u || '')));
+    if (p.kind === 'bool') { input = W.cb('', !!p.value); input.addEventListener('toggle', () => send(p.key, input.checked)); }
+    else if (p.kind === 'enum') { input = W.combo(p.choices, p.value); input.addEventListener('change', () => send(p.key, input.value)); }
+    else if (p.kind === 'material') input = materialCombo(p, (m) => send(p.key, m));
+    else if (p.kind === 'text') { input = W.tf(0, p.value ?? ''); input.style.width = '100%'; input.addEventListener('change', () => send(p.key, input.value)); }
+    else {
+      input = W.tf(0, p.value === null ? '' : String(+toDisp(p.value, p.unit).toFixed(6)), { num: true });
+      input.style.width = '100%';
+      input.addEventListener('change', () => { const v = parseFloat(input.value); if (!Number.isNaN(v)) send(p.key, fromDisp(v, p.unit)); });
+    }
+    form.row(p.label + (u ? ` (${u}):` : ':'), input);
+    if (first && p.key === 'name') { form.full(el('div', { class: 'bold', style: { paddingTop: '8px' } }, node ? node.type : '')); first = false; }
   }
-  box.append(grid, el('div', { class: 'toolbar' }, el('button', { class: 'primary', onclick: async () => {
-    if (!Object.keys(pending).length) return;
-    setRocket(await api(`/api/rockets/${r.id}/components/${S.sel}`, { body: { props: pending } }));
-  } }, 'Apply changes')));
-  // library shortcuts for this component
+  if (node && node.className === 'Rocket') form.row('', W.hint('This is the rocket root. Select it and click "Add Component" to add one or more Stages, then build out each stage.'));
+  if (node && node.className === 'AxialStage') form.row('', W.hint('A stage groups the components of one rocket stage (nose/body/fins/recovery/internals). Select it and click "Add Component" to build it out.'));
   const f = d.facts; const lib = await library();
-  const extras = el('div', { class: 'form' });
-  if (f.printThicknessM) extras.append(libRow('3D print profile', lib.printProfiles, (x) => x.id, (x) => x.name, 'Apply to this part', (id) => ({ action: 'print', body: { profile: id } }), `wall ${fmt(f.printThicknessM * 1000)} mm; clears any mass override`));
-  if (node && node.className === 'Parachute') extras.append(libRow('Parachute from catalog', lib.parachutes, (x) => x.id, (x) => x.label + (x.massKg ? ` ${fmt(x.massKg * 1000, 1)} g` : ''), 'Apply', (id) => ({ action: 'parachute', body: { id } })));
-  if (node && node.className === 'ShockCord') extras.append(libRow('Shock cord from catalog', lib.cords, (x) => x.id, (x) => `${x.name} (${fmt(x.gramsPerMetre)} g/m)`, 'Apply', (id) => ({ action: 'cord', body: { id } })));
+  if (f.printThicknessM) form.row('3D print profile:', catalogRow(lib.printProfiles.map((x) => ({ value: x.id, label: x.name })), 'Apply to this part', (id) => comp('print', { profile: id })));
+  if (node && node.className === 'Parachute') form.row('Catalog:', catalogRow(lib.parachutes.map((x) => ({ value: x.id, label: x.label + (x.massKg ? ` ${fmt(x.massKg * 1000, 1)} g` : '') })), 'Apply', (id) => comp('parachute', { id })));
+  if (node && node.className === 'ShockCord') form.row('Catalog:', catalogRow(lib.cords.map((x) => ({ value: x.id, label: `${x.name} (${fmt(x.gramsPerMetre, 2)} g/m)` })), 'Apply', (id) => comp('cord', { id })));
   if (node && ['BodyTube', 'InnerTube'].includes(node.className)) {
     const cur = f.motor ? `${f.motor.manufacturer} ${f.motor.designation}-${fmt(f.motor.delayS, 1)}` : 'none';
-    const delay = el('input', { type: 'number', step: 'any', placeholder: 'delay s', style: 'width:6em' });
-    extras.append(el('label', {}, 'Motor (', cur, ')', el('button', { onclick: async () => {
-      const m = await pickMotor(); if (!m) return;
+    const delay = W.tf(4, '');
+    form.row('Motor:', el('div', { class: 'flow g4' }, el('span', {}, cur), W.button('Select Motor...', async () => {
+      const m = await pickMotor(''); if (!m) return;
       setRocket(await api(`/api/rockets/${r.id}/components/${S.sel}/motor`, { body: { motor: m.key, delayS: delay.value === '' ? null : parseFloat(delay.value) } }));
-    } }, 'Pick motor...'), delay, el('button', { onclick: async () => setRocket(await api(`/api/rockets/${r.id}/components/${S.sel}/motor`, { body: { motor: '' } })) }, 'Clear')));
+    }), 'delay (s):', delay, W.button('Clear Motor', async () => setRocket(await api(`/api/rockets/${r.id}/components/${S.sel}/motor`, { body: { motor: '' } })))));
   }
-  if (f.componentMassKg !== undefined) extras.append(el('div', { class: 'muted' }, `Component mass: ${fmt(f.componentMassKg * 1000, 1)} g`));
-  box.append(extras);
+  if (f.componentMassKg !== undefined && node && !['Rocket', 'AxialStage'].includes(node.className)) form.row('', el('span', { class: 'gray' }, `Component mass: ${fmt(f.componentMassKg * 1000, 1)} g`));
+  box.append(form);
 }
-
-function libRow(label, items, idOf, nameOf, btn, req, hint) {
-  const s = el('select'); items.forEach((x) => s.append(el('option', { value: idOf(x) }, nameOf(x))));
-  return el('label', {}, label, s, el('button', { onclick: async () => {
-    const { action, body } = req(s.value);
-    setRocket(await api(`/api/rockets/${S.rocket.id}/components/${S.sel}/${action}`, { body }));
-  } }, btn), hint ? el('span', { class: 'muted' }, hint) : null);
+function catalogRow(items, text, apply) {
+  const c = W.combo(items); c.style.width = '100%';
+  return el('div', { class: 'row' }, el('span', { class: 'grow' }, c), W.button(text, () => apply(c.value)));
 }
-
-function materialSelect(p, onPick) {
-  const s = el('select');
+function materialCombo(p, onPick) {
   const list = (S.lib && S.lib.materials[p.materialType]) || [];
   const cur = p.value ? p.value.name : '';
-  let found = false;
-  for (const m of list) { const o = el('option', { value: m.name, selected: m.name === cur }, `${m.name} (${+m.density.toPrecision(4)} ${m.unit})`); if (m.name === cur) found = true; s.append(o); }
-  if (!found && p.value) s.prepend(el('option', { value: cur, selected: true }, `${cur} (${+p.value.density.toPrecision(4)}) [in file]`));
-  s.onchange = () => { const m = list.find((x) => x.name === s.value) || p.value; onPick({ name: m.name, density: m.density }); };
-  return s;
+  const items = list.map((m) => ({ value: m.name, label: `${m.name} (${+m.density.toPrecision(4)} ${m.unit})` }));
+  if (p.value && !list.some((m) => m.name === cur)) items.unshift({ value: cur, label: `${cur} (${+p.value.density.toPrecision(4)}) [in file]` });
+  const c = W.combo(items, cur); c.style.width = '100%';
+  c.addEventListener('change', () => { const m = list.find((x) => x.name === c.value) || p.value; onPick({ name: m.name, density: m.density }); });
+  return c;
 }
+async function library(force = false) { if (!S.lib || force) S.lib = await api('/api/library'); return S.lib; }
 
-async function library(force = false) {
-  if (!S.lib || force) S.lib = await api('/api/library');
-  return S.lib;
-}
-
-$('btnOpen').onclick = openDialog;
-$('btnSave').onclick = async () => {
-  if (!S.rocket.file) return $('btnSaveAs').onclick();
-  const r = await api(`/api/rockets/${S.rocket.id}/save`, { body: {} }); toast('Saved ' + r.path); setRocket(await api('/api/rockets/' + S.rocket.id));
-};
-$('btnSaveAs').onclick = async () => {
-  const inp = el('input', { size: 50, value: S.rocket.file || ('OpenRocket/Rocket Builder/' + S.rocket.name.replace(/[^A-Za-z0-9._-]+/g, '_') + '.ork') });
-  if (!await dialog('Save as (path inside the Arc-Sim folder)', inp, 'Save')) return;
-  const r = await api(`/api/rockets/${S.rocket.id}/save`, { body: { path: inp.value } }); toast('Saved ' + r.path); setRocket(await api('/api/rockets/' + S.rocket.id));
-};
-$('btnDownload').onclick = () => download(`/api/rockets/${S.rocket.id}/download`);
-$('btnUndo').onclick = async () => setRocket(await api(`/api/rockets/${S.rocket.id}/undo`, { body: {} }));
-$('btnRedo').onclick = async () => setRocket(await api(`/api/rockets/${S.rocket.id}/redo`, { body: {} }));
-$('btnRemove').onclick = async () => { if (confirm('Remove the selected component?')) setRocket(await api(`/api/rockets/${S.rocket.id}/components/${S.sel}/remove`, { body: {} })); };
-$('btnUp').onclick = async () => setRocket(await api(`/api/rockets/${S.rocket.id}/components/${S.sel}/move`, { body: { dir: 'up' } }));
-$('btnDown').onclick = async () => setRocket(await api(`/api/rockets/${S.rocket.id}/components/${S.sel}/move`, { body: { dir: 'down' } }));
-$('btnAdd').onclick = async () => {
-  const node = findNode(S.rocket.tree, S.sel);
-  if (!node.addable.length) return toast(node.type + " can't hold other components; select its parent.", true);
-  const s = el('select'); node.addable.forEach((a) => s.append(el('option', { value: a.id }, a.label)));
-  if (await dialog('Add to ' + node.name, s, 'Add')) setRocket(await api(`/api/rockets/${S.rocket.id}/components/${S.sel}/add`, { body: { type: s.value } }));
-};
-$('btnApplyOptions').onclick = async () => {
-  const box = el('div', { class: 'form' }); await optionsForm(box, 'apply');
-  if (!await dialog('Apply library options to this rocket (undoable)', box, 'Apply')) return;
-  const r = await api(`/api/rockets/${S.rocket.id}/apply`, { body: readOptions('apply') });
-  setRocket(r); toast(r.report.join(' | ') || 'Nothing to change');
-};
-$('btnExportStl').onclick = () => download(`/api/rockets/${S.rocket.id}/export?format=stl`);
-$('btnExportObj').onclick = () => download(`/api/rockets/${S.rocket.id}/export?format=obj`);
-$('btnExportParts').onclick = () => download(`/api/rockets/${S.rocket.id}/export?format=parts`);
-$('configSelect').onchange = async (e) => setRocket(await api(`/api/rockets/${S.rocket.id}/config`, { body: { id: e.target.value } }));
-
-// ------------------------------------------------------------------ profile drawing
-function drawProfile(g, st) {
-  const svg = $('profile'); svg.innerHTML = '';
-  if (!g || !g.length) return;
-  const W = 1000, H = 200, pad = 20;
-  let maxR = g.maxRadius;
-  for (const f of g.fins) maxR = Math.max(maxR, f.parentRadius + f.height);
-  const sx = (W - 2 * pad) / g.length, sy = (H / 2 - 10) / maxR, s = Math.min(sx, sy);
-  const X = (x) => pad + x * s, Y = (r) => H / 2 - r * s;
-  const ns = 'http://www.w3.org/2000/svg';
-  const add = (tag, a) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); svg.append(e); return e; };
-  add('line', { x1: X(0), y1: H / 2, x2: X(g.length), y2: H / 2, stroke: '#3c3c48', 'stroke-dasharray': '4 4' });
-  for (const b of g.bodies) {
-    const pr = b.profile && b.profile.length ? b.profile : [b.fore, b.aft];
-    const n = pr.length; const top = []; const bot = [];
-    pr.forEach((r, i) => { const x = b.x + b.length * i / (n - 1); top.push(`${X(x)},${Y(r)}`); bot.unshift(`${X(x)},${Y(-r)}`); });
-    add('polygon', { points: top.concat(bot).join(' '), fill: '#2a2a36', stroke: '#c8c8d4', 'stroke-width': 1.2 });
-  }
-  for (const f of g.fins) {
-    for (const sgn of [1, -1]) {
-      const r0 = f.parentRadius * sgn, r1 = (f.parentRadius + f.height) * sgn;
-      add('polygon', { points: `${X(f.x)},${Y(r0)} ${X(f.x + f.sweep)},${Y(r1)} ${X(f.x + f.sweep + f.tip)},${Y(r1)} ${X(f.x + f.root)},${Y(r0)}`, fill: '#2b3d63', stroke: '#7aa2ff' });
-    }
-  }
-  for (const a of g.appendages) add('rect', { x: X(a.x - a.length / 2), y: Y(a.parentRadius + a.height), width: Math.max(2, a.length * s), height: Math.max(2, a.height * s), fill: '#666' });
-  for (const m of g.masses) {
-    const c = add('circle', { cx: X(m.x), cy: H / 2, r: 3 + Math.min(6, Math.sqrt(m.massKg * 1000) / 2), fill: '#ffb36b', opacity: 0.8 });
-    const t = document.createElementNS(ns, 'title'); t.textContent = `${m.label}: ${fmt(m.massKg * 1000, 1)} g`; c.append(t);
-  }
-  if (st && st.ok) {
-    add('circle', { cx: X(st.cgM), cy: H / 2, r: 7, fill: 'none', stroke: '#4fc37a', 'stroke-width': 2.5 });
-    add('line', { x1: X(st.cpM) - 7, y1: H / 2 - 7, x2: X(st.cpM) + 7, y2: H / 2 + 7, stroke: '#ff6b6b', 'stroke-width': 2.5 });
-    add('line', { x1: X(st.cpM) - 7, y1: H / 2 + 7, x2: X(st.cpM) + 7, y2: H / 2 - 7, stroke: '#ff6b6b', 'stroke-width': 2.5 });
-  }
-  const tx = add('text', { x: W - pad, y: H - 6, fill: '#9a9aa8', 'text-anchor': 'end', 'font-size': 12 });
-  tx.textContent = `${fmt(g.length * 1000, 1)} mm long, max dia ${fmt(g.maxRadius * 2000, 1)} mm`;
-}
-
-// ================================================================== motor picker
-async function pickMotor(initial = '') {
-  const qIn = el('input', { value: initial, placeholder: 'search' });
-  const cls = el('select', {}, el('option', { value: '' }, 'any class'), ...CLASSES.map((c) => el('option', {}, c)));
-  const dia = el('select', {}, el('option', { value: '' }, 'any dia'), ...['13', '18', '24', '29', '38', '54', '75', '98'].map((c) => el('option', {}, c)));
-  const table = el('table'); let picked = null;
-  const run = async () => {
-    const r = await api('/api/motors?' + q({ q: qIn.value, class: cls.value, dia: dia.value, limit: 300 }));
-    table.innerHTML = '';
-    table.append(el('tr', {}, ['Maker', 'Designation', 'Class', 'Dia', 'Ns', 'Avg N', 'Burn s', 'Mass g', 'Delays', 'Curve'].map((h) => el('th', {}, h))));
-    for (const m of r.motors) {
-      const tr = el('tr', { onclick: () => { picked = m; table.querySelectorAll('tr').forEach((x) => x.classList.remove('sel')); tr.classList.add('sel'); } },
-        el('td', {}, m.manufacturerShort), el('td', {}, m.designation), el('td', {}, m.impulseClass), el('td', { class: 'num' }, fmt(m.diameterMm, 0)),
-        el('td', { class: 'num' }, fmt(m.totalImpulseNs, 1)), el('td', { class: 'num' }, fmt(m.avgThrustN, 1)), el('td', { class: 'num' }, fmt(m.burnTimeS)),
-        el('td', { class: 'num' }, fmt(m.launchMassG, 1)), el('td', {}, (m.delays || []).join(',')), el('td', { title: m.description || '' }, curveLabel(m)));
-      table.append(tr);
-    }
-  };
-  [qIn, cls, dia].forEach((x) => x.addEventListener('change', run));
-  const body = el('div', {}, el('div', { class: 'form row' }, qIn, cls, dia, el('button', { type: 'button', onclick: run }, 'Search')), el('div', { class: 'tablewrap', style: 'max-height:420px;min-width:760px' }, table));
-  run();
-  return (await dialog('Pick a motor', body, 'Use motor')) ? picked : null;
-}
+// ================================================================== motor library (MotorPickerDialog.browserPanel)
 const CLASSES = ['1/8A', '1/4A', '1/2A', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O'];
-
-// ================================================================== reusable forms
-async function optionsForm(box, prefix) {
-  const lib = await library();
-  const saved = store.get('opts.' + prefix, {});
-  box.innerHTML = '';
-  const sel = (key, items, idOf, nameOf) => {
-    const s = el('select', { 'data-opt': key }, el('option', { value: '' }, '(as in the .ork)'));
-    items.forEach((x) => s.append(el('option', { value: idOf(x), selected: saved[key] === idOf(x) }, nameOf(x))));
-    return s;
-  };
-  const motor = el('input', { 'data-opt': 'motor', value: saved.motor || '', placeholder: 'e.g. F42T or AeroTech|F42T', size: 22 });
-  const delay = el('input', { 'data-opt': 'delayS', type: 'number', step: 'any', value: saved.delayS ?? '', style: 'width:5em' });
-  box.append(
-    el('label', {}, 'Motor', motor, el('button', { type: 'button', onclick: async () => { const m = await pickMotor(motor.value); if (m) { motor.value = m.manufacturerShort + '|' + m.designation; if (delay.value === '' && m.delays && m.delays.length) delay.value = m.delays[0]; save(); } } }, 'Pick...'), 'delay (s)', delay),
-    el('label', {}, 'Payload', sel('payload', lib.payloads, (x) => x.id, (x) => `${x.name} (${fmt(x.totalMassKg * 1000, 0)} g)`)),
-    el('label', {}, 'Parachute', sel('parachute', lib.parachutes, (x) => x.id, (x) => x.label + (x.massKg ? `, ${fmt(x.massKg * 1000, 1)} g` : '') + (x.cd ? `, Cd ${x.cd}` : ''))),
-    el('label', {}, 'Shock cord', sel('cord', lib.cords, (x) => x.id, (x) => `${x.name} (${fmt(x.gramsPerMetre)} g/m)`), 'length (m)',
-      el('input', { 'data-opt': 'cordLengthM', type: 'number', step: 'any', value: saved.cordLengthM ?? '', style: 'width:5em' })),
-    el('label', {}, 'Ballast (g)', el('input', { 'data-opt': 'ballastG', type: 'number', step: 'any', value: saved.ballastG ?? '' })),
-    el('label', {}, 'Print profile', sel('printProfile', lib.printProfiles, (x) => x.id, (x) => x.name),
-      el('label', {}, el('input', { 'data-opt': 'printReplacesOverrides', type: 'checkbox', checked: !!saved.printReplacesOverrides }), 'replace mass overrides')));
-  const save = () => store.set('opts.' + prefix, readOptions(prefix, box));
-  box.dataset.prefix = prefix;
-  box.querySelectorAll('[data-opt]').forEach((x) => x.addEventListener('change', save));
-}
-
-function readOptions(prefix, box) {
-  box = box || document.querySelector(`[data-prefix="${prefix}"]`);
-  const o = {};
-  if (!box) return o;
-  box.querySelectorAll('[data-opt]').forEach((x) => {
-    const k = x.dataset.opt;
-    if (x.type === 'checkbox') o[k] = x.checked;
-    else if (x.value !== '') o[k] = x.type === 'number' ? parseFloat(x.value) : x.value;
+function delaysText(d) { return (d || []).filter((x) => typeof x === 'number').map((x) => x === Math.round(x) ? String(Math.round(x)) : x.toFixed(1)).join(','); }
+function motorBrowser(initial = '', onPick) {
+  const query = W.tf(14, initial);
+  const cls = W.combo(['any', ...CLASSES], 'any'), dia = W.combo(['any', '6', '10.5', '13', '18', '24', '29', '38', '54', '75', '98'], 'any');
+  const current = W.cb('in production only');
+  const count = el('span', {}, ' ');
+  const curve = el('canvas', { width: 320, height: 200 });
+  const curveBox = el('div', { style: { width: '320px', flex: 'none', background: '#151519' } }, curve);
+  const r1 = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
+  const table = W.table(['Manufacturer', 'Designation', 'Class', 'Dia (mm)', 'Len (mm)', 'Impulse (Ns)', 'Avg (N)', 'Burn (s)', 'Mass (g)', 'Delays', { name: 'In prod.', bool: true }, 'Points', { name: 'Curve source', align: 'left' }], {
+    onSelect: (m) => drawCurve(curve, m), onDblClick: (m) => onPick && onPick(m),
   });
-  return o;
-}
-
-function fieldsForm(box, prefix, fields) {
-  const saved = store.get('form.' + prefix, {});
-  box.innerHTML = '';
-  const grid = el('div', { class: 'grid' });
-  for (const [key, label, def, type] of fields) {
-    let input;
-    if (Array.isArray(type)) { input = el('select', { 'data-f': key }); type.forEach(([v, t]) => input.append(el('option', { value: v, selected: String(saved[key] ?? def) === String(v) }, t))); }
-    else input = el('input', { 'data-f': key, type: type || 'number', step: 'any', value: saved[key] ?? def });
-    input.addEventListener('change', () => store.set('form.' + prefix, readFields(box)));
-    grid.append(el('label', {}, label), input);
-  }
-  box.append(grid);
-}
-function readFields(box) {
-  const o = {};
-  box.querySelectorAll('[data-f]').forEach((x) => { o[x.dataset.f] = x.type === 'number' ? parseFloat(x.value) : x.value; });
-  return o;
-}
-
-function siteOptions() {
-  return (S.info ? S.info.sites : []).map((s) => [s.id, s.label]).concat([['CUSTOM', 'Custom (lat/lon below)']]);
-}
-function siteFrom(v) {
-  if (v.site !== 'CUSTOM') return v.site;
-  return { id: 'CUSTOM', label: 'Custom site', lat: v.lat, lon: v.lon, altM: v.altM };
-}
-
-function rocketSourceForm(box, prefix) {
-  const saved = store.get('src.' + prefix, { kind: 'open' });
-  box.innerHTML = '';
-  const kind = el('select', { 'data-src': 'kind' }, el('option', { value: 'open', selected: saved.kind === 'open' }, 'The rocket open in the builder'),
-    el('option', { value: 'path', selected: saved.kind === 'path' }, 'A file in the Arc-Sim folder'));
-  const path = el('select', { 'data-src': 'path' });
-  const fill = async () => {
-    const files = (await api('/api/files?' + q({ dir: '.' }))).filter((f) => f.name.toLowerCase().endsWith('.ork'));
-    path.innerHTML = ''; files.forEach((f) => path.append(el('option', { value: f.path, selected: f.path === saved.path }, f.path)));
+  const search = async () => {
+    const r = await api('/api/motors?' + q({ q: query.value, class: cls.value === 'any' ? '' : cls.value, dia: dia.value === 'any' ? '' : dia.value, current: current.checked ? 1 : 0, limit: 5000 }));
+    table.setRows(r.motors.map((m) => ({ item: m, key: m.key, cells: [m.manufacturer, m.designation, m.impulseClass, r1(m.diameterMm, 1), r1(m.lengthMm, 1), r1(m.totalImpulseNs, 2), r1(m.avgThrustN, 1), r1(m.burnTimeS, 2), r1(m.launchMassG, 1), delaysText(m.delays), m.available, m.samples, m.description || ''] })));
+    count.textContent = `${r.motors.length} of ${r.total} motors`;
   };
-  fill();
-  const save = () => store.set('src.' + prefix, { kind: kind.value, path: path.value });
-  kind.onchange = save; path.onchange = save;
-  box.append(el('label', {}, 'Rocket', kind), el('label', {}, 'File', path, el('button', { type: 'button', onclick: fill }, 'Refresh')));
-  box.dataset.src = prefix;
-}
-function readSource(prefix) {
-  const box = document.querySelector(`[data-src="${prefix}"]`);
-  const kind = box.querySelector('[data-src=kind]').value;
-  if (kind === 'open') {
-    if (!S.rocket) { toast('Open a rocket in the builder first, or pick a file.', true); throw new Error('no rocket'); }
-    return { rocket: S.rocket.id };
-  }
-  return { path: box.querySelector('[data-src=path]').value };
-}
-
-// ================================================================== flight
-const ENV_FIELDS = (p) => [
-  ['site', 'Launch site', 'MDRA_SOD_FARM', siteOptions()],
-  ['lat', 'Custom latitude', 39.0, 'number'], ['lon', 'Custom longitude', -76.1, 'number'], ['altM', 'Custom altitude (m)', 0, 'number'],
-  ['windAvg', 'Wind average (m/s)', 0], ['windStdDev', 'Wind std dev (m/s)', 0], ['turbulencePct', 'Turbulence (%)', 0],
-  ['windDir', 'Wind direction (deg)', 0], ['tempC', 'Temperature (C)', 15], ['pressureMbar', 'Pressure (mbar)', 1013.25],
-  ...(p === 'flight' ? [['rodAngle', 'Rod angle (deg)', 10], ['seed', 'Gust seed', 1]] : [])];
-
-let lastFlight = null;
-$('btnFly').onclick = async () => {
-  if (!S.rocket) return toast('Open a rocket first.', true);
-  const v = readFields($('flightEnv'));
-  const env = { ...v, site: siteFrom(v) };
-  const r = await api(`/api/rockets/${S.rocket.id}/simulate`, { body: { env, seed: v.seed, options: readOptions('flight') } });
-  lastFlight = r;
-  const kv = $('flightResult'); kv.innerHTML = '';
-  const rows = [['Apogee', `${fmt(r.apogeeM, 1)} m (${fmt(r.apogeeFt, 1)} ft)`], ['Flight time', fmt(r.flightTimeS, 2) + ' s'],
-    ['Time to apogee', fmt(r.timeToApogeeS, 2) + ' s'], ['Max velocity', fmt(r.maxVelocityMs, 1) + ' m/s'], ['Max acceleration', fmt(r.maxAccelerationMs2, 1) + ' m/s²'],
-    ['Rail exit velocity', fmt(r.railExitVelocityMs, 1) + ' m/s'], ['Deployment velocity', fmt(r.deploymentVelocityMs, 1) + ' m/s'],
-    ['Ground hit velocity', fmt(r.groundHitVelocityMs, 1) + ' m/s'], ['Optimum delay', fmt(r.optimumDelayS, 2) + ' s'], ['Min stability (ascent)', fmt(r.minStabilityCal) + ' cal']];
-  if (!r.ok) rows.unshift(['Error', r.error]);
-  if (r.optionsApplied && r.optionsApplied.length) rows.push(['Options', r.optionsApplied.join('; ')]);
-  rows.forEach(([k, v2]) => kv.append(el('b', {}, k), el('span', {}, v2)));
-  drawFlight();
-};
-document.querySelectorAll('.chart-legend input').forEach((c) => c.addEventListener('change', drawFlight));
-const COLORS = { altitude: '#ff7a3d', velocity: '#7aa2ff', acceleration: '#4fc37a', thrust: '#e6b450', stability: '#d88cff', mass: '#aaa' };
-function drawFlight() {
-  if (!lastFlight || !lastFlight.series) return;
-  const keys = [...document.querySelectorAll('.chart-legend input:checked')].map((c) => c.dataset.series);
-  lineChart($('flightChart'), lastFlight.series.t, keys.map((k) => ({ name: k, data: lastFlight.series[k], color: COLORS[k] })), 't (s)');
-}
-
-function lineChart(cv, xs, series, xLabel) {
-  const g = cv.getContext('2d'); const W = cv.width, H = cv.height, L = 56, R = 14, T = 14, B = 34;
-  g.clearRect(0, 0, W, H); g.font = '12px system-ui'; g.fillStyle = '#9a9aa8'; g.strokeStyle = '#3c3c48';
-  g.strokeRect(L, T, W - L - R, H - T - B);
-  if (!xs || !xs.length || !series.length) return;
-  const x0 = Math.min(...xs), x1 = Math.max(...xs) || 1;
-  const X = (x) => L + (x - x0) / (x1 - x0 || 1) * (W - L - R);
-  for (let i = 0; i <= 5; i++) { const xv = x0 + (x1 - x0) * i / 5; g.fillText(fmt(xv, 1), X(xv) - 10, H - B + 16); }
-  g.fillText(xLabel, W - R - 40, H - 6);
-  series.forEach((s, si) => {
-    const vals = s.data.filter((v) => v !== null && !Number.isNaN(v));
-    if (!vals.length) return;
-    let lo = Math.min(0, ...vals), hi = Math.max(...vals); if (hi === lo) hi = lo + 1;
-    const Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
-    g.strokeStyle = s.color || '#fff'; g.lineWidth = 2; g.beginPath(); let started = false;
-    s.data.forEach((v, i) => { if (v === null || Number.isNaN(v)) return; const px = X(xs[i]), py = Y(v); if (!started) { g.moveTo(px, py); started = true; } else g.lineTo(px, py); });
-    g.stroke();
-    g.fillStyle = s.color || '#fff';
-    g.fillText(`${s.name}: ${fmt(lo, 1)} to ${fmt(hi, 1)}`, L + 8, T + 16 + si * 15);
-    if (si === 0) { for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4; g.fillText(fmt(v, 0), 4, Y(v) + 4); } }
-  });
-}
-
-// ================================================================== jobs
-let jobFrom = -1; let polling = false;
-async function pollJob(force) {
-  if (polling && !force) return;
-  polling = true;
-  try {
-    const s = await api('/api/jobs/status?' + q({ from: -1 }));
-    const running = s.state === 'running';
-    $('jobName').textContent = s.name ? `${s.name}: ${s.state}` : 'Idle';
-    $('jobProgress').value = s.total > 0 ? Math.round(100 * s.processed / s.total) : (running ? 0 : 0);
-    $('jobEta').textContent = (s.total > 0 ? `${s.processed} / ${s.total}` : '') + (s.eta ? ` ETA ${s.eta}` : '') + (s.elapsedSeconds ? ` (${fmt(s.elapsedSeconds, 0)} s)` : '');
-    $('btnCancel').disabled = !running;
-    document.querySelectorAll('.tab.active .jobview').forEach((v) => {
-      v.innerHTML = '';
-      v.append(el('div', { class: 'kv' }, el('b', {}, 'Job'), el('span', {}, s.name || '-'), el('b', {}, 'State'), el('span', {}, s.state),
-        s.error ? el('b', {}, 'Error') : null, s.error ? el('span', {}, s.error) : null));
-      if (s.result) v.append(resultView(s.result));
-      v.append(el('pre', {}, s.log.slice(-20000)));
-    });
-    if (s.result && s.result.output) S.lastSweep = s.result.output;
-    if (s.result && s.result.runKey) S.lastWeatherKey = s.result.runKey;
-    if (running) setTimeout(() => { polling = false; pollJob(); }, 1000); else polling = false;
-  } catch (e) { polling = false; }
-}
-function resultView(r) {
-  const box = el('div', { class: 'kv' });
-  const walk = (o, prefix = '') => {
-    for (const [k, v] of Object.entries(o)) {
-      if (v === null || v === undefined) continue;
-      if (typeof v === 'object' && !Array.isArray(v)) { walk(v, prefix + k + '.'); continue; }
-      let val = Array.isArray(v) ? (v.length && typeof v[0] === 'object' ? v.map((x) => JSON.stringify(x)).join('\n') : v.join(', ')) : (typeof v === 'number' ? fmt(v, 3) : String(v));
-      const isFile = typeof v === 'string' && /\.(parquet|csv|xlsx|pdf|stl|obj|ork)$/i.test(v);
-      box.append(el('b', {}, prefix + k), isFile ? el('a', { href: '/api/files/download?' + q({ path: v }), class: 'dl' }, v) : el('span', { style: 'white-space:pre-wrap' }, val));
-    }
-  };
-  walk(r);
+  query.addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
+  [cls, dia].forEach((x) => x.addEventListener('change', search)); current.addEventListener('toggle', search);
+  const top = el('div', { class: 'flow', style: { padding: '5px 4px' } }, 'Search:', query, 'Class:', cls, 'Diameter (mm):', dia, current, W.button('Search', search), count);
+  const center = el('div', { class: 'fill', style: { flexDirection: 'row', gap: '6px' } }, table, curveBox);
+  new ResizeObserver(() => { curve.width = curveBox.clientWidth; curve.height = curveBox.clientHeight; drawCurve(curve, curve.motor); }).observe(curveBox);
+  setTimeout(search, 0);
+  const box = el('div', { class: 'fill', style: { gap: '6px' } }, top, center);
+  box.table = table; box.search = search;
   return box;
 }
-$('btnCancel').onclick = () => api('/api/jobs/cancel', { body: {} }).then(() => pollJob(true));
-$('btnToggleLog').onclick = async () => {
-  const p = $('log'); p.classList.toggle('hidden');
-  if (!p.classList.contains('hidden')) { const r = await api('/api/log?' + q({ from: Math.max(0, (await api('/api/log?from=0')).end - 60000) })); p.textContent = r.log; p.scrollTop = p.scrollHeight; }
-};
-async function startJob(path, body) { await api(path, { body }); toast('Started'); pollJob(true); }
+async function drawCurve(cv, m) {
+  cv.motor = m;
+  const g = cv.getContext('2d'); const w = cv.width, h = cv.height, l = 46, b = 28, t = 18, r = 12;
+  g.fillStyle = '#151519'; g.fillRect(0, 0, w, h);
+  g.font = '12px ' + getComputedStyle(document.body).fontFamily;
+  g.strokeStyle = '#606070'; g.strokeRect(l + 0.5, t + 0.5, w - l - r, h - t - b);
+  if (!m) { g.fillStyle = '#606070'; g.fillText('Select a motor', l + 10, t + 20); return; }
+  const c = m.curve ? m : await api('/api/motors/curve?' + q({ key: m.key }));
+  if (cv.motor !== m) return;
+  m.curve = c.curve;
+  const ts = c.curve.map((p) => p[0]), fs = c.curve.map((p) => p[1]);
+  const tMax = ts[ts.length - 1], fMax = Math.max(...fs);
+  if (!(tMax > 0 && fMax > 0)) return;
+  g.fillStyle = '#a0a0b0';
+  g.fillText(`${fMax.toFixed(0)} N`, 4, t + 10); g.fillText('0', l - 12, h - b); g.fillText(`${tMax.toFixed(2)} s`, w - r - 46, h - 8);
+  g.fillText(`${m.manufacturerShort} ${m.designation}`, l + 6, t - 4);
+  g.strokeStyle = '#ff7a3d'; g.lineWidth = 2; g.beginPath();
+  ts.forEach((tt, i) => { const x = l + Math.round(tt / tMax * (w - l - r)), y = h - b - Math.round(fs[i] / fMax * (h - t - b)); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+  g.stroke();
+}
+async function pickMotor(initial) {
+  let chosen = null, okNow = () => {};
+  const br = motorBrowser(initial, (m) => { chosen = m; okNow(); });
+  br.style.width = '1060px'; br.style.height = '540px';
+  const p = D.show('Motor library', br, ['Cancel', 'Use selected motor']);
+  okNow = () => { const b = document.querySelectorAll('.dlg .buttons .btn'); b[b.length - 1].click(); };
+  const i = await p;
+  return i === 1 ? (chosen || br.table.selected()) : null;
+}
 
-// ================================================================== engine 1
-const AXES = [['windAvg', 'Wind avg (m/s)', 0, 22], ['windStdDev', 'Wind std dev (m/s)', 0, 6], ['turbulencePct', 'Turbulence (%)', 0, 60],
-  ['windDir', 'Wind direction (deg)', 0, 350], ['temp', 'Temperature (C)', -10, 40], ['pressure', 'Pressure (mbar)', 970, 1030], ['rodAngle', 'Rod angle (deg)', 0, 6]];
-const PRESETS = [[5, 1, 3, 1, 5, 3, 3], [45, 1, 7, 1, 11, 7, 3], [90, 1, 13, 1, 21, 13, 5]];
-function axesForm() {
-  const saved = store.get('sweep.axes', null); const box = $('sweepAxes'); box.innerHTML = '';
-  const grid = el('div', { class: 'grid' });
-  AXES.forEach(([k, label, lo, hi], i) => {
-    const s = saved && saved[k] ? saved[k] : { min: lo, max: hi, count: PRESETS[1][i] };
-    grid.append(el('label', {}, label), el('span', { 'data-axis': k }, el('input', { type: 'number', step: 'any', value: s.min, 'data-a': 'min' }), ' to ',
-      el('input', { type: 'number', step: 'any', value: s.max, 'data-a': 'max' }), ' at ', el('input', { type: 'number', value: s.count, 'data-a': 'count', style: 'width:5em' }), ' steps'));
+// ================================================================== Component Library (LibraryPanel)
+function withButtons(center, ...buttons) {
+  return el('div', { class: 'fill', style: { gap: '6px' } }, center, el('div', { class: 'buttonrow', style: { padding: '5px' } }, ...buttons));
+}
+async function askNum(title, prompt, def) {
+  const s = await D.input(title, prompt, String(def));
+  if (s === null) throw new Error('cancelled');
+  const v = parseFloat(s.trim()); if (Number.isNaN(v)) throw new Error('For input string: "' + s + '"');
+  return v;
+}
+function libError(e) { if (e.message !== 'cancelled' && !e.shown) D.message('Library', e.message, 'warn'); }
+/** Java's Double.toString for table cells: 1 shows as 1.0. */
+const jd = (v) => (typeof v === 'number' && Number.isInteger(v)) ? v.toFixed(1) : String(v);
+const S3 = (v, d) => (v === null || v === undefined || Number.isNaN(v)) ? '' : Number(v).toFixed(d);
+
+function libraryTab() {
+  const L = {};
+  // ---- Motors
+  const browser = motorBrowser('');
+  const status = el('span', {}, ' ');
+  const cert = W.cb('also certification curves', false, { tip: 'For motors OpenRocket already has, also download the NAR/TMT certification curve as another curve choice.' });
+  const importIn = el('input', { type: 'file', multiple: true, accept: '.eng,.rse,.zip', style: { display: 'none' } });
+  importIn.addEventListener('change', async () => {
+    let n = 0;
+    for (const f of importIn.files) { try { const r = await api('/api/motors/import?' + q({ name: f.name }), { body: await f.arrayBuffer(), raw: true }); n += r.imported.length; } catch (e) { /* shown */ } }
+    importIn.value = '';
+    await D.message('Message', n + ' motor(s) imported and copied into the motors folder.');
+    browser.search();
   });
-  box.append(grid);
-  box.querySelectorAll('input').forEach((x) => x.addEventListener('change', () => store.set('sweep.axes', readAxes())));
-}
-function readAxes() {
-  const o = {};
-  document.querySelectorAll('[data-axis]').forEach((sp) => { o[sp.dataset.axis] = {}; sp.querySelectorAll('input').forEach((x) => { o[sp.dataset.axis][x.dataset.a] = parseFloat(x.value); }); });
-  return o;
-}
-$('sweepPreset').onchange = (e) => {
-  const p = PRESETS[+e.target.value];
-  AXES.forEach(([k, , lo, hi], i) => { const sp = document.querySelector(`[data-axis="${k}"]`); sp.querySelector('[data-a=min]').value = lo; sp.querySelector('[data-a=max]').value = hi; sp.querySelector('[data-a=count]').value = p[i]; });
-  store.set('sweep.axes', readAxes());
-};
-function sitesForm() {
-  const saved = store.get('sweep.sites', ['MDRA_SOD_FARM', 'SPAAR_LANCASTER']);
-  const box = $('sweepSites'); box.innerHTML = '';
-  (S.info ? S.info.sites : []).forEach((s) => box.append(el('label', {}, el('input', { type: 'checkbox', 'data-site': s.id, checked: saved.includes(s.id), onchange: () => store.set('sweep.sites', [...box.querySelectorAll('[data-site]:checked')].map((x) => x.dataset.site)) }), s.label)));
-}
-function sweepBody(previewOnly) {
-  return { ...readSource('sweep'), options: readOptions('sweep'), axes: readAxes(), sites: [...document.querySelectorAll('[data-site]:checked')].map((x) => x.dataset.site),
-    targets: readFields($('sweepTargets')), force: $('sweepForce').checked, resume: parseFloat($('sweepResume').value) || 0, previewOnly };
-}
-$('btnSweepPreview').onclick = async () => { const r = await api('/api/jobs/sweep', { body: sweepBody(true) }); toast(`${r.totalCombos.toLocaleString()} combinations on ${r.threads} threads (cap ${r.maxCombosSafety.toLocaleString()})`); };
-$('btnSweep').onclick = () => startJob('/api/jobs/sweep', sweepBody(false));
-$('btnSweepReport').onclick = () => { if (!S.lastSweep) return toast('Run a sweep first (or open its parquet in the Data Viewer).', true); startJob('/api/jobs/report', { kind: 'sweep', path: S.lastSweep }); };
+  const sync = W.button('Sync from ThrustCurve.org...', async () => {
+    const ok = await D.confirm('Motor sync', 'Download every ThrustCurve.org motor missing from the local\ndatabase into the motors folder? This makes a few dozen requests to thrustcurve.org.', ['Cancel', 'OK']);
+    if (ok !== 1) return;
+    sync.disabled = true;
+    Jobs.start('/api/jobs/motorsync', { certCurves: cert.checked }, (j) => { if (j.state === 'running' && j.total) status.textContent = `${j.processed}/${j.total}`; },
+      (j) => { sync.disabled = false; const r = j.result; status.textContent = r ? `Listed ${r.listed}, already had ${r.skippedKnown}, added ${r.added} motor(s)${r.errors && r.errors.length ? ', ' + r.errors.length + ' error(s)' : ''}` : 'Sync failed: ' + (j.error || j.state); browser.search(); });
+  }, { tip: "Downloads thrust curves for every ThrustCurve.org motor that OpenRocket's database lacks." });
+  const motors = withButtons(browser, W.button('Import .eng / .rse / .zip...', () => importIn.click()), sync, cert, status, importIn);
 
-// ================================================================== engine 2
-const BOUNDS = [['maxBallastKg', 'Max ballast (kg)', 5], ['maxFinHeightM', 'Max fin height (m)', 0.5], ['maxHoleRadiusIn', 'Max spill-hole radius (in)', 3.5], ['maxPasses', 'Max solver passes', 1000]];
-const TARGETS = [['apogeeM', 'Target apogee (m)', 243.84], ['timeMinS', 'Flight time min (s)', 37.5], ['timeMaxS', 'Flight time max (s)', 39.5]];
-$('btnDesign').onclick = () => {
-  const env = readFields($('designEnv'));
-  startJob('/api/jobs/design', { ...readSource('design'), options: readOptions('design'), env: { ...env, site: siteFrom(env) }, targets: readFields($('designTargets')), bounds: readFields($('designBounds')) });
-};
+  // ---- 3D Print
+  const ft = W.table(['Filament', 'Density (g/cm³)', 'Foam factor', 'Printed solid (g/cm³)', 'Source']);
+  const pt = W.table(['Profile', 'Walls', 'Line (mm)', 'Infill', 'Skin/face (mm)', 'Calibration', 'Default']);
+  const filBox = W.combo([]);
+  const walls = W.spin(2, 1, 10, 1, { decimals: 0, width: 48 }), line = W.spin(0.42, 0.2, 1.2, 0.01, { width: 56 }), infill = W.spin(15, 0, 100, 1, { decimals: 0, width: 56 }),
+    calib = W.spin(1.0, 0.5, 1.5, 0.005, { width: 66 }), thick = W.spin(2.66, 0.2, 50, 0.05, { width: 56 });
+  const result = el('div', {}, ' ');
+  const calc = async () => {
+    if (!filBox.value) return;
+    const r = await api('/api/library/print-calc?' + q({ filament: filBox.value, walls: walls.value, line: line.value, infill: infill.value, calibration: calib.value, thicknessMm: thick.value }));
+    result.textContent = `Skin ${r.skinMm.toFixed(3)} mm/face, solid fraction ${r.solidFraction.toFixed(3)} -> ${r.densityKgM3.toFixed(0)} kg/m³ (${(r.densityKgM3 / 1000).toFixed(3)} g/cm³) at ${thick.value.toFixed(2)} mm`;
+  };
+  [walls, line, infill, calib, thick, filBox].forEach((x) => x.addEventListener('change', calc));
+  const saveProf = W.button('Save as profile', async () => { await api('/api/library/printProfiles', { body: { filament: filBox.value, walls: walls.value, lineWidthMm: line.value, infill: infill.value / 100, calibration: calib.value } }); L.reload(); });
+  const calibBtn = W.button('Calibrate from a weighed part...', async () => {
+    try {
+      const cad = await askNum('Input', 'Part volume from CAD (cm³):', 10.0), tt = await askNum('Input', 'Its wall thickness (mm):', 1.26), weighed = await askNum('Input', 'Weighed mass of the print (g):', 12.0);
+      const r = await api('/api/library/print-calc?' + q({ filament: filBox.value, walls: walls.value, line: line.value, infill: infill.value, calibration: 1, thicknessMm: tt }));
+      calib.setValue(weighed / (cad * r.densityKgM3 / 1000));
+    } catch (e) { libError(e); }
+  });
+  const calcForm = W.titled('Print density calculator', el('div', { class: 'flow', style: { padding: '2px 0 4px' } }, 'Filament', filBox, 'walls', walls, 'line mm', line, 'infill %', infill, 'calibration', calib, 'part thickness mm', thick, saveProf, calibBtn));
+  const addFil = W.button('Add filament...', async () => {
+    try {
+      const name = await D.input('Input', 'Filament name:'); if (!name || !name.trim()) return;
+      const rho = await askNum('Input', 'Solid density from the data sheet (g/cm³):', 1.24), foam = await askNum('Input', 'Foam factor (1 for normal filament, below 1 for foaming ones):', 1.0);
+      await api('/api/library/filaments', { body: { name: name.trim(), densityGcm3: rho, foamFactor: foam, source: 'User defined' } }); L.reload();
+    } catch (e) { libError(e); }
+  });
+  const makeDefault = W.button('Make selected profile the default', async () => { const p = pt.selected(); if (!p) return; await api('/api/library/defaultPrintProfile', { body: { id: p.id } }); L.reload(); });
+  const note = el('div', { style: { color: '#808080' } }, 'Density = filament x foam factor x solid fraction x calibration. Solid fraction: walls thinner than two skins print solid; thicker parts get two skins plus infill. The default skin (walls x line width x 1.112) reproduces the ARC V2 fin and airframe weigh-ins. Apply a profile to a rocket from the Rocket Builder or an engine\'s Rocket options.');
+  const print = el('div', { class: 'fill', style: { gap: '6px' } }, W.split(withButtons(ft, addFil), withButtons(pt, makeDefault), { weight: 0.5, key: 'lp' }), el('div', {}, calcForm, result), note);
 
-// ================================================================== engine 3
-const WX = [['site', 'Launch site', 'MDRA_SOD_FARM', null], ['lat', 'Custom latitude', 39.0], ['lon', 'Custom longitude', -76.1], ['altM', 'Custom altitude (m)', 0],
-  ['windAvg', 'Wind average (m/s)', 3], ['windGust', 'Wind gust (m/s)', 5], ['windStdDev', 'Wind std dev (m/s)', 1], ['turbulencePct', 'Turbulence (%)', 10],
-  ['windDir', 'Wind direction (deg)', 270], ['tempC', 'Temperature (C)', 10], ['pressureMbar', 'Pressure (mbar)', 1013]];
-async function fetchWeather(forecast) {
-  const v = readFields($('weatherVals'));
-  const site = S.info.sites.find((s) => s.id === v.site) || { lat: v.lat, lon: v.lon };
-  const w = await api('/api/weather?' + q({ lat: site.lat, lon: site.lon, date: forecast ? $('wxDate').value : '', hour: $('wxHour').value }));
-  const set = (k, val) => { const x = $('weatherVals').querySelector(`[data-f="${k}"]`); if (x) x.value = +(+val).toFixed(2); };
-  set('windAvg', w.windAvg); set('windGust', w.windGust); set('windDir', w.windDir); set('tempC', w.tempC); set('pressureMbar', w.pressureMbar); set('windStdDev', w.windStdDevEstimate);
-  store.set('form.weather', readFields($('weatherVals')));
-  toast(`${w.location}: ${w.condition}, fetched ${w.fetched}`);
+  // ---- Materials
+  const mt = W.table(['Type', 'Name', 'Density', 'Unit', 'Source']);
+  const materials = withButtons(mt,
+    W.button('Add custom material...', async () => {
+      try {
+        const sel = W.combo(['BULK', 'SURFACE', 'LINE'], 'BULK');
+        if (await D.show('Custom material', el('div', { class: 'flow' }, 'Type:', sel), ['Cancel', 'OK'], { icon: 'q' }) !== 1) return;
+        const name = await D.input('Input', 'Name:'); if (!name || !name.trim()) return;
+        const unit = { BULK: 'kg/m³', SURFACE: 'kg/m²', LINE: 'kg/m' }[sel.value];
+        const d = await askNum('Input', `Density (${unit}):`, sel.value === 'BULK' ? 1000 : 0.05);
+        await api('/api/library/materials', { body: { type: sel.value, name: name.trim(), density: d } }); L.reload();
+      } catch (e) { libError(e); }
+    }),
+    W.button('Remove selected custom material', async () => {
+      const m = mt.selected(); if (!m) return;
+      const r = await api('/api/library/materials/' + encodeURIComponent(m.name) + '?type=' + m.type, { method: 'DELETE' });
+      if (!r.removed) await D.message('Message', 'Only custom materials can be removed.');
+      L.reload();
+    }));
+
+  // ---- Parachutes, cords, payloads, designs
+  const ct = W.table(['Parachute', 'Diameter (in)', 'Cd', 'Mass (g)', 'Canopy', 'Lines', 'Spill hole (in)', 'Source']);
+  const chutes = withButtons(ct, W.button('Add parachute...', async () => {
+    try {
+      const brand = await D.input('Input', 'Brand:', 'Custom'); if (brand === null) return;
+      const name = await D.input('Input', 'Model name:'); if (!name || !name.trim()) return;
+      const d = await askNum('Input', 'Nominal diameter (in):', 18);
+      const cd = await D.input('Input', 'Cd (blank = OpenRocket automatic 0.8):', '');
+      const mass = await D.input('Input', 'Weighed or published mass in g (blank = compute from canopy):', '');
+      const spill = await askNum('Input', 'Spill hole diameter (in, 0 for none):', 0);
+      await api('/api/library/parachutes', { body: { brand: brand.trim(), name: name.trim(), diameterM: d * 0.0254, cd: cd && cd.trim() ? parseFloat(cd) : null,
+        massKg: mass && mass.trim() ? parseFloat(mass) / 1000 : null, canopyMaterial: 'Ripstop nylon', lineCount: 6, spillHoleDiameterM: spill * 0.0254, source: 'User defined' } });
+      L.reload();
+    } catch (e) { libError(e); }
+  }));
+  const kt = W.table(['Shock cord', 'g/m', 'Rated (lb)', 'Source']);
+  const cords = withButtons(kt, W.button('Add shock cord...', async () => {
+    try {
+      const name = await D.input('Input', 'Name:'); if (!name || !name.trim()) return;
+      const len = await askNum('Input', 'Length of a weighed sample (m):', 1.0), mass = await askNum('Input', 'Its mass (g):', 5.0);
+      await api('/api/library/cords', { body: { name: name.trim(), linearDensityKgM: mass / 1000 / len, source: 'User weighed sample' } }); L.reload();
+    } catch (e) { libError(e); }
+  }));
+  const yt = W.table(['Payload preset', 'Items', 'Total (g)', 'Description']);
+  const payloads = withButtons(yt, W.button('New payload preset...', async () => {
+    try {
+      const name = await D.input('Input', 'Preset name:'); if (!name || !name.trim()) return;
+      const spec = await D.input('Input', 'Items as <i>name=grams</i>, comma separated<br>e.g. Egg 1=61, Egg 2=61, Foam cradle=9', 'Egg 1=59, Egg 2=59'); if (spec === null) return;
+      const items = spec.split(',').map((s) => s.split('=')).filter((kv) => kv.length === 2).map(([n, g]) => ({ name: n.trim(), massKg: parseFloat(g) / 1000, lengthM: 0.045, radiusM: 0.0225 }));
+      if (!items.length) throw new Error('No items understood.');
+      await api('/api/library/payloads', { body: { name: name.trim(), description: 'User defined', items } }); L.reload();
+    } catch (e) { libError(e); }
+  }));
+  const dt = W.table(['Design', 'Title', 'Date', 'Motors', 'Mass model', 'Layout', 'Notes']);
+  const designs = withButtons(dt,
+    W.button('Open in Rocket Builder', async () => { const d = dt.selected(); if (!d) return; if (!await discardOk()) return; await openRocket({ source: 'design', id: d.id }); MainTabs.select(4); }),
+    W.button('Copy to OpenRocket/Designs', async () => { const d = dt.selected(); if (!d) return; const r = await api('/api/designs/' + d.id); D.message('Message', 'Written to ' + r.path); }));
+
+  L.reload = async () => {
+    const lib = await library(true);
+    ft.setRows(lib.filaments.map((f) => ({ item: f, cells: [f.name, jd(f.densityGcm3), jd(f.foamFactor), (f.densityGcm3 * f.foamFactor).toFixed(3), f.source] })));
+    pt.setRows(lib.printProfiles.map((p) => ({ item: p, key: p.id, cells: [p.name, String(p.walls), jd(p.lineWidthMm), Math.round(p.infill * 100) + '%', S3(p.skinMm, 3), jd(p.calibration), p.id === lib.defaultPrintProfile ? 'yes' : ''] })));
+    const cur = filBox.value;
+    filBox.setItems(lib.filaments.map((f) => ({ value: f.id, label: `${f.name} (${f.densityGcm3} g/cm³)` })), cur || (lib.filaments[0] && lib.filaments[0].id));
+    filBox.style.width = '320px';
+    calc();
+    const rows = [];
+    for (const [type, list] of Object.entries(lib.materials)) for (const m of list) rows.push({ item: { ...m, type }, cells: [type, m.name, jd(m.density), m.unit, m.source] });
+    mt.setRows(rows);
+    ct.setRows(lib.parachutes.map((p) => ({ item: p, cells: [p.label, (p.diameterM / 0.0254).toFixed(1), p.cd === null || p.cd === undefined ? 'auto (0.8)' : jd(p.cd), p.massKg ? (p.massKg * 1000).toFixed(1) : 'computed', p.canopyMaterial, String(p.lineCount), (p.spillHoleDiameterM / 0.0254).toFixed(1), p.source] })));
+    kt.setRows(lib.cords.map((c) => ({ item: c, cells: [c.name, S3(c.gramsPerMetre, 2), c.ratedLb === null || c.ratedLb === undefined ? '' : c.ratedLb.toFixed(0), c.source] })));
+    yt.setRows(lib.payloads.map((p) => ({ item: p, cells: [p.name, p.items.map((i) => `${i.name} ${(i.massKg * 1000).toFixed(0)} g`).join(', '), (p.totalMassKg * 1000).toFixed(1), p.description] })));
+    const ds = await api('/api/designs');
+    dt.setRows(ds.map((d) => ({ item: d, cells: [d.id, d.title, d.date, d.motors, d.massModel, d.layout, d.summary] })));
+    OptionPanels.forEach((o) => o.fill());
+  };
+  const tabs = W.tabs([['Motors', motors], ['3D Print', print], ['Materials', materials], ['Parachutes', chutes], ['Shock Cords', cords], ['Payloads', payloads], ['ARC Designs', designs]], { key: 'libtab' });
+  const foot = el('div', { class: 'gray', style: { paddingTop: '2px', whiteSpace: 'pre' } }, `Library file: ${S.info.libraryFile}   |   motor folder: ${S.info.motorFolder}`);
+  L.reload();
+  return el('div', { class: 'fill', style: { padding: '8px' } }, tabs, foot);
 }
-$('btnFetchWeather').onclick = () => fetchWeather(false);
-$('btnFetchForecast').onclick = () => fetchWeather(true);
-$('btnWeather').onclick = () => {
-  const w = readFields($('weatherVals'));
-  const t = readFields($('weatherTargets'));
-  startJob('/api/jobs/weather', { ...readSource('weather'), options: readOptions('weather'), weather: { ...w, site: siteFrom(w) },
-    targets: t, bounds: readFields($('weatherBounds')), localSweepSamples: t.localSweepSamples });
-};
-$('btnWeatherReport').onclick = () => { if (!S.lastWeatherKey) return toast('Run a weather design first.', true); startJob('/api/jobs/report', { kind: 'weather', runKey: S.lastWeatherKey }); };
 
-// ================================================================== library
-function tableFill(t, cols, rows, onClick) {
-  t.innerHTML = '';
-  let sortCol = -1, asc = true;
-  const head = el('tr', {}, cols.map((c, i) => el('th', { onclick: () => { asc = sortCol === i ? !asc : true; sortCol = i; body(); } }, c)));
-  const body = () => {
-    t.querySelectorAll('tr.row').forEach((r) => r.remove());
-    const rs = rows.slice();
-    if (sortCol >= 0) rs.sort((a, b) => { const x = a.cells[sortCol], y = b.cells[sortCol]; const c = (typeof x === 'number' && typeof y === 'number') ? x - y : String(x).localeCompare(String(y)); return asc ? c : -c; });
-    for (const r of rs) {
-      const tr = el('tr', { class: 'row', onclick: () => { t.querySelectorAll('tr').forEach((x) => x.classList.remove('sel')); tr.classList.add('sel'); if (onClick) onClick(r.item); } },
-        r.cells.map((c) => el('td', { class: typeof c === 'number' ? 'num' : '' }, c && c.nodeType ? c : (typeof c === 'number' ? +c.toPrecision(6) : (c ?? '')))));
-      t.append(tr);
+// ================================================================== Data Viewer (DataViewerPanel)
+function dataViewerTab() {
+  const path = W.tf(0, ''); path.style.width = '100%';
+  const sheet = W.combo([]); sheet.setEnabled(false); sheet.style.width = '100%';
+  const cap = W.spin(20000, 100, 5000000, 1000, { decimals: 0, width: 130 });
+  const filter = W.tf(0, ''); filter.style.width = '100%';
+  const highlight = W.cb('Highlight rows meeting both targets', true);
+  const info = el('div', { class: 'gray', style: { paddingTop: '6px' } }, 'Pick a .xlsx, .csv, or .parquet file above and click Open.');
+  let col = -1;
+  const table = W.table([], {
+    highlight: (r) => highlight.checked && col >= 0 && String(r.cells[col]).toLowerCase() === 'true',
+    filter: (r) => { const t = filter.value.trim().toLowerCase(); return !t || r.cells.some((c) => String(c).toLowerCase().includes(t)); },
+  });
+  table.style.border = '1px solid #b8cfe5';
+  let DATA = null;
+  const load = async (sh) => {
+    const p = path.value.trim();
+    if (!p) { info.textContent = 'Choose a file first.'; return; }
+    try { DATA = await api('/api/data?' + q({ path: p, cap: cap.value, sheet: sh }), { quiet: true }); }
+    catch (e) { table.setColumns([]); table.setRows([]); info.textContent = /not found|No file/i.test(e.message) ? 'File not found: ' + p : /reads/.test(e.message) ? 'Unsupported file type -- expected .xlsx, .csv, or .parquet.' : 'Error opening ' + p.split('/').pop(); return; }
+    const cols = DATA.columns.map((c, i) => c === '' ? 'col' + i : c);
+    col = cols.findIndex((c) => c.toLowerCase() === 'meets_both');
+    table.setColumns(cols);
+    table.setRows(DATA.rows.map((r) => ({ cells: r.map((c) => c === null || c === undefined ? '' : String(c)) })));
+    const shown = DATA.rows.length, total = DATA.total, more = shown < total ? ' (raise the row cap to see more)' : '';
+    const n = p.toLowerCase();
+    if (DATA.sheets) {
+      sheet.setItems(DATA.sheets, DATA.sheet); sheet.setEnabled(true);
+      info.textContent = `Sheet '${DATA.sheet}': showing ${grp(shown)} of ${grp(total)} row(s)${more}`;
+    } else {
+      sheet.setItems([]); sheet.setEnabled(false);
+      info.textContent = n.endsWith('.parquet') ? `Parquet: showing ${grp(shown)} of ${grp(total)} row(s)${more} -- columns: ${DATA.columns.join(', ')}` : `CSV: showing ${grp(shown)} of ${grp(total)} row(s)${more}`;
     }
   };
-  t.append(head); body();
+  sheet.addEventListener('change', () => load(sheet.value));
+  filter.addEventListener('input', () => table.refresh());
+  highlight.addEventListener('toggle', () => table.refresh());
+  const browse = W.button('Browse...', async () => { const f = await chooseFile('Open', ['xlsx', 'csv', 'parquet'], { current: path.value }); if (f) path.value = f; });
+  const open = W.button('Open', () => load()); open.style.width = '134px';
+  const grid = el('div', { style: { display: 'grid', gridTemplateColumns: 'max-content minmax(0,1fr) max-content max-content', gap: '8px', alignItems: 'center', padding: '4px 4px 8px' } },
+    'File (.xlsx / .csv / .parquet):', path, browse, open,
+    'Sheet (xlsx only):', sheet, 'Row cap:', cap,
+    'Filter (any column contains):', filter, el('span', { style: { gridColumn: 'span 2' } }, highlight));
+  DataViewer.open = (p) => { path.value = p; load(); MainTabs.select(6); };
+  return el('div', { class: 'pad fill' }, grid, table, info);
 }
+const DataViewer = {};
 
-async function motorSearch() {
-  const r = await api('/api/motors?' + q({ q: $('mq').value, class: $('mclass').value, dia: $('mdia').value, current: $('mcurrent').checked ? 1 : 0, limit: 2000 }));
-  $('motorCount').textContent = `${r.motors.length} shown of ${r.total} motors`;
-  tableFill($('motorTable'), ['Maker', 'Designation', 'Class', 'Dia mm', 'Len mm', 'Impulse Ns', 'Avg N', 'Max N', 'Burn s', 'Mass g', 'Delays', 'In prod.', 'Curve'],
-    r.motors.map((m) => ({ item: m, cells: [m.manufacturerShort, m.designation, m.impulseClass, rnd(m.diameterMm, 1), rnd(m.lengthMm, 1), rnd(m.totalImpulseNs, 2), rnd(m.avgThrustN, 1), rnd(m.maxThrustN, 1), rnd(m.burnTimeS, 2), rnd(m.launchMassG, 1), (m.delays || []).join(','), m.available ? 'yes' : 'no', curveLabel(m)] })),
-    async (m) => {
-      const c = await api('/api/motors/curve?' + q({ key: m.key }));
-      lineChart($('motorCurve'), c.curve.map((p) => p[0]), [{ name: 'thrust N', data: c.curve.map((p) => p[1]), color: '#ff7a3d' }], 't (s)');
-      const kv = $('motorInfo'); kv.innerHTML = '';
-      [['Motor', `${c.manufacturer} ${c.designation}`], ['Total impulse', fmt(c.totalImpulseNs, 2) + ' Ns'], ['Average / max thrust', `${fmt(c.avgThrustN, 1)} / ${fmt(c.maxThrustN, 1)} N`],
-        ['Burn', fmt(c.burnTimeS, 2) + ' s'], ['Launch / burnout mass', `${fmt(c.launchMassG, 1)} / ${fmt(c.burnoutMassG, 1)} g`], ['Curve', curveLabel(c)],
-        ['Source', c.description || 'no description in the file'], ['Key', c.key]]
-        .forEach(([k, v]) => kv.append(el('b', {}, k), el('span', {}, v)));
-    });
-}
-$('btnMotorSearch').onclick = motorSearch;
-['mq', 'mclass', 'mdia', 'mcurrent'].forEach((id) => $(id).addEventListener('change', motorSearch));
-CLASSES.forEach((c) => $('mclass').append(el('option', {}, c)));
-$('motorFile').onchange = async (e) => {
-  let n = 0;
-  for (const f of e.target.files) { const r = await api('/api/motors/import?' + q({ name: f.name }), { body: await f.arrayBuffer(), raw: true }); n += r.imported.length; }
-  toast(n + ' motor(s) imported and saved in the motors folder'); motorSearch();
-};
-$('btnMotorSync').onclick = () => { if (confirm('Download every ThrustCurve.org motor missing from the local database into the motors folder?')) startJob('/api/jobs/motorsync', { certCurves: $('mcert').checked }); };
-
-async function renderLibrary() {
-  const lib = await library(true);
-  tableFill($('filamentTable'), ['Filament', 'Density g/cm³', 'Foam factor', 'Printed solid g/cm³', 'Source', ''], lib.filaments.map((f) => ({ item: f, cells: [f.name, f.densityGcm3, f.foamFactor, f.densityGcm3 * f.foamFactor, f.source,
-    f.builtIn ? '' : el('button', { onclick: async () => { await api('/api/library/filaments/' + f.id, { method: 'DELETE' }); renderLibrary(); } }, 'Remove')] })));
-  tableFill($('profileTable'), ['Profile', 'Walls', 'Line mm', 'Infill', 'Skin/face mm', 'Calibration', 'Default', ''], lib.printProfiles.map((p) => ({ item: p, cells: [p.name, p.walls, p.lineWidthMm, Math.round(p.infill * 100) + '%', p.skinMm, p.calibration,
-    p.id === lib.defaultPrintProfile ? 'yes' : el('button', { onclick: async () => { await api('/api/library/defaultPrintProfile', { body: { id: p.id } }); renderLibrary(); } }, 'Make default'),
-    el('button', { onclick: async () => { await api('/api/library/printProfiles/' + p.id, { method: 'DELETE' }); renderLibrary(); } }, 'Remove')] })));
-  // calculator
-  const calc = $('printCalc');
-  if (!calc.dataset.ready) {
-    calc.dataset.ready = 1;
-    const fs = el('select', { id: 'pcFil' }); lib.filaments.forEach((f) => fs.append(el('option', { value: f.id }, f.name)));
-    calc.append(el('label', {}, 'Filament', fs), el('label', {}, 'Walls', el('input', { id: 'pcWalls', type: 'number', value: 2 })),
-      el('label', {}, 'Line width (mm)', el('input', { id: 'pcLine', type: 'number', step: 0.01, value: 0.42 })), el('label', {}, 'Infill (%)', el('input', { id: 'pcInfill', type: 'number', value: 15 })),
-      el('label', {}, 'Calibration', el('input', { id: 'pcCal', type: 'number', step: 0.005, value: 1 })), el('label', {}, 'Part thickness (mm)', el('input', { id: 'pcT', type: 'number', step: 0.05, value: 2.66 })));
-    calc.querySelectorAll('input,select').forEach((x) => x.addEventListener('input', runCalc));
-  } else {
-    const fs = $('pcFil'); const cur = fs.value; fs.innerHTML = ''; lib.filaments.forEach((f) => fs.append(el('option', { value: f.id, selected: f.id === cur }, f.name)));
+// ================================================================== CFD and Fin Lab: the window's own panels, drawn on the server
+/**
+ * A panel of the desktop app (CfdPanel, LaunchPanel, FinLabPanel) shown as a picture the size of its box. Clicks,
+ * drags and the wheel go to the real Swing controls; combo boxes and text fields get the page's own editors on top,
+ * because their pop-ups and typing need a window the server doesn't have.
+ */
+function remotePanel(kind) {
+  const id = Previews.id();
+  const img = el('img', { draggable: 'false', alt: '', style: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%' } });
+  const layer = el('div', { style: { position: 'absolute', inset: '0' } });
+  const box = el('div', { style: { position: 'relative', flex: '1', minHeight: '0', overflow: 'hidden', background: 'var(--bg)' } }, img, layer);
+  let hash = '0', controls = [], busy = false, again = false, fastUntil = 0, editing = null;
+  const visible = () => box.isConnected && box.offsetParent !== null;
+  async function refresh() {
+    if (!visible()) return;
+    if (busy) { again = true; return; }
+    const w = box.clientWidth, h = box.clientHeight; if (w < 50 || h < 50) return;
+    busy = true;
+    try {
+      const r = await fetch(`/api/view/${id}.png?` + q({ kind, w, h, s: Math.min(2, window.devicePixelRatio || 1), have: hash }));
+      if (r.status === 200) {
+        hash = r.headers.get('X-Frame-Hash') || '0';
+        const url = URL.createObjectURL(await r.blob());
+        const old = img.src; img.src = url; if (old.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(old), 1000);
+      } else if (r.status !== 204) { busy = false; return; }
+      // The controls only move when the picture changes; messages only follow a click. Skip the map otherwise.
+      if (r.status === 200 || Date.now() < fastUntil || !controls.length) {
+        const m = await api(`/api/view/${id}/map`, { quiet: true });
+        controls = m.controls;
+        for (const ev of m.events) handleEvent(ev);
+      }
+    } catch { /* next poll */ }
+    busy = false;
+    if (again) { again = false; refresh(); }
   }
-  runCalc();
-  renderMaterials();
-  tableFill($('chuteTable'), ['Parachute', 'Dia in', 'Cd', 'Mass g', 'Canopy', 'Lines', 'Spill in', 'Source', ''], lib.parachutes.map((p) => ({ item: p, cells: [p.label, p.diameterIn, p.cd ?? 'auto (0.8)', p.massKg ? p.massKg * 1000 : 'computed', p.canopyMaterial, p.lineCount, p.spillHoleDiameterM / 0.0254, p.source,
-    p.builtIn ? '' : el('button', { onclick: async () => { await api('/api/library/parachutes/' + p.id, { method: 'DELETE' }); renderLibrary(); } }, 'Remove')] })));
-  renderCords();
-  tableFill($('payloadTable'), ['Payload preset', 'Items', 'Total g', 'Description', ''], lib.payloads.map((p) => ({ item: p, cells: [p.name, p.items.map((i) => `${i.name} ${fmt(i.massKg * 1000, 0)} g`).join(', '), p.totalMassKg * 1000, p.description,
-    p.builtIn ? '' : el('button', { onclick: async () => { await api('/api/library/payloads/' + p.id, { method: 'DELETE' }); renderLibrary(); } }, 'Remove')] })));
-  const designs = await api('/api/designs');
-  tableFill($('designTable'), ['Design', 'Title', 'Date', 'Motors', 'Mass model', 'Layout', 'Notes', ''], designs.map((d) => ({ item: d, cells: [d.id, d.title, d.date, d.motors, d.massModel, d.layout, d.summary,
-    el('button', { onclick: async () => { await openRocket({ source: 'design', id: d.id }); document.querySelector('#tabs [data-tab=builder]').click(); } }, 'Open in builder')] })));
+  function handleEvent(ev) {
+    if (ev.type === 'message') D.message(ev.title, ev.text, ev.kind);
+    else if (ev.type === 'choose') {
+      chooseFile(ev.dirs ? 'Choose a folder' : 'Open', ev.dirs ? null : (ev.ext ? [ev.ext] : null), { dirs: ev.dirs }).then((f) => api(`/api/view/${id}/choose`, { body: { path: f || '' } }).then(refresh));
+    } else if (ev.type === 'opened' && S.info.remote && !ev.dir) {
+      D.show('File written', el('a', { href: '/api/files/download?' + q({ path: ev.path }) }, ev.path), ['OK'], { icon: 'info' });
+    }
+  }
+  const at = (x, y) => controls.find((c) => x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h);
+  const pos = (e) => { const r = box.getBoundingClientRect(); return { x: Math.round(e.clientX - r.left), y: Math.round(e.clientY - r.top) }; };
+  // Events go one at a time, in order: a release must never overtake its press.
+  let chain = Promise.resolve();
+  const send = (type, e, extra = {}) => {
+    const p = pos(e);
+    const body = JSON.stringify({ type, x: p.x, y: p.y, button: e.button, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey, meta: e.metaKey, clicks: e.detail || 1, ...extra });
+    chain = chain.then(() => fetch(`/api/view/${id}/event`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })).catch(() => {});
+    return chain;
+  };
+  const soon = () => { fastUntil = Date.now() + 4000; refresh(); setTimeout(refresh, 120); };
+  function closeEditor(commit) {
+    if (!editing) return;
+    const ed = editing; editing = null;
+    if (commit && ed.input.value !== ed.control.value) api(`/api/view/${id}/set`, { body: { path: ed.control.path, text: ed.input.value } }).then(soon).catch(soon);
+    ed.input.remove();
+  }
+  function editText(c) {
+    closeEditor(true);
+    const input = el('input', { class: 'tf', spellcheck: 'false', style: { position: 'absolute', left: c.x + 'px', top: c.y + 'px', width: c.w + 'px', height: c.h + 'px', textAlign: c.align, zIndex: 2 } });
+    input.value = c.value;
+    layer.append(input);
+    editing = { input, control: c };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') closeEditor(true); if (e.key === 'Escape') closeEditor(false); if (e.key === 'Tab') { e.preventDefault(); closeEditor(true); } });
+    input.addEventListener('blur', () => setTimeout(() => closeEditor(true), 0));
+    setTimeout(() => { input.focus(); input.select(); }, 0);
+  }
+  layer.addEventListener('mousedown', (e) => {
+    if (e.target.tagName === 'INPUT') return;
+    e.preventDefault();
+    closeEditor(true);
+    const p = pos(e);
+    const c = at(p.x, p.y);
+    if (c && c.enabled && c.kind === 'combo') {
+      const r = box.getBoundingClientRect();
+      Menu.show(r.left + c.fx, r.top + c.fy + c.fh, c.items.map((label, i) => ({ label: (i === c.index ? '\u2713 ' : '') + label, action: () => api(`/api/view/${id}/set`, { body: { path: c.path, index: i } }).then(soon) })));
+      const pop = document.querySelector('.popup'); if (pop) pop.style.minWidth = c.fw + 'px';
+      return;
+    }
+    if (c && c.kind === 'text' && c.editable && e.button === 0) { editText(c); return; }
+    const start = { x: e.clientX, y: e.clientY }; let moved = false, last = 0;
+    send('press', e).then(soon);
+    const move = (ev) => { if (Math.abs(ev.clientX - start.x) + Math.abs(ev.clientY - start.y) > 2) moved = true; const now = Date.now(); if (now - last < 40) return; last = now; send('drag', ev, { button: e.button }).then(refresh); };
+    const up = (ev) => {
+      window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up);
+      send('release', ev).then(() => (moved ? null : send('click', ev))).then(soon);
+    };
+    window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+  });
+  layer.addEventListener('dblclick', (e) => { const p = pos(e); const c = at(p.x, p.y); if (!c) send('click', e, { clicks: 2 }).then(soon); });
+  layer.addEventListener('contextmenu', (e) => e.preventDefault());
+  layer.addEventListener('wheel', (e) => { e.preventDefault(); closeEditor(true); send('wheel', e, { delta: Math.sign(e.deltaY) * Math.max(1, Math.round(Math.abs(e.deltaY) / 40)) }).then(soon); }, { passive: false });
+  new ResizeObserver(() => refresh()).observe(box);
+  setInterval(() => { if (visible() && !editing && (Date.now() < fastUntil || !document.hidden)) refresh(); }, 1000);
+  setInterval(() => { if (visible() && !editing && Date.now() < fastUntil) refresh(); }, 250);
+  box.refresh = refresh;
+  return box;
 }
-async function runCalc() {
-  const r = await api('/api/library/print-calc?' + q({ filament: $('pcFil').value, walls: $('pcWalls').value, line: $('pcLine').value, infill: $('pcInfill').value, calibration: $('pcCal').value, thicknessMm: $('pcT').value }));
-  const kv = $('printCalcOut'); kv.innerHTML = '';
-  [['Skin per face', fmt(r.skinMm, 3) + ' mm'], ['Solid fraction', fmt(r.solidFraction, 3)], ['Density for OpenRocket', `${fmt(r.densityKgM3, 0)} kg/m³ (${fmt(r.densityKgM3 / 1000, 3)} g/cm³)`]]
-    .forEach(([k, v]) => kv.append(el('b', {}, k), el('span', {}, v)));
-}
-$('btnSaveProfile').onclick = async () => {
-  await api('/api/library/printProfiles', { body: { filament: $('pcFil').value, walls: +$('pcWalls').value, lineWidthMm: +$('pcLine').value, infill: $('pcInfill').value / 100, calibration: +$('pcCal').value } });
-  toast('Profile saved'); renderLibrary();
-};
-$('btnCalibrate').onclick = async () => {
-  $('pcCal').value = 1;
-  const r = await api('/api/library/print-calc?' + q({ filament: $('pcFil').value, walls: $('pcWalls').value, line: $('pcLine').value, infill: $('pcInfill').value, calibration: 1, thicknessMm: $('calT').value }));
-  const predicted = +$('calVol').value * r.densityKgM3 / 1000;
-  $('pcCal').value = (+$('calMass').value / predicted).toFixed(4); runCalc();
-  toast(`Predicted ${fmt(predicted, 1)} g, weighed ${$('calMass').value} g: calibration ${$('pcCal').value}`);
-};
-$('btnAddFilament').onclick = async () => { await api('/api/library/filaments', { body: { name: $('filName').value, densityGcm3: +$('filDensity').value, foamFactor: +$('filFoam').value } }); toast('Filament added'); renderLibrary(); };
-function renderMaterials() {
-  const f = $('matFilter').value.toLowerCase(); const rows = [];
-  for (const [type, list] of Object.entries(S.lib.materials)) for (const m of list) if (!f || m.name.toLowerCase().includes(f)) rows.push({ item: m, cells: [type, m.name, m.density, m.unit, m.source,
-    m.custom ? el('button', { onclick: async () => { await api('/api/library/materials/' + encodeURIComponent(m.name) + '?type=' + type, { method: 'DELETE' }); renderLibrary(); } }, 'Remove') : ''] });
-  tableFill($('materialTable'), ['Type', 'Name', 'Density', 'Unit', 'Source', ''], rows);
-}
-$('matFilter').oninput = renderMaterials;
-$('btnAddMaterial').onclick = async () => { await api('/api/library/materials', { body: { type: $('matType').value, name: $('matName').value, density: +$('matDensity').value } }); toast('Material added'); renderLibrary(); };
-$('btnAddChute').onclick = async () => {
-  const cd = $('chCd').value, mass = $('chMass').value;
-  await api('/api/library/parachutes', { body: { brand: $('chBrand').value, name: $('chName').value, diameterM: $('chDia').value * 0.0254, cd: cd === '' ? null : +cd, massKg: mass === '' ? null : mass / 1000, spillHoleDiameterM: $('chSpill').value * 0.0254 } });
-  toast('Parachute added'); renderLibrary();
-};
-function renderCords() {
-  const f = $('cordFilter').value.toLowerCase();
-  tableFill($('cordTable'), ['Shock cord', 'g/m', 'Rated lb', 'Source', ''], S.lib.cords.filter((c) => !f || c.name.toLowerCase().includes(f)).map((c) => ({ item: c, cells: [c.name, c.gramsPerMetre, c.ratedLb ?? '', c.source,
-    c.builtIn ? '' : el('button', { onclick: async () => { await api('/api/library/cords/' + c.id, { method: 'DELETE' }); renderLibrary(); } }, 'Remove')] })));
-}
-$('cordFilter').oninput = renderCords;
-$('btnAddCord').onclick = async () => { await api('/api/library/cords', { body: { name: $('cordName').value, linearDensityKgM: $('cordMass').value / 1000 / $('cordLen').value } }); toast('Shock cord added'); renderLibrary(); };
-$('btnAddPayload').onclick = async () => {
-  const items = $('plItems').value.split(',').map((s) => s.split('=')).filter((kv) => kv.length === 2).map(([n, g]) => ({ name: n.trim(), massKg: parseFloat(g) / 1000, lengthM: 0.045, radiusM: 0.0225 }));
-  await api('/api/library/payloads', { body: { name: $('plName').value, description: 'User defined', items } }); toast('Payload preset added'); renderLibrary();
-};
 
-// ================================================================== data viewer
-async function refreshFiles() {
-  S.files = await api('/api/files?' + q({ dir: '.' }));
-  const box = $('fileList'); box.innerHTML = '';
-  for (const f of S.files) {
-    const viewable = /\.(parquet|csv|xlsx)$/i.test(f.name);
-    box.append(el('div', { onclick: () => viewable ? loadData(f.path) : null, title: f.path },
-      el('span', {}, f.path), el('a', { class: 'dl', href: '/api/files/download?' + q({ path: f.path }), onclick: (e) => e.stopPropagation() }, 'download')));
+function cfdTab() {
+  const rocket = remotePanel('cfd'), launch = remotePanel('launch');
+  return W.tabs([['Rocket', rocket, () => rocket.refresh()], ['Live Launch', launch, () => launch.refresh()]], { key: 'cfdtab' });
+}
+function finLabTab() {
+  const p = remotePanel('finlab');
+  return p;
+}
+
+// ================================================================== menu bar (buildMenuBar)
+function menuBar() {
+  const bar = $('menubar');
+  const file = el('div', { class: 'menu' }, 'File'), help = el('div', { class: 'menu' }, 'Help');
+  bar.append(file, help);
+  const local = () => !S.info.remote;
+  const onlyHere = (what) => D.message(what, 'Only the computer running Arc-Sim can do this. Open the window there, or browser mode at http://127.0.0.1:' + location.port + '/ on that computer.', 'info');
+  const fileItems = () => [
+    { label: 'Preferences...', action: () => local() ? preferences() : onlyHere('Preferences') },
+    { label: 'Open Browser Mode', tip: 'Serves the full app and opens it', action: () => window.open(location.origin + '/', '_blank') },
+    { label: 'Share Browser Mode on Network...', tip: 'Lets other computers on your network open the app with a link that carries an access key', action: () => sharingInfo('Share on network') },
+    { label: 'Public Fixed Address...', tip: 'Same https address every time, password protected; through ngrok (free account) or Tailscale Funnel', action: () => sharingInfo('Public fixed address') },
+    { label: 'Share Publicly with Cloudflare...', tip: 'A public https link through a Cloudflare tunnel; needs cloudflared (brew install cloudflared)', action: () => sharingInfo('Share publicly') },
+    { label: 'Set Access Password...', action: () => local() ? passwordDialog() : onlyHere('Arc-Sim access password') },
+    '-',
+    { label: 'Exit', action: () => { window.close(); setTimeout(() => D.message('Exit', 'Close this browser tab to leave browser mode. Arc-Sim keeps running on the host computer.'), 200); } },
+  ];
+  const helpItems = () => [
+    { label: 'Open Quickstart Guide', action: quickstart }, '-', { label: 'About Arc-Sim', action: about },
+  ];
+  let armed = false;
+  const open = (m, items) => { Menu.below(m, items()); armed = true; };
+  file.addEventListener('mousedown', () => Menu.open && Menu.open.owner === file ? (Menu.close(), armed = false) : open(file, fileItems));
+  help.addEventListener('mousedown', () => Menu.open && Menu.open.owner === help ? (Menu.close(), armed = false) : open(help, helpItems));
+  file.addEventListener('mouseenter', () => { if (armed && Menu.open && Menu.open.owner !== file) open(file, fileItems); });
+  help.addEventListener('mouseenter', () => { if (armed && Menu.open && Menu.open.owner !== help) open(help, helpItems); });
+  document.addEventListener('mousedown', (e) => { if (!e.target.closest('#menubar') && !e.target.closest('.popup')) armed = false; });
+}
+
+async function preferences() {
+  const p = await api('/api/prefs');
+  const key = W.tf(28, p.weatherApiKey || ''); key.style.width = '100%';
+  const body = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', width: '420px' } }, 'Weather API key (optional):', key,
+    el('div', { style: { color: 'gray' }, html: 'Used by Engine 3 (live weather) and "Use Current Location". Get a free key at weatherapi.com &mdash; you can skip this and set it later via File &gt; Preferences.' }));
+  if (await D.show('Preferences', body, ['Cancel', 'OK']) === 1) {
+    await api('/api/prefs', { body: { weatherApiKey: key.value.trim() } });
+    S.info.weatherKeySet = !!key.value.trim();
   }
 }
-$('btnRefreshFiles').onclick = refreshFiles;
-$('uploadFile').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; const r = await api('/api/files/upload?' + q({ name: f.name, folder: 'OpenRocket/Uploads' }), { body: await f.arrayBuffer(), raw: true }); toast('Uploaded ' + r.path); refreshFiles(); };
-let DATA = null; let DATA_PATH = null;
-async function loadData(path, sheet) {
-  DATA_PATH = path;
-  DATA = await api('/api/data?' + q({ path, cap: $('dataCap').value, sheet }));
-  $('dataTitle').textContent = path;
-  $('sheetWrap').style.display = DATA.sheets ? '' : 'none';
-  if (DATA.sheets) { const s = $('dataSheet'); s.innerHTML = ''; DATA.sheets.forEach((n) => s.append(el('option', { selected: n === DATA.sheet }, n))); }
-  ['plotX', 'plotY'].forEach((id, i) => { const s = $(id); s.innerHTML = ''; DATA.columns.forEach((c, j) => s.append(el('option', { value: j, selected: j === i }, c))); });
-  renderData();
+async function passwordDialog() {
+  const p1 = W.tf(20, '', { type: 'password' }), p2 = W.tf(20, '', { type: 'password' });
+  const f = W.form(); f.row('New password:', p1); f.row('Again:', p2);
+  f.row('', el('small', {}, 'At least 8 characters. Leave both blank to remove the password.', el('br'), 'Changing it signs everyone out.'));
+  for (;;) {
+    if (await D.show('Arc-Sim access password', f, ['Cancel', 'OK']) !== 1) return;
+    if (p1.value !== p2.value) { await D.message('Arc-Sim access password', 'The two entries differ.', 'warn'); continue; }
+    try { await api('/api/config', { body: { accessPassword: p1.value }, quiet: true }); logLine(p1.value ? 'Access password set.' : 'Access password removed.'); return; }
+    catch (e) { await D.message('Arc-Sim access password', e.message, 'warn'); }
+  }
 }
-$('dataSheet').onchange = (e) => loadData(DATA_PATH, e.target.value);
-function renderData() {
-  if (!DATA) return;
-  const f = $('dataFilter').value.toLowerCase();
-  const rows = DATA.rows.filter((r) => !f || r.some((c) => String(c).toLowerCase().includes(f)));
-  $('dataInfo').textContent = `Showing ${rows.length.toLocaleString()} of ${DATA.total.toLocaleString()} rows`;
-  tableFill($('dataTable'), DATA.columns, rows.slice(0, 5000).map((r) => ({ item: r, cells: r.map((c) => (typeof c === 'string' && c !== '' && !Number.isNaN(+c)) ? +c : c) })));
+async function sharingInfo(title) {
+  S.info = await api('/api/info');
+  const lines = [S.info.publicUrl ? 'Public address: ' + S.info.publicUrl : 'No public link is on.', S.info.shared ? 'Shared on the local network.' : 'Not shared on the local network.',
+    'Access password: ' + (S.info.passwordSet ? 'set' : 'not set'), '',
+    'Sharing is switched on from the File menu of the Arc-Sim window on the host computer, or from Terminal there, e.g.', '  java -jar ArcSim.jar web --ngrok'];
+  D.message(title, lines.join('\n'), 'info');
 }
-$('dataFilter').oninput = renderData;
-$('btnPlot').onclick = () => {
-  if (!DATA) return;
-  const xi = +$('plotX').value, yi = +$('plotY').value;
-  const pts = DATA.rows.map((r) => [+r[xi], +r[yi]]).filter(([x, y]) => !Number.isNaN(x) && !Number.isNaN(y)).sort((a, b) => a[0] - b[0]);
-  const cv = $('dataChart'); cv.style.display = '';
-  lineChart(cv, pts.map((p) => p[0]), [{ name: DATA.columns[yi], data: pts.map((p) => p[1]), color: '#ff7a3d' }], DATA.columns[xi]);
-};
+async function quickstart() {
+  let r; try { r = await api('/api/quickstart', { quiet: true }); } catch (e) { return D.message('Quickstart guide not found', e.message, 'warn'); }
+  const ta = el('textarea', { class: 'tf', readonly: true, style: { width: '760px', height: '480px', whiteSpace: 'pre-wrap', resize: 'both', fontSize: '12px' } });
+  ta.value = r.text;
+  D.show('Arc-Sim Quickstart', ta, ['OK']);
+}
+function about() {
+  const body = el('div', { style: { display: 'flex', gap: '14px', width: '440px' } }, el('img', { src: '/icon.png', width: 64, height: 64, style: { flex: 'none' } }),
+    el('div', { html: `<h2 style="margin:0 0 0">Arc-Sim</h2><p style="margin-top:2px">Version ${S.info.version}</p><p>Rocket flight simulation and design toolkit built on the OpenRocket core simulation engine (RK4 integration, Barrowman aerodynamics). Three engines: Full Factorial Sweep, Design Solver, and Weather-Driven Design. Plus a Rocket Builder, Geometry Exporter, and Data Viewer.</p><p style="color:gray">OpenRocket core is used under its own open-source license; see the project README for third-party notices.</p>` }));
+  D.show('About Arc-Sim', body, ['OK']);
+}
 
-// ================================================================== settings
-$('btnSaveCfg').onclick = async () => {
-  const body = { meshUsesCad: $('cfgCad').checked };
-  if ($('cfgKey').value) body.weatherApiKey = $('cfgKey').value;
-  if ($('cfgPw').value) body.accessPassword = $('cfgPw').value;
-  await api('/api/config', { body }); $('cfgPw').value = ''; toast('Saved'); init();
-};
+// ================================================================== status bar
+function statusBar() {
+  const spin = W.spin(S.info.atOnce, 1, S.info.maxAtOnce, 1, { decimals: 0, width: 46 });
+  spin.dataset.tip = 'How many jobs run at the same time. Each heavy job (a sweep, a 3D CFD run) already uses several cores, so running many at once mostly shares the CPU between them.';
+  if (S.info.remote) spin.setEnabled(false);
+  spin.addEventListener('change', () => api('/api/jobs/atonce', { body: { n: spin.value } }).then(Jobs.poll));
+  $('atonce').append(spin);
+  Jobs.atOnce = spin;
+  $('cpuBtn').textContent = S.info.cpu;
+  $('cpuBtn').addEventListener('click', () => S.info.remote ? D.message('CPU Limit', 'Only the computer running Arc-Sim can change its CPU limit.') : cpuDialog());
+  $('copyLog').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('log').textContent); } catch { const r = document.createRange(); r.selectNodeContents($('log')); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); getSelection().removeAllRanges(); }
+    $('status').textContent = 'Log copied to clipboard.'; setTimeout(() => { $('status').textContent = ' '; }, 3000);
+  });
+  $('clearLog').addEventListener('click', () => { $('log').textContent = ''; });
+  $('cancelAll').addEventListener('click', () => api('/api/jobs/cancel', { body: {} }).then(Jobs.poll));
+}
+async function cpuDialog() {
+  const c = await api('/api/cpu');
+  const on = W.cb('Limit how much CPU Arc-Sim uses', c.on);
+  const count = W.spin(Math.min(c.count, c.total), 1, c.total, 1, { decimals: 0, width: 56 });
+  const low = W.cb('Run at lower priority', c.lowPriority);
+  const eff = W.cb('Efficiency cores only', c.efficiency); if (!c.efficiencyCores) eff.setEnabled(false);
+  const body = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', width: '380px' } }, on, el('div', { class: 'flow' }, 'Use at most', count, `of ${c.total} cores`), low, eff);
+  if (await D.show('CPU Limit', body, ['Cancel', 'OK']) !== 1) return;
+  const r = await api('/api/cpu', { body: { on: on.checked, count: count.value, lowPriority: low.checked, efficiency: eff.checked } });
+  $('cpuBtn').textContent = r.text;
+}
 
-// ================================================================== init
+// ================================================================== the main split (tabs above, log below)
+function mainSplit() {
+  const top = $('toppane'), bottom = $('bottompane'), div = $('maindiv'), box = $('mainsplit');
+  let frac = store.get('split.main', null);
+  const apply = () => {
+    const total = box.clientHeight - 9;
+    if (frac === null) frac = Math.max(0.3, Math.min(0.85, (total - 300) / total));
+    bottom.style.height = Math.max(0, Math.round(total * (1 - frac))) + 'px';
+  };
+  new ResizeObserver(apply).observe(box);
+  div.addEventListener('mousedown', (e) => {
+    if (e.target.tagName === 'I') return;
+    e.preventDefault();
+    const r0 = box.getBoundingClientRect();
+    const move = (ev) => { frac = Math.max(0.1, Math.min(1, (ev.clientY - r0.top) / (box.clientHeight - 9))); apply(); };
+    const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); store.set('split.main', frac); };
+    window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+  });
+  const [a, b] = div.querySelectorAll('i');
+  a.addEventListener('click', () => { frac = frac <= 0.12 ? 0.6 : 0.1; apply(); });
+  b.addEventListener('click', () => { frac = frac >= 0.99 ? 0.6 : 1; apply(); });
+  apply();
+}
+
+let MainTabs = null;
 async function init() {
   S.info = await api('/api/info');
-  $('version').textContent = 'v' + S.info.version + ' browser mode';
-  $('cfgCad').checked = S.info.meshUsesCad;
-  const ib = $('infoBox'); ib.innerHTML = '';
-  [['App folder', S.info.appDir], ['Library file', S.info.libraryFile], ['Motors', `${S.info.motorCount} (folder ${S.info.motorFolder})`],
-    ['Weather key', S.info.weatherKeySet ? 'set' : 'not set'], ['Access password', S.info.passwordSet ? 'set' : 'not set'],
-    ['Public address', S.info.publicUrl || 'off'], ['Local motor files', (S.info.localMotors || []).join('; ') || 'none']]
-    .forEach(([k, v]) => ib.append(el('b', {}, k), el('span', {}, v)));
-  await library(true);
-  fieldsForm($('flightEnv'), 'flight', ENV_FIELDS('flight'));
-  await optionsForm($('flightOptions'), 'flight');
-  rocketSourceForm($('sweepRocket'), 'sweep'); await optionsForm($('sweepOptions'), 'sweep'); axesForm(); sitesForm();
-  fieldsForm($('sweepTargets'), 'sweepTargets', [['apogeeM', 'Target apogee (m)', 243.84], ['apogeeTolM', 'Apogee tolerance (m)', 0.25], ['timeS', 'Target time (s)', 38.5], ['timeTolS', 'Time tolerance (s)', 1.0]]);
-  rocketSourceForm($('designRocket'), 'design'); await optionsForm($('designOptions'), 'design');
-  fieldsForm($('designTargets'), 'designTargets', TARGETS); fieldsForm($('designEnv'), 'designEnv', ENV_FIELDS('design')); fieldsForm($('designBounds'), 'designBounds', BOUNDS);
-  rocketSourceForm($('weatherRocket'), 'weather'); await optionsForm($('weatherOptions'), 'weather');
-  fieldsForm($('weatherVals'), 'weather', WX.map((f) => f[0] === 'site' ? ['site', 'Launch site', 'MDRA_SOD_FARM', siteOptions()] : f));
-  fieldsForm($('weatherTargets'), 'weatherTargets', [...TARGETS, ['localSweepSamples', 'Local sweep samples', 1000]]); fieldsForm($('weatherBounds'), 'weatherBounds', BOUNDS);
-  renderLibrary(); motorSearch(); refreshRocketPicker(); pollJob(true);
-  const tab = store.get('tab', 'builder'); const b = document.querySelector(`#tabs [data-tab="${tab}"]`); if (b) b.click();
-  if (!S.rocket) {
-    const last = store.get('lastRocket', null);
-    const list = await api('/api/rockets');
-    if (list.length) setRocket(await api('/api/rockets/' + list[0].id));
-    else if (last) openRocket(last).catch(() => {});
-    else renderBuilder();
-  }
+  await library();
+  menuBar();
+  statusBar();
+  mainSplit();
+  MainTabs = W.tabs([
+    ['Engine 1: Full Factorial Sweep', engine1Tab()],
+    ['Engine 2: Design Solver', engine2Tab()],
+    ['Engine 3: Weather-Driven Design', engine3Tab()],
+    ['Geometry Exporter', geometryTab()],
+    ['Rocket Builder', builderTab()],
+    ['Component Library', libraryTab()],
+    ['Data Viewer', dataViewerTab()],
+    ['CFD', cfdTab()],
+    ['Fin Lab', finLabTab()],
+  ], { key: 'maintab', id: 'maintabs' });
+  $('toppane').append(MainTabs);
+  Log.start();
+  setInterval(Jobs.poll, 1000);
+  Jobs.poll();
+  // The builder starts on the ARC V2 template like the window, or on this page's last rocket if the server still has it.
+  const last = store.get('builder.session', null);
+  let r = null;
+  if (last) { try { r = await api('/api/rockets/' + last, { quiet: true }); } catch { r = null; } }
+  if (r) setRocket(r); else openRocket({ source: 'template', material: S.info.printMaterial });
 }
 init();

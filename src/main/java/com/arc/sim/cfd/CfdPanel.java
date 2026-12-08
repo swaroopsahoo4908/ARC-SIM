@@ -692,9 +692,6 @@ public final class CfdPanel extends JPanel {
 
     private void exportCase(boolean threeD) {
         if (!ensureLoaded()) return;
-        JFileChooser fc = new JFileChooser(OutputNaming.namedSubfolder(study.orkFile, "CFD"));
-        fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-        fc.setDialogTitle("Folder for the new OpenFOAM case");
         File parent = OutputNaming.namedSubfolder(study.orkFile, "CFD");
         File dir = OutputNaming.uniqueDir(study.orkFile, parent, threeD ? "openfoam3d" : "openfoam2d");
         double v = num(velocity);
@@ -804,7 +801,7 @@ public final class CfdPanel extends JPanel {
             out.getParentFile().mkdirs();
             study.saveWithFins(d.fins, out);
             host.log("Saved " + out.getAbsolutePath() + " with " + d.fins + ".\n");
-            JOptionPane.showMessageDialog(this, "Saved " + out.getName() + " next to the other CFD output.", "Design saved",
+            com.arc.sim.Dialogs.message(this, "Saved " + out.getName() + " next to the other CFD output.", "Design saved",
                     JOptionPane.INFORMATION_MESSAGE);
         } catch (Exception ex) {
             error("Could not save: " + ex.getMessage());
@@ -1297,21 +1294,15 @@ public final class CfdPanel extends JPanel {
 
     private void chooseFile(JTextField target, String ext, String desc, boolean dirs) {
         File start = target.getText().isBlank() ? AppConfig.appDir() : new File(target.getText()).getParentFile();
-        JFileChooser fc = new JFileChooser(start);
-        if (dirs) fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-        else fc.setFileFilter(new FileNameExtensionFilter(desc, ext));
-        if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) target.setText(fc.getSelectedFile().getPath());
+        com.arc.sim.Dialogs.chooseInto(this, target, start, dirs, ext, desc);
     }
 
     private void error(String msg) {
-        JOptionPane.showMessageDialog(this, msg, "CFD", JOptionPane.WARNING_MESSAGE);
+        com.arc.sim.Dialogs.message(this, msg, "CFD", JOptionPane.WARNING_MESSAGE);
     }
 
-    private static void open(File f) {
-        try {
-            if (Desktop.isDesktopSupported()) Desktop.getDesktop().open(f);
-        } catch (Exception ignored) {
-        }
+    private void open(File f) {
+        com.arc.sim.Dialogs.open(this, f);
     }
 
     private static String escape(String s) {

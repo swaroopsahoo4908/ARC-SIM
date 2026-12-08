@@ -1167,12 +1167,12 @@ public final class FinLabPanel extends JPanel {
     private void save(String name, String text) {
         File dir = new File(new File(AppConfig.appDir(), "OpenRocket"), "FinLab");
         dir.mkdirs();
-        JFileChooser fc = new JFileChooser(dir);
-        fc.setSelectedFile(new File(dir, name));
-        if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        File out = com.arc.sim.Dialogs.chooseSave(this, new File(dir, name));
+        if (out == null) return;
         try {
-            Files.writeString(fc.getSelectedFile().toPath(), text, StandardCharsets.UTF_8);
-            host.log("Wrote " + fc.getSelectedFile().getPath() + "\n");
+            Files.writeString(out.toPath(), text, StandardCharsets.UTF_8);
+            host.log("Wrote " + out.getPath() + "\n");
+            if (com.arc.sim.Dialogs.sink(this) != null) com.arc.sim.Dialogs.open(this, out);
         } catch (Exception ex) {
             error("Could not write the file: " + ex.getMessage());
         }
@@ -1239,6 +1239,6 @@ public final class FinLabPanel extends JPanel {
     }
 
     private void error(String msg) {
-        JOptionPane.showMessageDialog(this, msg, "Fin Lab", JOptionPane.WARNING_MESSAGE);
+        com.arc.sim.Dialogs.message(this, msg, "Fin Lab", JOptionPane.WARNING_MESSAGE);
     }
 }

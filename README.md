@@ -210,7 +210,7 @@ Ranges for root chord, tip chord, span and sweep (plus 3 or 4 fins) generate eve
 
 ## CAD parts
 
-Engines 2 and 3, the Geometry Exporter (*Each part separately*, on by default) and browser mode (*Parts (.zip)*) write every part of the rocket to its own file:
+Engines 2 and 3 and the Geometry Exporter (*Each part separately*, on by default), in the window and in browser mode, write every part of the rocket to its own file:
 
 - With the ARC V2 CAD model ticked and the V2 airframe loaded: `nose_cone`, `upper_tube`, `transition`, `lower_tube`, `motor_mount`, `retainer_cap` and `fin`, from the Onshape export.
 - Any other rocket: one closed solid per body section of the .ork (`01_nose_cone`, `02_body_tube`, ...; outer surface and end caps, no wall thickness), plus the fin. The fin is still the V2 airfoil fin when the CAD model is ticked, since it conforms to any planform, and a flat plate when it isn't.
@@ -255,7 +255,7 @@ The ballast and chute sizes in MOD2B and MOD3B were tuned in OpenRocket 24.12 fo
 
 ## Browser mode
 
-`java -jar ArcSim.jar --web` (or *File > Open Browser Mode* in the desktop app) starts a small web server on `127.0.0.1:8765` and opens the page. It has every desktop feature: the Rocket Builder with undo/redo, a to-scale profile and live stability, flight simulation with plots, Engines 1 to 3 with progress, cancel and PDF reports, the Component Library, the Data Viewer and settings. Jobs run one at a time and their console output streams into the page. The server listens on this computer only, refuses requests from other sites, and only reads and writes files inside the Arc-Sim folder.
+`java -jar ArcSim.jar --web` (or *File > Open Browser Mode* in the desktop app) starts a small web server on `127.0.0.1:8765` and opens the page. The page is the desktop window: the same File and Help menus, the same nine tabs in the same order, the same forms, live leaderboards, Log panel, job list and status bar (*Run at once*, *CPU*, *Copy Log*, *Clear Log*, *Cancel All*), drawn in the window's Metal look. The rocket previews are the app's own `RocketPreviewPanel` rendered on the server, so they rotate, pan and zoom the same way. The CFD tab (*Rocket* and *Live Launch*) and Fin Lab are the window's own panels, drawn on the server and driven from the page: clicks, drags and the wheel go to the real controls, combo boxes and text fields get page editors on top, and a frame is only sent when the picture changed. Their message boxes show in the page and their file pickers browse the Arc-Sim folder. *File > Preferences* holds the weather API key, as in the window. The server listens on this computer only, refuses requests from other sites, and only reads and writes files inside the Arc-Sim folder.
 
 ### Sharing it
 
@@ -310,7 +310,7 @@ java -jar ArcSim.jar web --funnel
 
 - The password is stored only as a salted PBKDF2-SHA256 hash (210,000 rounds) in `.arc-sim-access.properties` next to the app, with the share key. That file is git-ignored and readable only by your user, so it never ends up on GitHub with the rest of the folder.
 - Five wrong passwords from one visitor lock that visitor out for 15 minutes; 25 wrong tries from everyone together pause sign-in for 15 minutes.
-- Signing in sets a 30-day cookie. Changing the password (*File > Set Access Password...*, the Settings tab, or `password`) signs everyone out.
+- Signing in sets a 30-day cookie. Changing the password (*File > Set Access Password...* in the window or the page, or `password`) signs everyone out.
 - Key links (`?key=`) keep working alongside the password.
 - Funnel stays on only while Arc-Sim runs; quitting the app turns it off. Manual off: `tailscale funnel --https=443 off`.
 

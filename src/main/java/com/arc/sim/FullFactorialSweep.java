@@ -377,7 +377,7 @@ public class FullFactorialSweep {
      * Times {@link #CALIBRATION_SIMS} simulations spread evenly over the remaining grid (so the mix of easy and hard
      * conditions is representative) on one thread, after discarding a warm-up run. Returns seconds per simulation.
      */
-    static double calibrate(File orkFile, GridAxis.SweepConfig cfg, long startIndex, long total) throws Exception {
+    public static double calibrate(File orkFile, GridAxis.SweepConfig cfg, long startIndex, long total) throws Exception {
         long remaining = total - startIndex;
         int n = (int) Math.min(CALIBRATION_SIMS, remaining);
         if (n <= 0) return 0.0;

@@ -140,6 +140,14 @@ public class RocketPreviewPanel extends JPanel {
         });
     }
 
+    /** Picks up a changed CAD toggle or print material now (browser mode draws this panel outside a window). */
+    public void refreshSettings() {
+        cadToggle.setSelected(MeshSource.useCad());
+        materialBox.setSelectedItem(PrintMaterial.current());
+        rebuildCadScene();
+        repaint();
+    }
+
     private void rebuildCadScene() {
         cadScene = null;
         renderer = null;

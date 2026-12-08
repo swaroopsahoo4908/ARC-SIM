@@ -44,7 +44,7 @@ public enum PrintMaterial {
     }
 
     public static PrintMaterial fromId(String id) {
-        for (PrintMaterial m : values()) if (m.id.equalsIgnoreCase(id) || m.label.equalsIgnoreCase(id)) return m;
+        for (PrintMaterial m : values()) if (m.id.equalsIgnoreCase(id) || m.label.equalsIgnoreCase(id) || m.name().equalsIgnoreCase(id)) return m;
         return BASIC;
     }
 

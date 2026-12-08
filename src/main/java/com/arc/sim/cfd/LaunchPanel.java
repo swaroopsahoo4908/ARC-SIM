@@ -141,9 +141,8 @@ public final class LaunchPanel extends JPanel {
         fileRow.add(orkField, BorderLayout.CENTER);
         JButton browse = new JButton("Browse…");
         browse.addActionListener(e -> {
-            JFileChooser fc = new JFileChooser(new File(orkField.getText().trim()).getParentFile());
-            fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("OpenRocket files (*.ork)", "ork"));
-            if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) orkField.setText(fc.getSelectedFile().getPath());
+            com.arc.sim.Dialogs.chooseInto(this, orkField, new File(orkField.getText().trim()).getParentFile(), false, "ork",
+                    "OpenRocket files (*.ork)");
         });
         fileRow.add(browse, BorderLayout.EAST);
         rocket.row("Design", fileRow);
@@ -293,7 +292,7 @@ public final class LaunchPanel extends JPanel {
     private void simulate() {
         File ork = new File(orkField.getText().trim());
         if (!ork.isFile()) {
-            JOptionPane.showMessageDialog(this, "Pick the rocket's .ork file first.", "Live Launch", JOptionPane.WARNING_MESSAGE);
+            com.arc.sim.Dialogs.message(this, "Pick the rocket's .ork file first.", "Live Launch", JOptionPane.WARNING_MESSAGE);
             return;
         }
         EnvironmentPoint env = environment();
@@ -638,19 +637,19 @@ public final class LaunchPanel extends JPanel {
 
     private void exportCsv() {
         if (study == null) {
-            JOptionPane.showMessageDialog(this, "Simulate a launch first.", "Live Launch", JOptionPane.WARNING_MESSAGE);
+            com.arc.sim.Dialogs.message(this, "Simulate a launch first.", "Live Launch", JOptionPane.WARNING_MESSAGE);
             return;
         }
         File dir = new File(new File(AppConfig.appDir(), "OpenRocket"), "CFD");
         dir.mkdirs();
-        JFileChooser fc = new JFileChooser(dir);
-        fc.setSelectedFile(new File(dir, "live_launch_frames.csv"));
-        if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        File out = com.arc.sim.Dialogs.chooseSave(this, new File(dir, "live_launch_frames.csv"));
+        if (out == null) return;
         try {
-            Files.writeString(fc.getSelectedFile().toPath(), study.csv(), StandardCharsets.UTF_8);
-            host.log("Wrote " + fc.getSelectedFile().getPath() + "\n");
+            Files.writeString(out.toPath(), study.csv(), StandardCharsets.UTF_8);
+            host.log("Wrote " + out.getPath() + "\n");
+            if (com.arc.sim.Dialogs.sink(this) != null) com.arc.sim.Dialogs.open(this, out);
         } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this, "Could not write the file: " + ex.getMessage());
+            com.arc.sim.Dialogs.message(this, "Could not write the file: " + ex.getMessage(), "Message", JOptionPane.INFORMATION_MESSAGE);
         }
     }
 

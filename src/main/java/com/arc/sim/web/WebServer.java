@@ -249,6 +249,11 @@ public final class WebServer {
     public static void main(String[] args) throws Exception {
         List<String> a = Arrays.asList(args);
         System.setProperty("java.awt.headless", String.valueOf(a.contains("--no-browser")));
+        // The rocket preview and other views are the desktop app's own components; draw them in its look.
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(Theme::installClassic);
+        } catch (Throwable ignored) {
+        }
         int port = DEFAULT_PORT;
         for (String s : args) if (s.matches("\\d+")) port = Integer.parseInt(s);
         if (a.contains("--new-key")) newShareKey();
@@ -284,7 +289,7 @@ public final class WebServer {
 
     // =================================================================================================== plumbing
 
-    private static final class HttpError extends RuntimeException {
+    static final class HttpError extends RuntimeException {
         final int code;
 
         HttpError(int code, String msg) {
@@ -362,7 +367,9 @@ public final class WebServer {
                     if (!sameOrigin) throw new HttpError(403, "Cross-site request refused.");
                 }
                 Object out = api(r);
-                if (out instanceof byte[][] file) {
+                if (out instanceof byte[][] file && new String(file[0], StandardCharsets.UTF_8).equals("none")) {
+                    send(ex, 204, "image/png", new byte[0], null);
+                } else if (out instanceof byte[][] file) {
                     send(ex, 200, new String(file[0], StandardCharsets.UTF_8), file[1], new String(file[2], StandardCharsets.UTF_8));
                 } else {
                     sendJson(ex, 200, out);
@@ -549,7 +556,8 @@ public final class WebServer {
         String path = ex.getRequestURI().getPath();
         if (path.equals("/") || path.isEmpty()) path = "/index.html";
         if (path.contains("..")) throw new HttpError(400, "Bad path");
-        try (InputStream in = WebServer.class.getResourceAsStream("/web" + path)) {
+        String res = path.equals("/icon.png") ? "/com/arc/sim/icon.png" : "/web" + path;
+        try (InputStream in = WebServer.class.getResourceAsStream(res)) {
             if (in == null) {
                 send(ex, 404, "text/plain; charset=utf-8", "Not found".getBytes(StandardCharsets.UTF_8), null);
                 return;
@@ -614,6 +622,14 @@ public final class WebServer {
             case "weather" -> weather(r);
             case "config" -> config(r);
             case "log" -> Json.map("log", LogBuffer.since(Long.parseLong(r.q("from", "0"))), "end", LogBuffer.end());
+            case "view" -> view(r);
+            case "inspect" -> inspect(r.json());
+            case "gridconfig" -> gridConfig(r);
+            case "text" -> textFile(r);
+            case "location" -> location(r);
+            case "quickstart" -> quickstart();
+            case "cpu" -> cpu(r);
+            case "prefs" -> prefs(r);
             default -> throw new HttpError(404, "No API route /" + String.join("/", r.parts));
         };
     }
@@ -630,7 +646,22 @@ public final class WebServer {
                 "motorFolder", remote ? "motors" : MotorLibrary.motorDir().getAbsolutePath(), "localMotors", MotorLibrary.localReport(),
                 "weatherKeySet", !AppConfig.get().weatherApiKey.isBlank(), "sites", sites,
                 "busy", Jobs.busy(), "meshUsesCad", MeshSource.useCad(), "shared", lan, "publicUrl", Tunnel.url() != null ? Tunnel.url() : Ngrok.url() != null ? Ngrok.url() : Funnel.url(), "remote", remote,
-                "passwordSet", Access.hasPassword());
+                "passwordSet", Access.hasPassword(), "cpu", cpuText(), "atOnce", Jobs.atOnce(), "maxAtOnce", Jobs.maxAtOnce(),
+                "printMaterial", PrintMaterial.current().name(), "printMaterials", printMaterials(),
+                "folders", Json.map("fullFactorial", OutputNaming.FULL_FACTORIAL_FOLDER, "solves", OutputNaming.OPENROCKET_SOLVES_FOLDER,
+                        "engine3", OutputNaming.ENGINE_3_FOLDER, "cad", OutputNaming.CAD_FILES_FOLDER));
+    }
+
+    private static List<Object> printMaterials() {
+        List<Object> out = new ArrayList<>();
+        for (PrintMaterial m : PrintMaterial.values()) out.add(Json.map("id", m.name(), "label", m.toString(), "template", m.templateFileName()));
+        return out;
+    }
+
+    private static String cpuText() {
+        return CpuLimit.enabled()
+                ? "CPU: " + CpuLimit.cores() + " of " + CpuLimit.TOTAL + " cores" + (CpuLimit.efficiencyOnly() ? " (efficiency)" : "")
+                : "CPU: all " + CpuLimit.TOTAL + " cores";
     }
 
     private static Map<String, Object> site(String id, LaunchSite s) {
@@ -649,6 +680,16 @@ public final class WebServer {
     // =================================================================================================== designs & files
 
     private Object designs(Req r) throws Exception {
+        if (r.part(2).equals("template")) {
+            // "ARC designs" menu: the ARC V2 CAD template in a print material, written to OpenRocket/.
+            PrintMaterial m = PrintMaterial.fromId(Json.str(r.json(), "material", "basic"));
+            File dir = new File(appDir, "OpenRocket");
+            dir.mkdirs();
+            File dest = new File(dir, m.templateFileName());
+            Files.copy(CadTemplate.extractBundled(m).toPath(), dest.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            if (r.local) PrintMaterial.setCurrent(m);
+            return Json.map("path", rel(dest));
+        }
         if (r.parts.length == 2) {
             List<Object> out = new ArrayList<>();
             for (Designs.Design d : Designs.all()) out.add(d.toJson());
@@ -957,6 +998,8 @@ public final class WebServer {
         j.put("canUndo", doc.isUndoAvailable());
         j.put("canRedo", doc.isRedoAvailable());
         j.put("undoLabel", doc.isUndoAvailable() ? doc.getUndoDescription() : null);
+        j.put("redoLabel", doc.isRedoAvailable() ? doc.getRedoDescription() : null);
+        j.put("absFile", s.file == null ? null : (REMOTE.get() ? rel(s.file) : s.file.getAbsolutePath()));
         return j;
     }
 
@@ -1296,9 +1339,27 @@ public final class WebServer {
     private Object jobs(Req r) throws Exception {
         String kind = r.part(2);
         if (kind.isEmpty() || kind.equals("status")) return Jobs.status(Long.parseLong(r.q("from", "-1")));
-        if (kind.equals("cancel")) return Json.map("cancelled", Jobs.cancel());
+        if (kind.equals("cancel")) {
+            Map<String, Object> b = r.json();
+            return Json.map("cancelled", b.containsKey("id") ? Jobs.cancel((int) Json.num(b, "id", -1)) : Jobs.cancel());
+        }
+        if (kind.equals("dismiss")) {
+            Jobs.dismiss((int) Json.num(r.json(), "id", -1));
+            return Jobs.status(-1);
+        }
+        if (kind.equals("atonce")) {
+            if (!r.local) throw new HttpError(403, "Only the computer running Arc-Sim can change how many jobs run at once.");
+            Jobs.setAtOnce((int) Json.num(r.json(), "n", Jobs.atOnce()));
+            return Jobs.status(-1);
+        }
+        if (kind.equals("job")) {
+            Map<String, Object> j = Jobs.job(Integer.parseInt(r.q("id", "-1")));
+            return j == null ? Json.map("gone", true) : j;
+        }
         Map<String, Object> b = r.json();
         return switch (kind) {
+            case "geometry" -> startGeometry(b);
+            case "preview" -> startPreview(b);
             case "sweep" -> startSweep(b);
             case "design" -> startDesign(b);
             case "weather" -> startWeather(b);
@@ -1388,9 +1449,11 @@ public final class WebServer {
         long resume = (long) Json.num(b, "resume", 0);
         File out = outDir(b, ork, OutputNaming.FULL_FACTORIAL_FOLDER);
         GridAxis.SweepConfig fcfg = cfg;
-        return Jobs.start("Engine 1: Full Factorial Sweep", l -> {
+        return Jobs.start("Engine 1: Full Factorial Sweep", "sweep", l -> {
             System.out.print(log);
-            File res = FullFactorialSweep.run(ork, fcfg, resume, out, force, l, LeaderboardListener.NONE);
+            File res = FullFactorialSweep.run(ork, fcfg, resume, out, force, l, Jobs.board("main"));
+            Long safe = res == null ? null : safeResumeIndex(res);
+            if (res != null) return Json.map("output", rel(res), "safeResume", safe);
             return res == null ? null : Json.map("output", rel(res));
         });
     }
@@ -1413,13 +1476,14 @@ public final class WebServer {
         LaunchSite site = parseSite(env.getOrDefault("site", "MDRA_SOD_FARM"));
         File out = outDir(b, ork, OutputNaming.OPENROCKET_SOLVES_FOLDER);
         DesignSolver.Bounds bd = bounds(b);
-        return Jobs.start("Engine 2: Design Solver", l -> {
+        return Jobs.start("Engine 2: Design Solver", "design", l -> {
             System.out.print(log);
             SimRunner runner = new SimRunner(ork);
+            DesignSolver.ComponentSelection sel = selection(b, runner.getDocument().getRocket());
             DesignSolver.Result res = DesignSolver.run(runner, ork, Json.num(t, "apogeeM", 243.84),
                     Json.num(t, "timeMinS", 37.5), Json.num(t, "timeMaxS", 39.5), site, Json.num(env, "windAvg", 0),
                     Json.num(env, "windStdDev", 0), Json.num(env, "turbulencePct", 0), Json.num(env, "windDir", 0),
-                    Json.num(env, "tempC", 15), Json.num(env, "pressureMbar", 1013.25), null, bd, out, l, LeaderboardListener.NONE);
+                    Json.num(env, "tempC", 15), Json.num(env, "pressureMbar", 1013.25), sel, bd, out, l, Jobs.board("main"));
             File parts = DesignSolver.exportParts(res, runner, Json.bool(b, "useCad", MeshSource.useCad()));
             Map<String, Object> j = designJson(res);
             if (j != null && parts != null) j.put("partsDir", rel(parts));
@@ -1449,11 +1513,13 @@ public final class WebServer {
         File out = outDir(b, ork, OutputNaming.ENGINE_3_FOLDER);
         DesignSolver.Bounds bd = bounds(b);
         int samples = (int) Json.num(b, "localSweepSamples", 1000);
-        return Jobs.start("Engine 3: Weather-Driven Design", l -> {
+        return Jobs.start("Engine 3: Weather-Driven Design", "weather", l -> {
             System.out.print(log);
-            WeatherDrivenDesign.Result res = WeatherDrivenDesign.run(new SimRunner(ork), ork, reading, Json.num(w, "windStdDev", 0),
+            SimRunner runner = new SimRunner(ork);
+            DesignSolver.ComponentSelection sel = selection(b, runner.getDocument().getRocket());
+            WeatherDrivenDesign.Result res = WeatherDrivenDesign.run(runner, ork, reading, Json.num(w, "windStdDev", 0),
                     Json.num(w, "turbulencePct", 0), Json.num(t, "apogeeM", 243.84), Json.num(t, "timeMinS", 37.5),
-                    Json.num(t, "timeMaxS", 39.5), site, null, bd, samples, out, l, LeaderboardListener.NONE, LeaderboardListener.NONE);
+                    Json.num(t, "timeMaxS", 39.5), site, sel, bd, samples, out, l, Jobs.board("main"), Jobs.board("local"));
             if (res == null) return null;
             String key = UUID.randomUUID().toString().substring(0, 8);
             lastWeatherRuns.put(key, new Object[]{res, reading, Json.num(t, "apogeeM", 243.84), Json.num(t, "timeMinS", 37.5), Json.num(t, "timeMaxS", 39.5)});
@@ -1474,16 +1540,16 @@ public final class WebServer {
         String kind = Json.str(b, "kind", "sweep");
         if (kind.equals("sweep")) {
             File parquet = appFile(Json.str(b, "path", ""));
-            return Jobs.start("PDF report (sweep)", l -> {
+            return Jobs.start("Engine 1: Generate PDF Report", "report", l -> {
                 File pdf = new File(parquet.getParentFile(), OutputNaming.baseName(parquet) + "_report.pdf");
                 return Json.map("pdf", rel(ReportGenerator.generateFullFactorialReport(parquet, pdf)));
             });
         }
         Object[] run = lastWeatherRuns.get(Json.str(b, "runKey", ""));
         if (run == null) throw new HttpError(404, "Run that weather design again; its result is no longer in memory.");
-        return Jobs.start("PDF report (weather design)", l -> {
+        return Jobs.start("Engine 3: Generate PDF Report", "report", l -> {
             WeatherDrivenDesign.Result res = (WeatherDrivenDesign.Result) run[0];
-            File pdf = new File(res.runDir, res.runDir.getName() + "_report.pdf");
+            File pdf = new File(res.runDir != null ? res.runDir : appDir, "weather_design_report.pdf");
             return Json.map("pdf", rel(ReportGenerator.generateWeatherDesignReport(res, (WeatherClient.Reading) run[1],
                     (Double) run[2], (Double) run[3], (Double) run[4], pdf)));
         });
@@ -1495,7 +1561,8 @@ public final class WebServer {
 
     private Object weather(Req r) throws Exception {
         String key = AppConfig.get().weatherApiKey;
-        if (key == null || key.isBlank()) throw new HttpError(400, "No weather API key set (Settings).");
+        if (key == null || key.isBlank()) throw new HttpError(400, "No weather API key is configured yet. Set one under File > Preferences "
+                + "(a free key is available at weatherapi.com) to use live weather pulls.");
         weatherClient.setApiKey(key);
         double lat = Double.parseDouble(r.q("lat", "39.000443")), lon = Double.parseDouble(r.q("lon", "-76.105813"));
         WeatherClient.Reading w = r.q("date", null) != null
@@ -1518,5 +1585,433 @@ public final class WebServer {
         }
         return Json.map("weatherKeySet", !cfg.weatherApiKey.isBlank(), "meshUsesCad", MeshSource.useCad(),
                 "passwordSet", Access.hasPassword());
+    }
+
+    // =================================================================================================== desktop-twin helpers
+
+    /** The rocket a tab names: an open builder rocket, a bundled design, or a file. */
+    private RocketGeometryExtractor.Geometry geometryOf(Map<String, Object> b, String[] name) throws Exception {
+        if (b.get("rocket") != null) {
+            Session s = session(Json.str(b, "rocket", ""));
+            synchronized (s) {
+                name[0] = (s.file != null ? s.file.getName() : "New Rocket (unsaved)") + (s.dirty ? " *" : "");
+                return s.model.previewGeometry();
+            }
+        }
+        File ork = appFile(Json.str(b, "path", ""));
+        if (!ork.isFile()) throw new HttpError(404, "File not found: " + Json.str(b, "path", ""));
+        name[0] = ork.getName();
+        return RocketGeometryExtractor.extract(new SimRunner(ork).getDocument().getRocket());
+    }
+
+    /** Preview and other drawing views: GET {id}.png, GET {id}/map, POST {id}/event | rocket | clear | set | choose. */
+    private Object view(Req r) throws Exception {
+        String id = r.part(2);
+        if (id.endsWith(".png")) {
+            id = id.substring(0, id.length() - 4);
+            if (Views.find(id) == null) makeView(id, r.q("kind", "preview"), "1".equals(r.q("masses", "0")));
+            long have = Long.parseLong(r.q("have", "0"));
+            long[] hash = new long[1];
+            byte[] png = Views.png(id, Integer.parseInt(r.q("w", "800")), Integer.parseInt(r.q("h", "180")),
+                    Double.parseDouble(r.q("s", "1")), have, hash);
+            r.ex.getResponseHeaders().set("X-Frame-Hash", Long.toString(hash[0]));
+            if (png == null) return new byte[][]{"none".getBytes(StandardCharsets.UTF_8), new byte[0], new byte[0]};
+            return new byte[][]{"image/png".getBytes(StandardCharsets.UTF_8), png, "".getBytes(StandardCharsets.UTF_8)};
+        }
+        String what = r.part(3);
+        if (what.equals("map")) return Views.map(id);
+        Map<String, Object> b = r.json();
+        switch (what) {
+            case "event" -> {
+                Views.event(id, b);
+                return Json.map("ok", true);
+            }
+            case "set" -> {
+                if (b.get("text") != null) b.put("text", panelPath(Json.str(b, "text", ""), REMOTE.get()));
+                Views.set(id, b, null);
+                return Json.map("ok", true);
+            }
+            case "choose" -> {
+                String p = Json.str(b, "path", "");
+                Views.chosen(id, p.isBlank() ? null : appFile(p).getAbsolutePath());
+                return Json.map("ok", true);
+            }
+            case "rocket" -> {
+                String[] name = {""};
+                RocketGeometryExtractor.Geometry g = geometryOf(b, name);
+                Views.setGeometry(id, Json.bool(b, "masses", false), g, name[0]);
+                return Json.map("name", name[0], "bodies", g.bodies.size(), "fins", g.fins.size(), "length", g.totalLength,
+                        "skipped", g.skipped);
+            }
+            case "clear" -> {
+                Views.setGeometry(id, Json.bool(b, "masses", false), null, "");
+                return Json.map("ok", true);
+            }
+            default -> throw new HttpError(404, "No view action " + what);
+        }
+    }
+
+    /**
+     * A path typed into a CFD / Fin Lab field from the page: a relative one is taken inside the Arc-Sim folder, and from
+     * another computer anything outside the shared folders is refused.
+     */
+    private String panelPath(String text, boolean remote) {
+        String t = text.trim();
+        boolean looksLikePath = t.contains("/") || t.contains("\\") || t.toLowerCase(Locale.ROOT).endsWith(".ork");
+        if (!looksLikePath) return text;
+        try {
+            File f = new File(t);
+            if (!f.isAbsolute()) f = new File(appDir, t);
+            if (remote) return appFile(f.getPath()).getAbsolutePath();
+            return f.getCanonicalFile().getPath();
+        } catch (IOException e) {
+            throw new HttpError(400, e.getMessage());
+        }
+    }
+
+    /** The CFD, Live Launch and Fin Lab panels of the window, one set per page, plus rocket previews. */
+    private void makeView(String id, String kind, boolean masses) {
+        if (kind.equals("preview")) {
+            Views.preview(id, masses);
+            return;
+        }
+        boolean remote = REMOTE.get();
+        com.arc.sim.cfd.CfdPanel.Host host = new com.arc.sim.cfd.CfdPanel.Host() {
+            @Override
+            public void run(String name, com.arc.sim.cfd.CfdPanel.Task task) {
+                Jobs.start(name, "cfd", l -> {
+                    task.run(l);
+                    return null;
+                });
+            }
+
+            @Override
+            public void log(String text) {
+                System.out.print(text);
+            }
+        };
+        Views.View v = Views.getOrCreate(id, () -> switch (kind) {
+            case "cfd" -> new com.arc.sim.cfd.CfdPanel(host);
+            case "launch" -> new com.arc.sim.cfd.LaunchPanel(host);
+            case "finlab" -> new com.arc.sim.fin.FinLabPanel(host);
+            default -> throw new HttpError(400, "No panel " + kind);
+        });
+        String base = appDir.getAbsolutePath() + File.separator;
+        if (remote) v.shownPath = s -> s.startsWith(base) ? s.substring(base.length()).replace('\\', '/') : new File(s).isAbsolute() ? "(host computer)" : s;
+        Views.View fv = v;
+        Views.onEdt(() -> v.comp.putClientProperty(Dialogs.SINK, new Dialogs.Sink() {
+            @Override
+            public void message(String title, String text, int type) {
+                fv.event(Json.map("type", "message", "title", title, "text", text,
+                        "kind", type == javax.swing.JOptionPane.WARNING_MESSAGE ? "warn" : type == javax.swing.JOptionPane.ERROR_MESSAGE ? "err" : "info"));
+            }
+
+            @Override
+            public void chooseInto(javax.swing.JTextField target, boolean dirs, String ext) {
+                fv.chooseTarget = target;
+                fv.event(Json.map("type", "choose", "dirs", dirs, "ext", ext));
+            }
+
+            @Override
+            public File saveTarget(File suggested) {
+                try {
+                    File c = suggested.getCanonicalFile();
+                    if (c.toPath().startsWith(new File(appDir, "OpenRocket").getCanonicalFile().toPath())) return c;
+                } catch (IOException ignored) {
+                }
+                File dir = new File(appDir, "OpenRocket");
+                dir.mkdirs();
+                return new File(dir, suggested.getName());
+            }
+
+            @Override
+            public void opened(File f) {
+                fv.event(Json.map("type", "opened", "path", rel(f), "dir", f.isDirectory()));
+            }
+        }));
+    }
+
+    /** Inspect Rocket: the mass components, parachutes and trapezoidal fin sets with the solver's default picks. */
+    private Object inspect(Map<String, Object> b) throws Exception {
+        File ork = appFile(Json.str(b, "path", ""));
+        if (!ork.isFile()) throw new HttpError(404, "File not found: " + Json.str(b, "path", ""));
+        SimRunner runner = new SimRunner(ork);
+        Rocket rocket = runner.getDocument().getRocket();
+        String view = Json.str(b, "view", "");
+        if (!view.isEmpty()) Views.setGeometry(view, false, RocketGeometryExtractor.extract(rocket), ork.getName());
+        List<RocketInspector.Item<MassComponent>> masses = RocketInspector.listMassComponents(rocket);
+        List<RocketInspector.Item<Parachute>> chutes = RocketInspector.listParachutes(rocket);
+        List<RocketInspector.Item<TrapezoidFinSet>> fins = RocketInspector.listTrapezoidFinSets(rocket);
+        return Json.map("file", ork.getName(), "masses", items(masses), "parachutes", items(chutes), "fins", items(fins),
+                "ballast", idOf(RocketInspector.suggestBallastDefault(rocket)),
+                "parachute", idOf(RocketInspector.suggestMainParachuteDefault(chutes)),
+                "finSet", idOf(RocketInspector.suggestFinSetDefault(fins)));
+    }
+
+    private static <T extends RocketComponent> List<Object> items(List<RocketInspector.Item<T>> list) {
+        List<Object> out = new ArrayList<>();
+        for (RocketInspector.Item<T> it : list) out.add(Json.map("id", it.component.getID().toString(), "label", it.label));
+        return out;
+    }
+
+    private static String idOf(RocketComponent c) {
+        return c == null ? null : c.getID().toString();
+    }
+
+    /** The ballast, parachute and fin set the page picked (by component id), found again in the rocket a job loads. */
+    private static DesignSolver.ComponentSelection selection(Map<String, Object> b, Rocket rocket) {
+        Map<String, Object> m = Json.obj(b.get("selection"));
+        if (m.isEmpty()) return null;
+        DesignSolver.ComponentSelection sel = new DesignSolver.ComponentSelection();
+        String ballast = Json.str(m, "ballast", ""), chute = Json.str(m, "parachute", ""), fin = Json.str(m, "finSet", "");
+        for (RocketComponent c : rocket) {
+            String cid = c.getID().toString();
+            if (cid.equals(ballast) && c instanceof MassComponent mc) sel.ballastComponents = List.of(mc);
+            if (cid.equals(chute) && c instanceof Parachute p) sel.parachute = p;
+            if (cid.equals(fin) && c instanceof TrapezoidFinSet f) sel.finSet = f;
+        }
+        return sel;
+    }
+
+    private static Long safeResumeIndex(File parquet) {
+        try {
+            File summary = new File(parquet.getParentFile(), OutputNaming.baseName(parquet) + "_summary.csv");
+            if (!summary.exists()) return null;
+            for (List<String> row : CsvUtil.read(summary).rows) {
+                if (row.size() >= 2 && row.get(0).equals("Safe resume index")) return Long.parseLong(row.get(1).trim());
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    /** Engine 1's "Preview combination count & time estimate", run as a job like the window's. */
+    private Object startPreview(Map<String, Object> b) throws Exception {
+        Map<String, Object> pb = new LinkedHashMap<>(b);
+        pb.put("previewOnly", true);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> size = (Map<String, Object>) startSweep(pb);
+        long total = ((Number) size.get("totalCombos")).longValue();
+        long cap = ((Number) size.get("maxCombosSafety")).longValue();
+        int threads = ((Number) size.get("threads")).intValue();
+        long resume = (long) Json.num(b, "resume", 0);
+        File ork = null;
+        try {
+            ork = Json.str(b, "path", "").isBlank() ? null : appFile(Json.str(b, "path", ""));
+        } catch (Exception ignored) {
+        }
+        File timedOrk = ork;
+        Map<String, Object> cfgBody = pb;
+        return Jobs.start("Preview grid size", "preview", l -> {
+            long remaining = Math.max(0, total - Math.min(resume, total));
+            System.out.printf("Grid total: %,d combinations%s%n", total,
+                    resume > 0 ? String.format(" (%,d remaining after resume index %,d)", remaining, resume) : "");
+            if (remaining > 0 && timedOrk != null && timedOrk.isFile()) {
+                System.out.println("Timing a few simulations on this machine to estimate the runtime...");
+                GridAxis.SweepConfig cfg = sweepConfig(cfgBody);
+                double secPerSim = FullFactorialSweep.calibrate(timedOrk, cfg, Math.min(resume, total), total);
+                double estSec = remaining * secPerSim;
+                int usable = CpuLimit.threads(Math.min(threads, CpuLimit.TOTAL));
+                System.out.printf("Measured %.0f ms per simulation on one thread.%n", secPerSim * 1000);
+                System.out.printf("Estimated time: ~%.1f hours single-threaded, ~%.1f hours across %d threads (assumes near-linear scaling)%n",
+                        estSec / 3600.0, estSec / 3600.0 / usable, usable);
+            } else if (remaining > 0) {
+                System.out.println("Choose a rocket .ork file above to get a timed runtime estimate.");
+            }
+            if (remaining > cap) {
+                System.out.println("This EXCEEDS the safety cap (" + cap + ") -- you'll need to check 'Force' or coarsen the grid to actually run it.");
+            }
+            return Json.map("totalCombos", total, "maxCombosSafety", cap, "threads", threads);
+        });
+    }
+
+    /** The grid a sweep body describes, on top of the grid config file. */
+    private GridAxis.SweepConfig sweepConfig(Map<String, Object> b) throws Exception {
+        File props = gridFile(b);
+        GridAxis.SweepConfig cfg = props.isFile() ? GridAxis.load(props) : defaultGrid();
+        Map<String, Object> axes = Json.obj(b.get("axes"));
+        cfg.windAvg = axis(axes, "windAvg", cfg.windAvg);
+        cfg.windStdDev = axis(axes, "windStdDev", cfg.windStdDev);
+        cfg.turbulencePct = axis(axes, "turbulencePct", cfg.turbulencePct);
+        cfg.windDir = axis(axes, "windDir", cfg.windDir);
+        cfg.temp = axis(axes, "temp", cfg.temp);
+        cfg.pressure = axis(axes, "pressure", cfg.pressure);
+        cfg.rodAngle = axis(axes, "rodAngle", cfg.rodAngle);
+        List<LaunchSite> sites = new ArrayList<>();
+        for (Object o : Json.arr(b.get("sites"))) sites.add(parseSite(o));
+        if (!sites.isEmpty()) cfg.sites = sites;
+        return cfg;
+    }
+
+    private static GridAxis.SweepConfig defaultGrid() {
+        GridAxis.SweepConfig cfg = new GridAxis.SweepConfig();
+        cfg.windAvg = new GridAxis(0, 22, 0.5);
+        cfg.windStdDev = new GridAxis(0, 0, 1);
+        cfg.turbulencePct = new GridAxis(0, 60, 10);
+        cfg.windDir = new GridAxis(0, 0, 1);
+        cfg.temp = new GridAxis(-10, 40, 5);
+        cfg.pressure = new GridAxis(970, 1030, 10);
+        cfg.rodAngle = new GridAxis(0, 6, 3);
+        cfg.maxCombosSafety = 5_000_000;
+        cfg.threads = Runtime.getRuntime().availableProcessors();
+        return cfg;
+    }
+
+    /** The grid config file a sweep uses: the page's, or sweep_grid.properties next to the app. */
+    private File gridFile(Map<String, Object> b) throws IOException {
+        String p = Json.str(b, "config", "");
+        if (p.isBlank() || REMOTE.get()) return new File(appDir, "sweep_grid.properties");
+        return appFile(p);
+    }
+
+    /** Grid config (.properties): GET loads ranges and sites, POST saves them (this computer only). */
+    private Object gridConfig(Req r) throws Exception {
+        if (r.method.equals("POST")) {
+            if (!r.local) throw new HttpError(403, "Only the computer running Arc-Sim can change the grid config file.");
+            Map<String, Object> b = r.json();
+            File f = appFile(Json.str(b, "path", "sweep_grid.properties"));
+            Properties props = new Properties();
+            if (f.exists()) try (InputStream in = new java.io.FileInputStream(f)) {
+                props.load(in);
+            }
+            Map<String, Object> axes = Json.obj(b.get("axes"));
+            String[][] keys = {{"windAvg", "windAvg"}, {"windStdDev", "windStdDev"}, {"turbulencePct", "turbulencePct"},
+                    {"windDir", "windDir"}, {"temp", "temp"}, {"pressure", "pressure"}, {"rodAngle", "rodAngle"}};
+            for (String[] k : keys) {
+                Map<String, Object> a = Json.obj(axes.get(k[0]));
+                if (a.isEmpty()) continue;
+                GridAxis g = GridAxis.fromRangeAndCount(Json.num(a, "min", 0), Json.num(a, "max", 0), (int) Json.num(a, "count", 1));
+                props.setProperty(k[1] + ".min", String.valueOf(g.min));
+                props.setProperty(k[1] + ".max", String.valueOf(g.max));
+                props.setProperty(k[1] + ".step", String.valueOf(g.step));
+            }
+            List<String> specs = new ArrayList<>();
+            for (Object o : Json.arr(b.get("sites"))) specs.add(String.valueOf(o));
+            props.setProperty("sites", String.join(",", specs));
+            props.setProperty("maxCombosSafety", props.getProperty("maxCombosSafety", "50000000"));
+            props.setProperty("threads", props.getProperty("threads", String.valueOf(Runtime.getRuntime().availableProcessors())));
+            try (OutputStream out = new java.io.FileOutputStream(f)) {
+                props.store(out, "Full-factorial sweep grid for FullFactorialSweep (Engine 1).");
+            }
+            System.out.println("Saved grid ranges and sites to " + f.getName() + ".");
+            return Json.map("path", rel(f));
+        }
+        File f = REMOTE.get() ? new File(appDir, "sweep_grid.properties") : appFile(r.q("path", "sweep_grid.properties"));
+        if (!f.isFile()) throw new HttpError(404, "File not found: " + r.q("path", "sweep_grid.properties"));
+        GridAxis.SweepConfig cfg = GridAxis.load(f);
+        Map<String, Object> axes = new LinkedHashMap<>();
+        axes.put("windAvg", ax(cfg.windAvg));
+        axes.put("windStdDev", ax(cfg.windStdDev));
+        axes.put("turbulencePct", ax(cfg.turbulencePct));
+        axes.put("windDir", ax(cfg.windDir));
+        axes.put("temp", ax(cfg.temp));
+        axes.put("pressure", ax(cfg.pressure));
+        axes.put("rodAngle", ax(cfg.rodAngle));
+        List<Object> sites = new ArrayList<>();
+        for (LaunchSite ls : cfg.sites) {
+            String id = ls.latitudeDeg == LaunchSite.MDRA_SOD_FARM.latitudeDeg && ls.longitudeDeg == LaunchSite.MDRA_SOD_FARM.longitudeDeg ? "MDRA_SOD_FARM"
+                    : ls.latitudeDeg == LaunchSite.SPAAR_LANCASTER.latitudeDeg && ls.longitudeDeg == LaunchSite.SPAAR_LANCASTER.longitudeDeg ? "SPAAR_LANCASTER" : "CUSTOM";
+            sites.add(Json.map("id", id, "lat", ls.latitudeDeg, "lon", ls.longitudeDeg, "altM", ls.altitudeM));
+        }
+        System.out.println("Loaded grid ranges and sites from " + f.getName() + ".");
+        return Json.map("axes", axes, "sites", sites, "maxCombosSafety", cfg.maxCombosSafety, "threads", cfg.threads);
+    }
+
+    private static Map<String, Object> ax(GridAxis g) {
+        return Json.map("min", g.min, "max", g.max, "count", g.count());
+    }
+
+    /** Plain-text files for "Edit sites/safety cap...": this computer only. */
+    private Object textFile(Req r) throws Exception {
+        if (!r.local) throw new HttpError(403, "From a shared link files can't be edited as text.");
+        if (r.method.equals("POST")) {
+            Map<String, Object> b = r.json();
+            File f = appFile(Json.str(b, "path", ""));
+            Files.writeString(f.toPath(), Json.str(b, "text", ""), StandardCharsets.UTF_8);
+            System.out.println("Saved " + f.getName() + ".");
+            return Json.map("path", rel(f));
+        }
+        File f = appFile(r.q("path", ""));
+        return Json.map("path", rel(f), "text", f.isFile() ? Files.readString(f.toPath(), StandardCharsets.UTF_8) : "");
+    }
+
+    /** "Use Current Location": where this computer is. Never handed to other computers. */
+    private Object location(Req r) throws Exception {
+        if (!r.local) throw new HttpError(403, "The host computer's location isn't shared over a link. Enter lat/lon by hand.");
+        DeviceLocation.Reading d = DeviceLocation.fetch(AppConfig.get().weatherApiKey);
+        System.out.printf("Current location resolved via %s: %.5f, %.5f, %.0f m%n", d.source, d.latitudeDeg, d.longitudeDeg, d.altitudeM);
+        System.out.println(d.accuracyNote);
+        return Json.map("lat", d.latitudeDeg, "lon", d.longitudeDeg, "altM", d.altitudeM, "source", d.source);
+    }
+
+    private Object quickstart() throws Exception {
+        File guide = new File(appDir, "QUICKSTART.md");
+        if (!guide.isFile()) throw new HttpError(404, "QUICKSTART.md was not found alongside the application. It should be distributed "
+                + "in the same folder as the jar/launcher.");
+        return Json.map("text", Files.readString(guide.toPath(), StandardCharsets.UTF_8));
+    }
+
+    /** CPU Limit dialog: GET the settings, POST new ones (this computer only). */
+    private Object cpu(Req r) throws Exception {
+        if (r.method.equals("POST")) {
+            if (!r.local) throw new HttpError(403, "Only the computer running Arc-Sim can change its CPU limit.");
+            Map<String, Object> b = r.json();
+            String msg = CpuLimit.apply(Json.bool(b, "on", false), (int) Json.num(b, "count", CpuLimit.TOTAL), CpuLimit.mask(),
+                    Json.bool(b, "lowPriority", CpuLimit.lowPriority()), Json.bool(b, "efficiency", false));
+            if (msg != null) System.out.println(msg);
+        }
+        return Json.map("on", CpuLimit.enabled(), "count", CpuLimit.cores(), "total", CpuLimit.TOTAL, "lowPriority", CpuLimit.lowPriority(),
+                "efficiency", CpuLimit.efficiencyOnly(), "efficiencyCores", CpuLimit.efficiencyCores(), "text", cpuText());
+    }
+
+    /** The preview's CAD toggle and print material, and File > Preferences. Changes only from this computer. */
+    private Object prefs(Req r) throws Exception {
+        if (r.method.equals("POST")) {
+            if (!r.local) throw new HttpError(403, "Only the computer running Arc-Sim can change its settings.");
+            Map<String, Object> b = r.json();
+            if (b.containsKey("meshUsesCad")) MeshSource.setUseCad(Json.bool(b, "meshUsesCad", true));
+            if (b.containsKey("printMaterial")) PrintMaterial.setCurrent(PrintMaterial.fromId(Json.str(b, "printMaterial", "")));
+            if (b.containsKey("weatherApiKey")) AppConfig.get().weatherApiKey = Json.str(b, "weatherApiKey", "").trim();
+            AppConfig.get().save();
+        }
+        return Json.map("meshUsesCad", MeshSource.useCad(), "printMaterial", PrintMaterial.current().name(),
+                "weatherApiKey", r.local ? AppConfig.get().weatherApiKey : null);
+    }
+
+    /** Geometry Exporter's Export Mesh: STL/OBJ of the whole rocket and, optionally, every part, in a new run folder. */
+    private Object startGeometry(Map<String, Object> b) throws Exception {
+        File ork = appFile(Json.str(b, "path", ""));
+        if (!ork.isFile()) throw new HttpError(404, "File not found: " + Json.str(b, "path", ""));
+        boolean doStl = Json.bool(b, "stl", true), doObj = Json.bool(b, "obj", true), doParts = Json.bool(b, "parts", true);
+        if (!doStl && !doObj) throw new HttpError(400, "Pick at least one export format.");
+        File outDir = outDir(b, ork, OutputNaming.CAD_FILES_FOLDER);
+        return Jobs.start("Geometry Exporter", "geometry", l -> {
+            RocketGeometryExtractor.Geometry geo = RocketGeometryExtractor.extract(new SimRunner(ork).getDocument().getRocket());
+            File runDir = OutputNaming.uniqueDir(ork, outDir, "geometry");
+            String base = OutputNaming.baseName(ork);
+            boolean useCad = MeshSource.useCad();
+            System.out.println("Mesh source: " + (useCad ? "ARC V2 CAD model (when the airframe matches)" : "generated mesh"));
+            List<MeshExporter.Triangle> tris = MeshExporter.buildMesh(geo, useCad);
+            System.out.println("Built mesh: " + tris.size() + " triangles. Writing to " + (REMOTE.get() ? rel(runDir) : runDir.getAbsolutePath()));
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("runDir", rel(runDir));
+            if (doStl) {
+                File stl = new File(runDir, base + ".stl");
+                MeshExporter.writeStl(tris, stl, ork.getName());
+                System.out.println("Wrote " + rel(stl));
+                out.put("stl", rel(stl));
+            }
+            if (doObj) {
+                File obj = new File(runDir, base + ".obj");
+                MeshExporter.writeObj(tris, obj, ork.getName());
+                System.out.println("Wrote " + rel(obj));
+                out.put("obj", rel(obj));
+            }
+            if (doParts) {
+                CadParts.export(geo, useCad, new File(runDir, "parts"), base);
+                out.put("partsDir", rel(new File(runDir, "parts")));
+            }
+            return out;
+        });
     }
 }
