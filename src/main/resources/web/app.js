@@ -745,7 +745,8 @@ $('btnPlot').onclick = () => {
 $('btnSaveCfg').onclick = async () => {
   const body = { meshUsesCad: $('cfgCad').checked };
   if ($('cfgKey').value) body.weatherApiKey = $('cfgKey').value;
-  await api('/api/config', { body }); toast('Saved'); init();
+  if ($('cfgPw').value) body.accessPassword = $('cfgPw').value;
+  await api('/api/config', { body }); $('cfgPw').value = ''; toast('Saved'); init();
 };
 
 // ================================================================== init
@@ -755,7 +756,8 @@ async function init() {
   $('cfgCad').checked = S.info.meshUsesCad;
   const ib = $('infoBox'); ib.innerHTML = '';
   [['App folder', S.info.appDir], ['Library file', S.info.libraryFile], ['Motors', `${S.info.motorCount} (folder ${S.info.motorFolder})`],
-    ['Weather key', S.info.weatherKeySet ? 'set' : 'not set'], ['Local motor files', (S.info.localMotors || []).join('; ') || 'none']]
+    ['Weather key', S.info.weatherKeySet ? 'set' : 'not set'], ['Access password', S.info.passwordSet ? 'set' : 'not set'],
+    ['Public address', S.info.publicUrl || 'off'], ['Local motor files', (S.info.localMotors || []).join('; ') || 'none']]
     .forEach(([k, v]) => ib.append(el('b', {}, k), el('span', {}, v)));
   await library(true);
   fieldsForm($('flightEnv'), 'flight', ENV_FIELDS('flight'));

@@ -66,8 +66,8 @@ public final class WebServer {
 
     /** Listening on every interface (other computers on the network can connect). */
     private final boolean lan;
-    /** Key other computers must present; null means only this computer is served. */
-    private final String shareKey;
+    /** Key other computers must present; null means only this computer is served. Replaced when the password changes. */
+    private volatile String shareKey;
 
     private WebServer(int port, boolean lan, boolean keyed) throws IOException {
         this.appDir = AppConfig.appDir().getCanonicalFile();
@@ -140,9 +140,9 @@ public final class WebServer {
         return out;
     }
 
-    /** The share key, kept in the app settings so a link sent once keeps working; new key with {@link #newShareKey()}. */
+    /** The share key, kept in .arc-sim-access.properties so a link sent once keeps working; new key with {@link #newShareKey()}. */
     private static String shareKey() {
-        String k = AppConfig.get().getField("web.shareKey", null);
+        String k = Secrets.get("web.shareKey");
         return k != null && k.matches("[A-Za-z0-9_-]{16,}") ? k : newShareKey();
     }
 
@@ -151,12 +151,13 @@ public final class WebServer {
         byte[] b = new byte[18];
         new java.security.SecureRandom().nextBytes(b);
         String k = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(b);
-        AppConfig.get().setField("web.shareKey", k);
+        Secrets.set("web.shareKey", k);
         return k;
     }
 
     public static synchronized void stop() {
         Tunnel.stop();
+        Funnel.stop();
         if (running != null) {
             running.server.stop(0);
             running = null;
@@ -192,6 +193,25 @@ public final class WebServer {
         return link;
     }
 
+    /**
+     * Fixed public address through Tailscale Funnel ({@code https://<computer>.<tailnet>.ts.net}). Keeps Arc-Sim on
+     * 127.0.0.1 (unless LAN sharing is on). Returns the address; with an access password set, send it as is and
+     * visitors sign in, otherwise the returned link carries the key.
+     */
+    public static synchronized String startFunnel(int port) throws Exception {
+        boolean lan = running != null && running.lan;
+        start(port, lan, true);
+        String url = Funnel.start(port());
+        String link = Access.hasPassword() ? url + "/" : url + "/?key=" + currentShareKey();
+        System.out.println("Fixed public address (Tailscale Funnel): " + link
+                + (Access.hasPassword() ? "  (password protected)" : "  (set a password to share the plain address)"));
+        return link;
+    }
+
+    public static boolean hasPassword() {
+        return Access.hasPassword();
+    }
+
     /** Closes the Cloudflare tunnel; the server keeps running in its current mode. */
     public static synchronized void stopPublic() {
         Tunnel.stop();
@@ -208,7 +228,7 @@ public final class WebServer {
     }
 
     /**
-     * Headless entry point: {@code web [port] [--no-browser] [--share | --keyed] [--new-key]
+     * Headless entry point: {@code web [port] [--no-browser] [--share | --keyed] [--new-key] [--funnel]
      * [--public [--allow EMAILS] [--tunnel NAME --hostname HOST]]}.
      */
     public static void main(String[] args) throws Exception {
@@ -219,12 +239,21 @@ public final class WebServer {
         if (a.contains("--new-key")) newShareKey();
         // --keyed: key required for anything not from this computer, but still bound to 127.0.0.1. For putting your
         // own tunnel in front (Tailscale Funnel, ngrok, ...): the tunnel's traffic is remote and must bring the key.
-        String url = a.contains("--keyed") && !a.contains("--share") ? start(port, false, true) : start(port, a.contains("--share"));
+        boolean keyedOnly = (a.contains("--keyed") || a.contains("--funnel") || a.contains("--public")) && !a.contains("--share");
+        String url = keyedOnly ? start(port, false, true) : start(port, a.contains("--share"));
         if (a.contains("--keyed")) {
             System.out.println("Key required from other computers. Send your tunnel's address with this on the end: /?key=" + currentShareKey());
         }
         if (a.contains("--public")) {
             startPublic(port, arg(a, "--tunnel"), arg(a, "--hostname"), arg(a, "--allow"));
+        }
+        if (a.contains("--funnel")) {
+            try {
+                startFunnel(port);
+            } catch (Funnel.NeedsApproval na) {
+                System.out.println(na.getMessage());
+                openBrowser(na.approveUrl);
+            }
         }
         if (!a.contains("--no-browser")) openBrowser(url);
         System.out.println("Press Ctrl+C to stop.");
@@ -324,6 +353,8 @@ public final class WebServer {
             } else {
                 serveStatic(ex, r);
             }
+        } catch (Handled done) {
+            // response already written
         } catch (HttpError e) {
             sendJson(ex, e.code, Json.map("error", e.getMessage()));
         } catch (IllegalArgumentException | IllegalStateException e) {
@@ -357,34 +388,120 @@ public final class WebServer {
     }
 
     /** Lets a remote browser in with the share key (query, cookie or X-ArcSim-Key header), else 403. */
-    private void admitRemote(HttpExchange ex, Req r) {
-        if (shareKey == null) {
+    /** Thrown after a response has already been written (login page, redirect); ends the request quietly. */
+    private static final class Handled extends RuntimeException {
+        Handled() {
+            super(null, null, false, false);
+        }
+    }
+
+    /**
+     * Lets a remote browser in with the share key (link {@code ?key=}, cookie or X-ArcSim-Key header). When an access
+     * password is set, a browser without the key gets a sign-in page instead; the right password sets the same cookie.
+     */
+    private void admitRemote(HttpExchange ex, Req r) throws IOException {
+        String key = shareKey;
+        if (key == null) {
             throw new HttpError(403, "Arc-Sim browser mode only answers the computer it runs on. Start it with --share "
                     + "(or File > Share Browser Mode) to let others in.");
+        }
+        if ("login".equals(r.part(0))) {
+            login(ex, r, key);
+            throw new Handled();
         }
         String given = r.q.get("key");
         boolean fromQuery = given != null;
         if (given == null) given = ex.getRequestHeaders().getFirst("X-ArcSim-Key");
-        if (given == null) {
-            String cookies = ex.getRequestHeaders().getFirst("Cookie");
-            if (cookies != null) {
-                for (String c : cookies.split(";")) {
-                    String t = c.trim();
-                    if (t.startsWith("arcsim_key=")) given = t.substring("arcsim_key=".length());
-                }
+        if (given == null) given = cookie(ex, "arcsim_key");
+        if (given != null && java.security.MessageDigest.isEqual(given.getBytes(StandardCharsets.UTF_8),
+                key.getBytes(StandardCharsets.UTF_8))) {
+            if (fromQuery) setKeyCookie(ex, key);
+            return;
+        }
+        if (Access.hasPassword() && !"api".equals(r.part(0))) {
+            sendLoginPage(ex, 200, null);
+            throw new Handled();
+        }
+        throw new HttpError(Access.hasPassword() ? 401 : 403, Access.hasPassword()
+                ? "Sign in at this address first." : "Arc-Sim: this link needs the share key. Ask the person running it for the full link.");
+    }
+
+    private static String cookie(HttpExchange ex, String name) {
+        String cookies = ex.getRequestHeaders().getFirst("Cookie");
+        if (cookies == null) return null;
+        String found = null;
+        for (String c : cookies.split(";")) {
+            String t = c.trim();
+            if (t.startsWith(name + "=")) found = t.substring(name.length() + 1);
+        }
+        return found;
+    }
+
+    /** Session cookie carrying the key. Secure whenever the browser came in by name (every tunnel is https). */
+    private static void setKeyCookie(HttpExchange ex, String key) {
+        String host = ex.getRequestHeaders().getFirst("Host");
+        String name = host == null ? "" : host.replaceAll(":\\d+$", "");
+        boolean byName = !name.isEmpty() && !name.matches("[0-9.]+|\\[.*\\]|localhost");
+        ex.getResponseHeaders().add("Set-Cookie", "arcsim_key=" + key + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000"
+                + (byName ? "; Secure" : ""));
+    }
+
+    /** POST /login with password=...: checks it (with a lockout after repeated misses) and sets the session cookie. */
+    private void login(HttpExchange ex, Req r, String key) throws IOException {
+        if (!Access.hasPassword()) throw new HttpError(404, "No password is set on this Arc-Sim.");
+        if (!"POST".equals(r.method)) {
+            sendLoginPage(ex, 200, null);
+            return;
+        }
+        String client = Access.clientId(ex);
+        long wait = Access.lockedForSeconds(client);
+        if (wait > 0) {
+            sendLoginPage(ex, 429, "Too many wrong tries. Wait " + Math.max(1, wait / 60) + " min and try again.");
+            return;
+        }
+        String pw = null;
+        for (String kv : new String(r.bytes(), StandardCharsets.UTF_8).split("&")) {
+            int i = kv.indexOf('=');
+            if (i > 0 && kv.substring(0, i).equals("password")) pw = URLDecoder.decode(kv.substring(i + 1), StandardCharsets.UTF_8);
+        }
+        if (pw == null || !Access.check(pw)) {
+            Access.recordFailure(client);
+            try {
+                Thread.sleep(600); // slows guessing a little more; the lockout does the real work
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
+            sendLoginPage(ex, 401, "Wrong password.");
+            return;
         }
-        if (given == null || !java.security.MessageDigest.isEqual(given.getBytes(StandardCharsets.UTF_8),
-                shareKey.getBytes(StandardCharsets.UTF_8))) {
-            throw new HttpError(403, "Arc-Sim: this link needs the share key. Ask the person running it for the full link.");
-        }
-        if (fromQuery) {
-            String proto = ex.getRequestHeaders().getFirst("X-Forwarded-Proto");
-            String visitor = ex.getRequestHeaders().getFirst("Cf-Visitor");
-            boolean https = "https".equalsIgnoreCase(proto) || (visitor != null && visitor.contains("https"));
-            ex.getResponseHeaders().add("Set-Cookie", "arcsim_key=" + shareKey + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000"
-                    + (https ? "; Secure" : ""));
-        }
+        Access.recordSuccess(client);
+        setKeyCookie(ex, key);
+        ex.getResponseHeaders().set("Location", "/");
+        ex.sendResponseHeaders(303, -1);
+    }
+
+    private static void sendLoginPage(HttpExchange ex, int code, String message) throws IOException {
+        String html = """
+                <!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+                <title>Arc-Sim sign in</title><style>
+                body{margin:0;min-height:100vh;display:grid;place-items:center;background:#16171b;color:#e8e8ea;font:15px -apple-system,system-ui,sans-serif}
+                form{background:#202127;border:1px solid #33343c;border-radius:10px;padding:28px 28px 22px;width:300px}
+                h1{font-size:18px;margin:0 0 4px}h1 span{color:#ff7a3d}p{color:#a3a4ad;margin:0 0 18px;font-size:13px}
+                input{width:100%;box-sizing:border-box;padding:10px;border-radius:6px;border:1px solid #3a3b44;background:#16171b;color:#e8e8ea;font-size:15px}
+                button{margin-top:12px;width:100%;padding:10px;border:0;border-radius:6px;background:#ff7a3d;color:#111;font-weight:600;font-size:15px;cursor:pointer}
+                .err{color:#ff8a80;margin:10px 0 0;font-size:13px}</style></head><body>
+                <form method="post" action="/login"><h1><span>Arc-Sim</span> browser mode</h1><p>This Arc-Sim is password protected.</p>
+                <input type="password" name="password" placeholder="Password" autofocus autocomplete="current-password" required>
+                <button type="submit">Sign in</button>{{MESSAGE}}</form></body></html>
+                """.replace("{{MESSAGE}}", message == null ? "" : "<p class=\"err\">" + message + "</p>");
+        send(ex, code, "text/html; charset=utf-8", html.getBytes(StandardCharsets.UTF_8), null);
+    }
+
+    /** Sets (or with null/blank clears) the access password and replaces the key, so every visitor signs in again. */
+    public static synchronized void setPassword(String password) {
+        Access.setPassword(password);
+        String k = newShareKey();
+        if (running != null && running.shareKey != null) running.shareKey = k;
     }
 
     private static byte[][] file(String contentType, byte[] data, String downloadName) {
@@ -495,7 +612,8 @@ public final class WebServer {
                 "libraryFile", remote ? "arc-sim-library.json" : Library.get().file().getAbsolutePath(), "motorCount", MotorLibrary.motorCount(),
                 "motorFolder", remote ? "motors" : MotorLibrary.motorDir().getAbsolutePath(), "localMotors", MotorLibrary.localReport(),
                 "weatherKeySet", !AppConfig.get().weatherApiKey.isBlank(), "sites", sites,
-                "busy", Jobs.busy(), "meshUsesCad", MeshSource.useCad(), "shared", lan, "publicUrl", Tunnel.url(), "remote", remote);
+                "busy", Jobs.busy(), "meshUsesCad", MeshSource.useCad(), "shared", lan, "publicUrl", Tunnel.url() != null ? Tunnel.url() : Funnel.url(), "remote", remote,
+                "passwordSet", Access.hasPassword());
     }
 
     private static Map<String, Object> site(String id, LaunchSite s) {
@@ -1378,8 +1496,10 @@ public final class WebServer {
             Map<String, Object> b = r.json();
             if (b.containsKey("weatherApiKey")) cfg.weatherApiKey = Json.str(b, "weatherApiKey", "").trim();
             if (b.containsKey("meshUsesCad")) MeshSource.setUseCad(Json.bool(b, "meshUsesCad", true));
+            if (b.containsKey("accessPassword")) setPassword(Json.str(b, "accessPassword", ""));
             cfg.save();
         }
-        return Json.map("weatherKeySet", !cfg.weatherApiKey.isBlank(), "meshUsesCad", MeshSource.useCad());
+        return Json.map("weatherKeySet", !cfg.weatherApiKey.isBlank(), "meshUsesCad", MeshSource.useCad(),
+                "passwordSet", Access.hasPassword());
     }
 }

@@ -3,6 +3,8 @@
 
 # Local settings. Holds the weather API key and absolute paths; never commit.
 .arc-sim-config.properties
+# Browser-mode share key and password hash
+.arc-sim-access.properties
 
 # Build output
 target/

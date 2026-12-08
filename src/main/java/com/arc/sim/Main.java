@@ -15,6 +15,25 @@ public class Main {
             case "design":
                 DesignSolver.main(rest);
                 break;
+            case "password": {
+                // Sets the browser-mode access password without echoing it; blank clears it.
+                java.io.Console con = System.console();
+                String pw;
+                if (con != null) {
+                    char[] a1 = con.readPassword("New Arc-Sim password (blank to remove): ");
+                    char[] a2 = a1.length == 0 ? a1 : con.readPassword("Again: ");
+                    if (!java.util.Arrays.equals(a1, a2)) {
+                        System.err.println("The two entries differ; nothing changed.");
+                        System.exit(1);
+                    }
+                    pw = new String(a1);
+                } else {
+                    pw = new java.io.BufferedReader(new java.io.InputStreamReader(System.in)).readLine();
+                }
+                com.arc.sim.web.WebServer.setPassword(pw);
+                System.out.println(pw == null || pw.isBlank() ? "Password removed." : "Password set. Visitors on a shared or public link now sign in with it.");
+                break;
+            }
             case "web":
                 com.arc.sim.web.WebServer.main(rest);
                 break;
@@ -62,7 +81,9 @@ public class Main {
         System.out.println("        <site> <windAvgMs> <windStdDevMs> <turbulencePct> <windDirDeg> <tempC> <pressureMbar>");
         System.out.println();
         System.out.println("  Browser mode (every engine, the builder, library and data viewer in a web page on this computer):");
-        System.out.println("    java -jar arc-sim.jar web [port] [--no-browser] [--share | --keyed] [--new-key]");
+        System.out.println("    java -jar arc-sim.jar password                         set or remove the browser-mode access password");
+        System.out.println("    java -jar arc-sim.jar web [port] [--no-browser] [--share | --keyed] [--new-key] [--funnel]");
+        System.out.println("                                                           --funnel: fixed public https address via Tailscale Funnel");
         System.out.println("                                                           --share lets other computers in with a keyed link;\n"
                 + "                                                           --keyed needs the key but stays on 127.0.0.1 (for your own tunnel)");
         System.out.println("           [--public [--allow EMAILS] [--tunnel NAME --hostname HOST]]  public https link via cloudflared");

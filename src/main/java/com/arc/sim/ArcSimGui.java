@@ -1412,6 +1412,7 @@ public class ArcSimGui extends JFrame {
         cfg.setField("web.allowedMail", mail.getText().trim());
         cfg.setField("web.tunnelName", tunnel.getText().trim());
         cfg.setField("web.tunnelHost", host.getText().trim());
+        cfg.save();
         appendLog("Starting Cloudflare tunnel...\n");
         new Thread(() -> {
             try {
@@ -1425,17 +1426,88 @@ public class ArcSimGui extends JFrame {
         }, "start-tunnel").start();
     }
 
+    /** Sets the password shared and public visitors sign in with. Returns false if cancelled. */
+    private boolean showPasswordDialog() {
+        JPasswordField p1 = new JPasswordField(20), p2 = new JPasswordField(20);
+        FormBuilder f = new FormBuilder();
+        f.addRow("New password:", p1);
+        f.addRow("Again:", p2);
+        f.addRow("", new JLabel("<html><small>At least 8 characters. Leave both blank to remove the password.<br>"
+                + "Changing it signs everyone out.</small></html>"));
+        while (true) {
+            int ok = JOptionPane.showConfirmDialog(this, f.panel(), "Arc-Sim access password", JOptionPane.OK_CANCEL_OPTION,
+                    JOptionPane.PLAIN_MESSAGE);
+            if (ok != JOptionPane.OK_OPTION) return false;
+            String a = new String(p1.getPassword()), b = new String(p2.getPassword());
+            if (!a.equals(b)) {
+                JOptionPane.showMessageDialog(this, "The two entries differ.", "Arc-Sim access password", JOptionPane.WARNING_MESSAGE);
+                continue;
+            }
+            try {
+                com.arc.sim.web.WebServer.setPassword(a);
+                appendLog(a.isBlank() ? "Access password removed.\n" : "Access password set.\n");
+                return true;
+            } catch (IllegalArgumentException ex) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(), "Arc-Sim access password", JOptionPane.WARNING_MESSAGE);
+            }
+        }
+    }
+
+    /** Fixed public address through Tailscale Funnel, behind the access password. */
+    private void showFixedAddressDialog() {
+        int port = com.arc.sim.web.WebServer.DEFAULT_PORT;
+        if (com.arc.sim.web.Funnel.isRunning()) {
+            showPublicLink(com.arc.sim.web.Funnel.url() + "/", true);
+            return;
+        }
+        if (com.arc.sim.web.Funnel.findTailscale() == null) {
+            JOptionPane.showMessageDialog(this, "<html>The fixed address uses Tailscale Funnel (free).<br><br>"
+                    + "1. Install Tailscale from tailscale.com/download or the Mac App Store.<br>"
+                    + "2. Open it and sign in.<br>3. Come back here and try again.</html>",
+                    "Public fixed address", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        if (!com.arc.sim.web.WebServer.hasPassword()) {
+            JOptionPane.showMessageDialog(this, "Pick the password visitors will sign in with.", "Public fixed address",
+                    JOptionPane.INFORMATION_MESSAGE);
+            if (!showPasswordDialog() || !com.arc.sim.web.WebServer.hasPassword()) return;
+        }
+        appendLog("Turning on Tailscale Funnel...\n");
+        new Thread(() -> {
+            try {
+                String link = com.arc.sim.web.WebServer.startFunnel(port);
+                SwingUtilities.invokeLater(() -> showPublicLink(link, true));
+            } catch (com.arc.sim.web.Funnel.NeedsApproval na) {
+                SwingUtilities.invokeLater(() -> {
+                    JOptionPane.showMessageDialog(this, "<html>Tailscale asks you to allow Funnel once.<br>"
+                            + "A browser page will open; approve it, then choose this menu item again.</html>",
+                            "Public fixed address", JOptionPane.INFORMATION_MESSAGE);
+                    com.arc.sim.web.WebServer.openBrowser(na.approveUrl);
+                });
+            } catch (Exception ex) {
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, ex.getMessage(), "Public fixed address",
+                        JOptionPane.ERROR_MESSAGE));
+            }
+        }, "start-funnel").start();
+    }
+
     private static String blankToNull(String s) {
         return s == null || s.isBlank() ? null : s.trim();
     }
 
     private void showPublicLink(String link) {
+        showPublicLink(link, false);
+    }
+
+    private void showPublicLink(String link, boolean funnel) {
         appendLog("Public link: " + link + "\n");
         JTextArea area = new JTextArea(link, 2, 60);
         area.setEditable(false);
         area.setLineWrap(true);
         JPanel p = new JPanel(new BorderLayout(0, 8));
-        p.add(new JLabel("<html>Anyone with this link can use Arc-Sim on this Mac while the app stays open.<br>"
+        p.add(new JLabel("<html>" + (com.arc.sim.web.WebServer.hasPassword() && !link.contains("?key=")
+                ? "Same address every time. Visitors sign in with your Arc-Sim password.<br>"
+                : "Anyone with this link can use Arc-Sim on this Mac while the app stays open.<br>")
                 + "They can only reach OpenRocket/ and motors/, and can't change settings.</html>"), BorderLayout.NORTH);
         p.add(new JScrollPane(area), BorderLayout.CENTER);
         Object[] options = {"Copy link", "Stop public link", "Close"};
@@ -1445,7 +1517,8 @@ public class ArcSimGui extends JFrame {
             java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(link), null);
             appendLog("Copied public link.\n");
         } else if (choice == 1) {
-            com.arc.sim.web.WebServer.stopPublic();
+            if (funnel) com.arc.sim.web.Funnel.stop();
+            else com.arc.sim.web.WebServer.stopPublic();
             appendLog("Public link closed.\n");
         }
     }
@@ -1927,6 +2000,11 @@ public class ArcSimGui extends JFrame {
         JMenuItem shareItem = new JMenuItem("Share Browser Mode on Network...");
         shareItem.setToolTipText("Lets other computers on your network open the app with a link that carries an access key");
         shareItem.addActionListener(e -> showShareDialog());
+        JMenuItem fixedItem = new JMenuItem("Public Fixed Address (Tailscale)...");
+        fixedItem.setToolTipText("Same https address every time, password protected; needs the Tailscale app signed in");
+        fixedItem.addActionListener(e -> showFixedAddressDialog());
+        JMenuItem passwordItem = new JMenuItem("Set Access Password...");
+        passwordItem.addActionListener(e -> showPasswordDialog());
         JMenuItem publicItem = new JMenuItem("Share Publicly with Cloudflare...");
         publicItem.setToolTipText("A public https link through a Cloudflare tunnel; needs cloudflared (brew install cloudflared)");
         publicItem.addActionListener(e -> showPublicDialog());
@@ -1935,7 +2013,9 @@ public class ArcSimGui extends JFrame {
         fileMenu.add(prefsItem);
         fileMenu.add(webItem);
         fileMenu.add(shareItem);
+        fileMenu.add(fixedItem);
         fileMenu.add(publicItem);
+        fileMenu.add(passwordItem);
         fileMenu.addSeparator();
         fileMenu.add(exitItem);
 
@@ -2054,7 +2134,7 @@ public class ArcSimGui extends JFrame {
     public static void main(String[] args) {
         System.setProperty("log4j2.loggerContextFactory", "org.apache.logging.log4j.simple.SimpleLoggerContextFactory");
         // `java -jar ArcSim.jar <command> ...` runs the command-line tool instead of the window.
-        if (args.length > 0 && java.util.Set.of("fullsweep", "design", "web", "motors", "motorsync", "prepare").contains(args[0])) {
+        if (args.length > 0 && java.util.Set.of("fullsweep", "design", "web", "motors", "motorsync", "prepare", "password").contains(args[0])) {
             try {
                 Main.main(args);
             } catch (Exception e) {
