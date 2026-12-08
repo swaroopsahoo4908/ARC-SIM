@@ -64,6 +64,7 @@ public class Main {
         System.out.println("  Browser mode (every engine, the builder, library and data viewer in a web page on this computer):");
         System.out.println("    java -jar arc-sim.jar web [port] [--no-browser] [--share] [--new-key]");
         System.out.println("                                                           --share lets other computers in with a keyed link");
+        System.out.println("           [--public [--allow EMAILS] [--tunnel NAME --hostname HOST]]  public https link via cloudflared");
         System.out.println();
         System.out.println("  Motor library:");
         System.out.println("    java -jar arc-sim.jar motors [search text]             list matching motors");

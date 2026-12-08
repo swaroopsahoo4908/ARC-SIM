@@ -63,6 +63,54 @@ class WebShareTest {
         assertEquals(200, get("api/info", "X-Forwarded-For", "10.0.0.9", "Cookie", "arcsim_key=" + key).statusCode());
     }
 
+    private static HttpResponse<String> remote(String method, String path, String body) throws Exception {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path))
+                .header("X-Forwarded-For", "10.0.0.9").header("X-ArcSim-Key", key);
+        b.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
+        return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void remoteIsKeptInsideOpenRocketAndMotors() throws Exception {
+        assertEquals(403, remote("GET", "api/files/download?path=.arc-sim-config.properties", null).statusCode());
+        assertEquals(403, remote("GET", "api/files/download?path=pom.xml", null).statusCode());
+        assertEquals(403, remote("GET", "api/files?dir=src", null).statusCode());
+        assertEquals(200, remote("GET", "api/files?dir=.", null).statusCode(), "lists OpenRocket/ instead");
+        assertEquals(403, remote("POST", "api/files/upload?name=run.command&folder=OpenRocket/Uploads", "echo hi").statusCode());
+        assertEquals(403, remote("POST", "api/files/upload?name=ArcSim.jar&folder=.", "x").statusCode());
+        HttpResponse<String> ok = remote("POST", "api/files/upload?name=webshare-test.csv&folder=OpenRocket/Uploads", "a,b\n1,2\n");
+        assertEquals(200, ok.statusCode(), ok.body());
+        new java.io.File(com.arc.sim.AppConfig.appDir(), "OpenRocket/Uploads/webshare-test.csv").delete();
+        assertTrue(remote("GET", "api/info", null).body().contains("(host computer)"), "host path hidden");
+    }
+
+    @Test
+    void publicLinkRunsCloudflaredAndKeepsTheKey() throws Exception {
+        // A stand-in cloudflared that prints a quick-tunnel address and then waits, like the real one.
+        java.io.File tools = new java.io.File(com.arc.sim.AppConfig.appDir(), "tools");
+        java.io.File fake = new java.io.File(tools, "cloudflared");
+        boolean madeFake = Tunnel.findCloudflared() == null;
+        if (madeFake) {
+            tools.mkdirs();
+            java.nio.file.Files.writeString(fake.toPath(), "#!/bin/sh\necho \"INF |  https://unit-test-arcsim.trycloudflare.com  |\"\nexec sleep 60\n");
+            assertTrue(fake.setExecutable(true));
+        }
+        try {
+            if (!madeFake) return; // a real cloudflared would try to reach Cloudflare; skip
+            String link = WebServer.startPublic(WebServer.port(), null, null, null);
+            assertEquals("https://unit-test-arcsim.trycloudflare.com/?key=" + key, link);
+            assertTrue(Tunnel.isRunning());
+            assertTrue(WebServer.isShared(), "LAN sharing stays on when it was on");
+            WebServer.stopPublic();
+            assertFalse(Tunnel.isRunning());
+        } finally {
+            if (madeFake) {
+                fake.delete();
+                tools.delete();
+            }
+        }
+    }
+
     @Test
     void remoteCannotChangeSettings() throws Exception {
         HttpRequest req = HttpRequest.newBuilder(URI.create(base + "api/config"))

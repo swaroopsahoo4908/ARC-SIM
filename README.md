@@ -262,16 +262,50 @@ The ballast and chute sizes in MOD2B and MOD3B were tuned in OpenRocket 24.12 fo
 `java -jar ArcSim.jar web --share` (or *File > Share Browser Mode on Network...*) listens on every network interface and prints one link per address of this computer, for example `http://192.168.1.20:8765/?key=...`. Teammates open the link; the key becomes a cookie, so later visits need only the address. Without the key, other computers get a 403.
 
 - Same Wi-Fi: send the link. macOS asks once whether Java may accept incoming connections; click Allow.
-- Different networks: install Tailscale on your Mac and on their devices, sign in to the same tailnet, and send the link with your Mac's Tailscale address (100.x.y.z). It stays private to the tailnet. A public tunnel (`cloudflared tunnel --url http://localhost:8765`) also works: requests through a tunnel or proxy are treated as remote and still need the key.
-- Everyone works on the same server: open rockets, the job queue (one job at a time) and the files in the Arc-Sim folder are shared. Anyone with the link can run jobs and read, add or change files there. Only this computer can change Arc-Sim's settings.
+- Different networks without a public link: install Tailscale on your Mac and on their devices, sign in to the same tailnet, and send the link with your Mac's Tailscale address (100.x.y.z).
 - The key is kept in the local settings so a link stays valid across restarts. `--new-key` (or *New key* in the share dialog) replaces it and old links stop working. The app has to stay open for others to use it.
+
+### Public link (Cloudflare)
+
+Install Cloudflare's connector once: `brew install cloudflared`. Then *File > Share Publicly with Cloudflare...* or
+
+```
+java -jar ArcSim.jar web --public
+```
+
+prints a link like `https://random-words.trycloudflare.com/?key=...`. It works from anywhere, needs no Cloudflare account, and changes every time you start it. Add `--allow you@gmail.com,@school.org` (or fill in *Only these emails*) and Cloudflare asks each visitor for a one-time PIN sent to an allowed address before the page loads; this needs cloudflared 2026.9.3 or newer. Quick links are meant for testing: Cloudflare caps them at 200 requests in flight and gives no uptime guarantee. A quick link won't start while `~/.cloudflared/config.yaml` exists (a named-tunnel setup); rename that file or use the named tunnel.
+
+### Your own domain
+
+The domain has to be on Cloudflare: add it to a free Cloudflare account and switch its nameservers to the two Cloudflare gives you (re-create any existing records first, such as the ones a website host needs). Then, once:
+
+```
+cloudflared tunnel login                                   # pick the domain in the browser
+cloudflared tunnel create arcsim
+cloudflared tunnel route dns arcsim arcsim.example.org     # makes the DNS record
+```
+
+and each time:
+
+```
+java -jar ArcSim.jar web --public --tunnel arcsim --hostname arcsim.example.org
+```
+
+(or enter the tunnel name and hostname in the Share Publicly dialog). The address stays the same. To let in only your team, add a Cloudflare Access application for `arcsim.example.org` in the Zero Trust dashboard with an email allow-list and one-time PIN login; it is free for up to 50 users and stops everyone else at Cloudflare, before anything reaches the Mac.
+
+### What a shared or public link exposes
+
+- No router ports are opened. The tunnel is an outbound connection from the Mac to Cloudflare, and it forwards only to Arc-Sim on `127.0.0.1:8765`; the Mac's other services, files and the LAN stay unreachable. Public mode keeps Arc-Sim bound to `127.0.0.1` unless network sharing is also on.
+- Every visitor from another computer, or through any proxy or tunnel on this Mac, needs the key. Arc-Sim treats Cloudflare and other forwarded requests as remote even though they arrive on `127.0.0.1`.
+- Remote visitors can only read and write inside `OpenRocket/` and `motors/`, can only upload rocket, motor and data files (`.ork .eng .rse .rkt .csv .parquet .xlsx`), never see the Mac's folder paths, and cannot change Arc-Sim's settings. The app, its launchers, the settings file and the source tree are out of reach, so a visitor can't plant a program for the Mac to run.
+- They can still run simulations (CPU time) and change or overwrite rocket files in those two folders, so give the link only to the team, use an email allow-list for anything public, rotate the key with *New key* if a link leaks, and stop the public link when you're done (*Stop public link*, or quit Arc-Sim).
 
 ## Command line
 
 ```
 java -jar ArcSim.jar fullsweep <input.ork> <sweep_grid.properties> [outputDir] [--force] [--resume=N]
 java -jar ArcSim.jar design <input.ork> <apogeeM> <timeMinS> <timeMaxS> <site> <wind> <windSd> <turbPct> <windDir> <tempC> <mbar>
-java -jar ArcSim.jar web [port] [--no-browser] [--share] [--new-key]
+java -jar ArcSim.jar web [port] [--no-browser] [--share] [--new-key] [--public [--allow EMAILS] [--tunnel NAME --hostname HOST]]
 java -jar ArcSim.jar motors [search text]
 java -jar ArcSim.jar motorsync [--cert]
 java -jar ArcSim.jar prepare <input.ork> '{"motor":"F42T","delayS":4,"payload":"arc2027-eggs-max"}' [outDir]
@@ -293,7 +327,7 @@ At 30% turbulence and 5 m/s wind, different seeds move apogee by about 6.5 m (st
 
 ## Building and testing
 
-`mvn test` runs 114 tests: unit tests, the per-part CAD export, the CFD, Live Launch and Fin Lab validation cases, end-to-end sweep runs on a 12-combination grid, every bundled ARC design flown once, the rocket options, the component catalogs and print model, motor lookup and a ThrustCurve.org sync against a fake server, and a browser-mode smoke test on a free port. The physics and sweep tests need `OpenRocket/CSWARCMOD1E.ork` and skip themselves if it is missing. `mvn package` builds the shaded jar.
+`mvn test` runs 116 tests: unit tests, the per-part CAD export, the CFD, Live Launch and Fin Lab validation cases, end-to-end sweep runs on a 12-combination grid, every bundled ARC design flown once, the rocket options, the component catalogs and print model, motor lookup and a ThrustCurve.org sync against a fake server, and a browser-mode smoke test on a free port. The physics and sweep tests need `OpenRocket/CSWARCMOD1E.ork` and skip themselves if it is missing. `mvn package` builds the shaded jar.
 
 ## Settings file
 

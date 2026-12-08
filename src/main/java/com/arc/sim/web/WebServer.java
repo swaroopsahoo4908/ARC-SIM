@@ -64,14 +64,16 @@ public final class WebServer {
         }
     }
 
-    private final boolean share;
+    /** Listening on every interface (other computers on the network can connect). */
+    private final boolean lan;
+    /** Key other computers must present; null means only this computer is served. */
     private final String shareKey;
 
-    private WebServer(int port, boolean share) throws IOException {
+    private WebServer(int port, boolean lan, boolean keyed) throws IOException {
         this.appDir = AppConfig.appDir().getCanonicalFile();
-        this.share = share;
-        this.shareKey = share ? shareKey() : null;
-        this.server = HttpServer.create(share ? new InetSocketAddress(port) : new InetSocketAddress("127.0.0.1", port), 0);
+        this.lan = lan;
+        this.shareKey = keyed ? shareKey() : null;
+        this.server = HttpServer.create(lan ? new InetSocketAddress(port) : new InetSocketAddress("127.0.0.1", port), 0);
         server.createContext("/", this::handle);
         server.setExecutor(Executors.newFixedThreadPool(8, r -> {
             Thread t = new Thread(r, "arc-sim-web");
@@ -80,40 +82,49 @@ public final class WebServer {
         }));
     }
 
-    /** Starts (once per JVM) for this computer only and returns the URL. */
+    /** Starts (once per JVM) and returns the local URL, keeping whatever sharing is already on. */
     public static synchronized String start(int port) throws IOException {
-        return start(port, false);
+        return running == null ? start(port, false) : localUrl();
     }
 
     /**
-     * Starts and returns the local URL. With {@code share}, other computers can open {@link #shareUrls()}. Switching
-     * between shared and local-only restarts the server on the same port.
+     * Starts for this computer only ({@code share} false) or on the network with a key ({@code share} true) and
+     * returns the local URL. Changing mode restarts the server on the same port, which also stops any tunnel.
      */
     public static synchronized String start(int port, boolean share) throws IOException {
-        if (running != null && running.share != share) stop();
+        return start(port, share, share);
+    }
+
+    private static synchronized String start(int port, boolean lan, boolean keyed) throws IOException {
+        if (running != null && (running.lan != lan || (running.shareKey != null) != keyed)) stop();
         if (running == null) {
             LogBuffer.install();
             info.openrocket.core.startup.OpenRocketCore.initialize();
-            running = new WebServer(port, share);
+            running = new WebServer(port, lan, keyed);
             running.server.start();
-            System.out.println("Arc-Sim browser mode at http://127.0.0.1:" + running.server.getAddress().getPort() + "/");
-            if (share) {
+            System.out.println("Arc-Sim browser mode at " + localUrl());
+            if (lan) {
                 System.out.println("Shared on your network. Send one of these links (it carries the access key):");
                 for (String u : shareUrls()) System.out.println("  " + u);
-                System.out.println("Anyone with the link can run simulations and read or change files in the Arc-Sim folder.");
+                System.out.println("Anyone with the link can run simulations and read or change rocket files in OpenRocket/ and motors/.");
             }
         }
+        return localUrl();
+    }
+
+    private static String localUrl() {
         return "http://127.0.0.1:" + running.server.getAddress().getPort() + "/";
     }
 
+    /** On the local network (LAN or Tailscale). */
     public static synchronized boolean isShared() {
-        return running != null && running.share;
+        return running != null && running.lan;
     }
 
     /** Links for other computers, one per IPv4 address of this machine, each with the share key. Empty when not shared. */
     public static synchronized List<String> shareUrls() {
         List<String> out = new ArrayList<>();
-        if (running == null || !running.share) return out;
+        if (running == null || !running.lan) return out;
         int port = running.server.getAddress().getPort();
         try {
             for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
@@ -145,10 +156,45 @@ public final class WebServer {
     }
 
     public static synchronized void stop() {
+        Tunnel.stop();
         if (running != null) {
             running.server.stop(0);
             running = null;
         }
+    }
+
+    /** Port the server listens on, or -1 when it isn't running. */
+    public static synchronized int port() {
+        return running == null ? -1 : running.server.getAddress().getPort();
+    }
+
+    /** The share key while other computers may connect, else null. */
+    public static synchronized String currentShareKey() {
+        return running == null ? null : running.shareKey;
+    }
+
+    /**
+     * Opens a Cloudflare tunnel to this server and returns the public link with the share key. The server keeps
+     * listening on 127.0.0.1 only (unless LAN sharing is also on), so the tunnel is the only way in from outside.
+     *
+     * @param tunnel     null for a quick tunnel (random https://*.trycloudflare.com address, no account), or the
+     *                   name of a tunnel made with {@code cloudflared tunnel create}
+     * @param hostname   the public hostname routed to that named tunnel (e.g. arcsim.example.org); ignored for quick
+     * @param allowedMail comma-separated emails or @domains; quick tunnels then ask visitors for a one-time PIN
+     */
+    public static synchronized String startPublic(int port, String tunnel, String hostname, String allowedMail) throws Exception {
+        boolean lan = running != null && running.lan;
+        start(port, lan, true);
+        String url = Tunnel.start(port(), tunnel, hostname, allowedMail);
+        String link = url + "/?key=" + currentShareKey();
+        System.out.println("Public link (Cloudflare): " + link);
+        System.out.println("Visitors from this link reach only OpenRocket/ and motors/ and cannot change settings.");
+        return link;
+    }
+
+    /** Closes the Cloudflare tunnel; the server keeps running in its current mode. */
+    public static synchronized void stopPublic() {
+        Tunnel.stop();
     }
 
     public static void openBrowser(String url) {
@@ -161,16 +207,28 @@ public final class WebServer {
         }
     }
 
-    /** Headless entry point: {@code --web [port] [--no-browser] [--share] [--new-key]}. */
+    /**
+     * Headless entry point: {@code web [port] [--no-browser] [--share] [--new-key]
+     * [--public [--allow EMAILS] [--tunnel NAME --hostname HOST]]}.
+     */
     public static void main(String[] args) throws Exception {
-        System.setProperty("java.awt.headless", String.valueOf(Arrays.asList(args).contains("--no-browser")));
+        List<String> a = Arrays.asList(args);
+        System.setProperty("java.awt.headless", String.valueOf(a.contains("--no-browser")));
         int port = DEFAULT_PORT;
-        for (String a : args) if (a.matches("\\d+")) port = Integer.parseInt(a);
-        if (Arrays.asList(args).contains("--new-key")) newShareKey();
-        String url = start(port, Arrays.asList(args).contains("--share"));
-        if (!Arrays.asList(args).contains("--no-browser")) openBrowser(url);
+        for (String s : args) if (s.matches("\\d+")) port = Integer.parseInt(s);
+        if (a.contains("--new-key")) newShareKey();
+        String url = start(port, a.contains("--share"));
+        if (a.contains("--public")) {
+            startPublic(port, arg(a, "--tunnel"), arg(a, "--hostname"), arg(a, "--allow"));
+        }
+        if (!a.contains("--no-browser")) openBrowser(url);
         System.out.println("Press Ctrl+C to stop.");
         Thread.currentThread().join();
+    }
+
+    private static String arg(List<String> a, String flag) {
+        int i = a.indexOf(flag);
+        return i >= 0 && i + 1 < a.size() ? a.get(i + 1) : null;
     }
 
     // =================================================================================================== plumbing
@@ -240,13 +298,15 @@ public final class WebServer {
         Req r = new Req(ex);
         try {
             r.local = isLocal(ex);
+            REMOTE.set(!r.local);
             if (!r.local) admitRemote(ex, r);
             if ("api".equals(r.part(0))) {
                 if (!"GET".equals(r.method)) {
                     // Writes only from this app's own page: the Origin must be this server as the browser reached it.
                     String origin = ex.getRequestHeaders().getFirst("Origin");
                     String host = ex.getRequestHeaders().getFirst("Host");
-                    boolean sameOrigin = origin == null || (host != null && origin.equals("http://" + host))
+                    boolean sameOrigin = origin == null
+                            || (host != null && (origin.equals("http://" + host) || origin.equals("https://" + host)))
                             || (r.local && (origin.startsWith("http://127.0.0.1:") || origin.startsWith("http://localhost:")));
                     if (!sameOrigin) throw new HttpError(403, "Cross-site request refused.");
                 }
@@ -270,6 +330,7 @@ public final class WebServer {
             } catch (Exception ignored) {
             }
         } finally {
+            REMOTE.remove();
             ex.close();
         }
     }
@@ -313,7 +374,11 @@ public final class WebServer {
             throw new HttpError(403, "Arc-Sim: this link needs the share key. Ask the person running it for the full link.");
         }
         if (fromQuery) {
-            ex.getResponseHeaders().add("Set-Cookie", "arcsim_key=" + shareKey + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000");
+            String proto = ex.getRequestHeaders().getFirst("X-Forwarded-Proto");
+            String visitor = ex.getRequestHeaders().getFirst("Cf-Visitor");
+            boolean https = "https".equalsIgnoreCase(proto) || (visitor != null && visitor.contains("https"));
+            ex.getResponseHeaders().add("Set-Cookie", "arcsim_key=" + shareKey + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000"
+                    + (https ? "; Secure" : ""));
         }
     }
 
@@ -357,13 +422,32 @@ public final class WebServer {
         }
     }
 
-    /** Resolves a path relative to the app folder and refuses anything outside it. */
+    /** True while handling a request from another computer (shared link or tunnel). */
+    private static final ThreadLocal<Boolean> REMOTE = ThreadLocal.withInitial(() -> false);
+
+    /** Folders a remote visitor may read and write: rockets and run outputs, and motor files. Nothing else. */
+    private static final List<String> REMOTE_ROOTS = List.of("OpenRocket", "motors");
+
+    /** File types a remote visitor may upload. No programs, scripts, launchers or settings. */
+    private static final Set<String> REMOTE_UPLOAD_TYPES = Set.of("ork", "eng", "rse", "csv", "parquet", "xlsx", "rkt");
+
+    /**
+     * Resolves a path relative to the app folder and refuses anything outside it. For remote visitors the reachable
+     * part is narrower: {@code OpenRocket/} and {@code motors/} only, so the app itself, its launchers, the settings
+     * file and the source tree can't be read or replaced from outside.
+     */
     private File appFile(String rel) throws IOException {
         if (rel == null || rel.isBlank()) throw new HttpError(400, "Missing path.");
+        if (REMOTE.get() && (rel.equals(".") || rel.equals("./"))) rel = "OpenRocket";
         File f = new File(rel);
         if (!f.isAbsolute()) f = new File(appDir, rel);
         File c = f.getCanonicalFile();
         if (!c.toPath().startsWith(appDir.toPath())) throw new HttpError(403, "Only files inside the Arc-Sim folder are reachable: " + rel);
+        if (REMOTE.get()) {
+            boolean ok = false;
+            for (String root : REMOTE_ROOTS) ok |= c.toPath().startsWith(new File(appDir, root).getCanonicalFile().toPath());
+            if (!ok) throw new HttpError(403, "From a shared link only the OpenRocket and motors folders are reachable.");
+        }
         return c;
     }
 
@@ -401,11 +485,12 @@ public final class WebServer {
         List<Object> sites = new ArrayList<>();
         sites.add(site("MDRA_SOD_FARM", LaunchSite.MDRA_SOD_FARM));
         sites.add(site("SPAAR_LANCASTER", LaunchSite.SPAAR_LANCASTER));
-        return Json.map("app", "Arc-Sim", "version", ArcSimGui.APP_VERSION, "appDir", appDir.getAbsolutePath(),
-                "libraryFile", Library.get().file().getAbsolutePath(), "motorCount", MotorLibrary.motorCount(),
-                "motorFolder", MotorLibrary.motorDir().getAbsolutePath(), "localMotors", MotorLibrary.localReport(),
+        boolean remote = REMOTE.get();
+        return Json.map("app", "Arc-Sim", "version", ArcSimGui.APP_VERSION, "appDir", remote ? "(host computer)" : appDir.getAbsolutePath(),
+                "libraryFile", remote ? "arc-sim-library.json" : Library.get().file().getAbsolutePath(), "motorCount", MotorLibrary.motorCount(),
+                "motorFolder", remote ? "motors" : MotorLibrary.motorDir().getAbsolutePath(), "localMotors", MotorLibrary.localReport(),
                 "weatherKeySet", !AppConfig.get().weatherApiKey.isBlank(), "sites", sites,
-                "busy", Jobs.busy(), "meshUsesCad", MeshSource.useCad(), "shared", share);
+                "busy", Jobs.busy(), "meshUsesCad", MeshSource.useCad(), "shared", lan, "publicUrl", Tunnel.url(), "remote", remote);
     }
 
     private static Map<String, Object> site(String id, LaunchSite s) {
@@ -448,6 +533,14 @@ public final class WebServer {
         }
         if (sub.equals("upload")) {
             String name = r.q("name", "upload.ork").replaceAll("[^A-Za-z0-9._ -]", "_");
+            if (!r.local) {
+                int dot = name.lastIndexOf('.');
+                String ext = dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
+                if (!REMOTE_UPLOAD_TYPES.contains(ext)) {
+                    throw new HttpError(403, "From a shared link only rocket, motor and data files can be uploaded ("
+                            + String.join(", ", new java.util.TreeSet<>(REMOTE_UPLOAD_TYPES)) + ").");
+                }
+            }
             String folder = r.q("folder", "OpenRocket/Uploads");
             File dir = appFile(folder);
             dir.mkdirs();

@@ -1377,6 +1377,79 @@ public class ArcSimGui extends JFrame {
         field.getDocument().addDocumentListener(listener);
     }
 
+    /**
+     * Public link through a Cloudflare tunnel. Quick tunnel by default (random trycloudflare.com address); a named
+     * tunnel and hostname give a fixed address on your own domain. Emails, if given, gate a quick tunnel behind a
+     * Cloudflare one-time PIN.
+     */
+    private void showPublicDialog() {
+        int port = com.arc.sim.web.WebServer.DEFAULT_PORT;
+        if (com.arc.sim.web.Tunnel.isRunning()) {
+            showPublicLink(com.arc.sim.web.Tunnel.url() + "/?key=" + com.arc.sim.web.WebServer.currentShareKey());
+            return;
+        }
+        if (com.arc.sim.web.Tunnel.findCloudflared() == null) {
+            JOptionPane.showMessageDialog(this, "<html>The public link needs Cloudflare's <b>cloudflared</b>.<br>"
+                    + "Install it once in Terminal with:<br><br><tt>brew install cloudflared</tt><br><br>then try again.</html>",
+                    "Share publicly", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        AppConfig cfg = AppConfig.get();
+        JTextField mail = new JTextField(cfg.getField("web.allowedMail", ""), 30);
+        JTextField tunnel = new JTextField(cfg.getField("web.tunnelName", ""), 30);
+        JTextField host = new JTextField(cfg.getField("web.tunnelHost", ""), 30);
+        FormBuilder f = new FormBuilder();
+        f.addRow("Only these emails (optional):", mail);
+        f.addRow("", new JLabel("<html><small>Comma separated, e.g. you@gmail.com, @school.org. Visitors get a one-time PIN by email "
+                + "before the page loads. Quick links only.</small></html>"));
+        f.addRow("Named tunnel (optional):", tunnel);
+        f.addRow("Its hostname:", host);
+        f.addRow("", new JLabel("<html><small>Leave both blank for a quick link on trycloudflare.com that changes every time. "
+                + "For a fixed address on your domain, see README &gt; Browser mode &gt; Your own domain.</small></html>"));
+        int ok = JOptionPane.showConfirmDialog(this, f.panel(), "Share publicly with Cloudflare", JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE);
+        if (ok != JOptionPane.OK_OPTION) return;
+        cfg.setField("web.allowedMail", mail.getText().trim());
+        cfg.setField("web.tunnelName", tunnel.getText().trim());
+        cfg.setField("web.tunnelHost", host.getText().trim());
+        appendLog("Starting Cloudflare tunnel...\n");
+        new Thread(() -> {
+            try {
+                String link = com.arc.sim.web.WebServer.startPublic(port, blankToNull(tunnel.getText()),
+                        blankToNull(host.getText()), blankToNull(mail.getText()));
+                SwingUtilities.invokeLater(() -> showPublicLink(link));
+            } catch (Exception ex) {
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, ex.getMessage(), "Share publicly",
+                        JOptionPane.ERROR_MESSAGE));
+            }
+        }, "start-tunnel").start();
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    private void showPublicLink(String link) {
+        appendLog("Public link: " + link + "\n");
+        JTextArea area = new JTextArea(link, 2, 60);
+        area.setEditable(false);
+        area.setLineWrap(true);
+        JPanel p = new JPanel(new BorderLayout(0, 8));
+        p.add(new JLabel("<html>Anyone with this link can use Arc-Sim on this Mac while the app stays open.<br>"
+                + "They can only reach OpenRocket/ and motors/, and can't change settings.</html>"), BorderLayout.NORTH);
+        p.add(new JScrollPane(area), BorderLayout.CENTER);
+        Object[] options = {"Copy link", "Stop public link", "Close"};
+        int choice = JOptionPane.showOptionDialog(this, p, "Public link", JOptionPane.DEFAULT_OPTION,
+                JOptionPane.INFORMATION_MESSAGE, null, options, options[0]);
+        if (choice == 0) {
+            java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(link), null);
+            appendLog("Copied public link.\n");
+        } else if (choice == 1) {
+            com.arc.sim.web.WebServer.stopPublic();
+            appendLog("Public link closed.\n");
+        }
+    }
+
     /** Turns sharing on (restarting browser mode if it was local-only) and shows the links to send. */
     private void showShareDialog() {
         int port = com.arc.sim.web.WebServer.DEFAULT_PORT;
@@ -1842,9 +1915,8 @@ public class ArcSimGui extends JFrame {
         webItem.setToolTipText("Serves the full app at http://127.0.0.1:" + com.arc.sim.web.WebServer.DEFAULT_PORT + "/ and opens it");
         webItem.addActionListener(e -> {
             try {
-                // Keeps sharing on if it was on.
-                String url = com.arc.sim.web.WebServer.start(com.arc.sim.web.WebServer.DEFAULT_PORT,
-                        com.arc.sim.web.WebServer.isShared());
+                // Keeps network sharing and any public link on if they were on.
+                String url = com.arc.sim.web.WebServer.start(com.arc.sim.web.WebServer.DEFAULT_PORT);
                 appendLog("Browser mode running at " + url + "\n");
                 com.arc.sim.web.WebServer.openBrowser(url);
             } catch (Exception ex) {
@@ -1855,11 +1927,15 @@ public class ArcSimGui extends JFrame {
         JMenuItem shareItem = new JMenuItem("Share Browser Mode on Network...");
         shareItem.setToolTipText("Lets other computers on your network open the app with a link that carries an access key");
         shareItem.addActionListener(e -> showShareDialog());
+        JMenuItem publicItem = new JMenuItem("Share Publicly with Cloudflare...");
+        publicItem.setToolTipText("A public https link through a Cloudflare tunnel; needs cloudflared (brew install cloudflared)");
+        publicItem.addActionListener(e -> showPublicDialog());
         JMenuItem exitItem = new JMenuItem("Exit");
         exitItem.addActionListener(e -> dispose());
         fileMenu.add(prefsItem);
         fileMenu.add(webItem);
         fileMenu.add(shareItem);
+        fileMenu.add(publicItem);
         fileMenu.addSeparator();
         fileMenu.add(exitItem);
 
