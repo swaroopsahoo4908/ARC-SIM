@@ -23,6 +23,7 @@
 - Shared browser mode: `web --share` / *File > Share Browser Mode on Network...* listens on the network and admits other computers that present the share key (link, then cookie). Requests through a proxy or tunnel count as remote. Remote visitors cannot change settings. `--new-key` replaces the key. `WebShareTest` (6 tests).
 
 ### Changed
+- Browser mode has no Log panel any more (nor Copy Log / Clear Log): the app's log mixed every user's lines and host details, so `/api/log` now answers 404 to visitors. Short messages show in the status bar for 8 s and warnings in a message box; progress, results and errors stay in each tab and the job rows.
 - Remote visitors write only in their own `OpenRocket/Web Users/<ID>/` (uploads, saves, outputs) and read `OpenRocket/Designs/` and `motors/`; the key in a link now leads to the sign-in page instead of straight in. *Run at once* in browser mode is the web core budget, capped at the Mac's core count.
 - Engine 3's margin fin exports are one fin laid flat (`..._fin_wind<speed>ms_<plus|minus><n>sigma.stl/.obj`, so conditions with the same wind no longer collide) instead of the whole four-fin set around the body.
 - Fin meshes take the fin thickness from the .ork (the V2 airfoil fin is scaled from its 2.66 mm; the generated plate used a fixed 3 mm).

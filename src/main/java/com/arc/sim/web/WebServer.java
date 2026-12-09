@@ -771,8 +771,11 @@ public final class WebServer {
             case "jobs" -> jobs(r);
             case "weather" -> weather(r);
             case "config" -> config(r);
-            case "log" -> r.local ? Json.map("log", LogBuffer.since(Long.parseLong(r.q("from", "0"))), "end", LogBuffer.end())
-                    : Json.map("log", LogBuffer.since(requireUser(), Long.parseLong(r.q("from", "0"))), "end", LogBuffer.end(requireUser()));
+            // The page has no Log panel any more; visitors never get the app's log.
+            case "log" -> {
+                if (!r.local) throw new HttpError(404, "No log in browser mode.");
+                yield Json.map("log", LogBuffer.since(Long.parseLong(r.q("from", "0"))), "end", LogBuffer.end());
+            }
             case "view" -> view(r);
             case "inspect" -> inspect(r.json());
             case "gridconfig" -> {

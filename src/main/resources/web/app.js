@@ -61,7 +61,18 @@ async function signedOut(r) {
   location.href = '/';
 }
 function download(path) { const a = el('a', { href: path, download: '' }); document.body.append(a); a.click(); a.remove(); }
-function logLine(s) { Log.append(s.endsWith('\n') ? s : s + '\n'); }
+/** What the window would print to its Log shows briefly in the status bar instead; warnings get a message box. */
+let statusTimer = null;
+function logLine(s) {
+  const t = String(s).trim();
+  if (/^WARNING/.test(t)) { D.message('Warning', t.replace(/^WARNING:?\s*/, ''), 'warn'); return; }
+  const st = $('status');
+  if (!st) return;
+  st.textContent = t.length > 160 ? t.slice(0, 157) + '...' : t;
+  st.title = t;
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => { st.textContent = ' '; st.title = ''; }, 8000);
+}
 
 // ================================================================== Metal widgets
 const W = {
@@ -363,18 +374,12 @@ const P = {
   combo(key, c) { const v = store.get('f.' + key, null); if (v !== null) c.value = v; c.addEventListener('change', () => store.set('f.' + key, c.value)); return c; },
 };
 
-// ================================================================== the log (redirectSystemStreamsToLog)
+// ================================================================== no log in browser mode
+// The web page has no Log panel (results, progress and errors show in each tab, the job rows and dialogs), and the
+// server doesn't hand its log to visitors. Lines the tabs would have logged are dropped here.
 const Log = {
-  from: 0,
-  append(text) { const p = $('log'); const atEnd = p.scrollTop + p.clientHeight >= p.scrollHeight - 4; p.append(text); if (p.textContent.length > 600000) p.textContent = p.textContent.slice(-400000); if (atEnd) p.scrollTop = p.scrollHeight; },
-  async start() {
-    try { const r = await api('/api/log?from=0', { quiet: true }); Log.from = r.end; } catch { /* offline */ }
-    Log.append('ARC Rocket Simulation Toolkit ready. Pick a tab, fill in the form, and click Run.\n');
-    setInterval(Log.poll, 700);
-  },
-  async poll() {
-    try { const r = await api('/api/log?' + q({ from: Log.from }), { quiet: true }); if (r.log) Log.append(r.log); Log.from = r.end; } catch { /* retry */ }
-  },
+  append() { /* no log panel */ },
+  start() { /* nothing to poll */ },
 };
 
 // ================================================================== jobs (JobsPanel + status bar)
@@ -1676,11 +1681,6 @@ function statusBar() {
   Jobs.atOnce = spin;
   $('cpuBtn').textContent = S.info.cpu;
   $('cpuBtn').addEventListener('click', () => S.info.remote ? D.message('CPU Limit', 'Only the computer running Arc-Sim can change its CPU limit.') : cpuDialog());
-  $('copyLog').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText($('log').textContent); } catch { const r = document.createRange(); r.selectNodeContents($('log')); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); getSelection().removeAllRanges(); }
-    $('status').textContent = 'Log copied to clipboard.'; setTimeout(() => { $('status').textContent = ' '; }, 3000);
-  });
-  $('clearLog').addEventListener('click', () => { $('log').textContent = ''; });
   $('cancelAll').addEventListener('click', () => api('/api/jobs/cancel', { body: {} }).then(Jobs.poll));
 }
 async function cpuDialog() {
@@ -1698,6 +1698,7 @@ async function cpuDialog() {
 // ================================================================== the main split (tabs above, log below)
 function mainSplit() {
   const top = $('toppane'), bottom = $('bottompane'), div = $('maindiv'), box = $('mainsplit');
+  if (!div) return; // no Log panel to split off: the job rows and status bar take what they need
   let frac = store.get('split.main', null);
   const apply = () => {
     const total = box.clientHeight - 9;

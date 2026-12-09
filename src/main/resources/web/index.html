@@ -12,17 +12,13 @@
   <div id="menubar"></div>
   <div id="mainsplit">
     <div id="toppane"></div>
-    <div class="divider" id="maindiv"><span class="arrows"><i class="up"></i><i class="down"></i></span></div>
     <div id="bottompane">
-      <fieldset class="tb" id="logbox"><legend>Log</legend><pre id="log" tabindex="0"></pre></fieldset>
       <div id="jobrows"></div>
       <div id="statusbar">
         <div class="left"><span id="summary">Idle</span><span class="flow g4">Run at once <span id="atonce"></span></span>
           <button class="btn tight" id="cpuBtn" title="Limit how many CPU cores Arc-Sim uses, and on Windows/Linux which ones.">CPU</button>
           <span id="status"> </span></div>
-        <div class="right"><button class="btn" id="copyLog" title="Copies the full contents of the log panel to the clipboard.">Copy Log</button>
-          <button class="btn" id="clearLog">Clear Log</button>
-          <button class="btn danger" id="cancelAll" disabled title="Stops every running and queued job. Running jobs stop at their next safe checkpoint and keep whatever partial result they had.">Cancel All</button></div>
+        <div class="right"><button class="btn danger" id="cancelAll" disabled title="Stops every running and queued job. Running jobs stop at their next safe checkpoint and keep whatever partial result they had.">Cancel All</button></div>
       </div>
     </div>
   </div>
