@@ -281,3 +281,10 @@ html.phone, html.phone body { height: auto; min-height: 100%; overflow: auto; }
 .preview canvas.gloverlay { pointer-events: none; }
 .preview.gl { touch-action: none; }
 .preview.gl .overlay { z-index: 2; }
+.ld .ld-pick { text-align: left; font-size: 16px; color: #1f3f73; }
+.ld .ld-pick::after { content: " \25BE"; float: right; color: #6382bf; }
+.ld-motors { display: flex; flex-direction: column; gap: 8px; padding: 8px; background: #f4f7fb; border-radius: 8px; }
+.ld .ld-motors input[type=search] { font-size: 16px; padding: 9px 10px; border: 1px solid #a3b8cc; border-radius: 8px; width: 100%; box-sizing: border-box; }
+.ld-mlist { display: flex; flex-direction: column; gap: 4px; max-height: 340px; overflow: auto; -webkit-overflow-scrolling: touch; }
+.ld-mrow { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 9px 10px; border: 1px solid #c9d6e5; border-radius: 8px; background: #fff; font-size: 15px; color: #222; }
+.ld-mrow.on { border-color: #1f5fa8; background: #e7effa; }

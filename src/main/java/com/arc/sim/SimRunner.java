@@ -55,6 +55,27 @@ public class SimRunner {
         this.seed = seed;
     }
 
+    /** The motor(s) the first simulation flies, like "AeroTech F42T-4", or "" when none is set. */
+    public String motorLabel() {
+        try {
+            info.openrocket.core.rocketcomponent.Rocket rocket = document.getRocket();
+            info.openrocket.core.rocketcomponent.FlightConfigurationId id = document.getSimulationCount() > 0
+                    ? document.getSimulation(0).getFlightConfigurationId() : rocket.getSelectedConfiguration().getFlightConfigurationID();
+            java.util.List<String> out = new java.util.ArrayList<>();
+            for (info.openrocket.core.rocketcomponent.MotorMount mm : com.arc.sim.lib.MotorLibrary.mounts(rocket)) {
+                info.openrocket.core.motor.MotorConfiguration mc = mm.getMotorConfig(id);
+                if (mc == null || mc.getMotor() == null) continue;
+                info.openrocket.core.motor.Motor m = mc.getMotor();
+                String maker = m instanceof info.openrocket.core.motor.ThrustCurveMotor t ? t.getManufacturer().getSimpleName() + " " : "";
+                double d = mc.getEjectionDelay();
+                out.add(maker + m.getDesignation() + (Double.isNaN(d) ? "" : "-" + (d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d))));
+            }
+            return String.join(" + ", out);
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
     /** The current wind-noise seed, or null when every run draws fresh gusts. */
     public Long seed() {
         return seed;

@@ -1982,6 +1982,58 @@ function launchDayTab() {
     if (saved.rocket && [...rocket.options].some((o) => o.value === saved.rocket)) rocket.value = saved.rocket;
   };
 
+  // Motor: search the library (tap a row), or keep the file's motor; delay from that motor's standard delays.
+  let motor = saved.motor || null; // { spec, label, delays }
+  const motorBtn = el('button', { type: 'button', class: 'ld-input ld-pick' });
+  const delay = el('select', { class: 'ld-input' });
+  const motorPanel = el('div', { class: 'ld-motors', style: { display: 'none' } });
+  const mq = el('input', { type: 'search', class: 'ld-input', placeholder: 'Search: F42, AeroTech F, 24 mm...', autocomplete: 'off' });
+  const diaSeg = el('div', { class: 'ld-seg' });
+  let dia = saved.motorDia || '';
+  const mlist = el('div', { class: 'ld-mlist' });
+  const showMotor = () => {
+    motorBtn.textContent = motor ? motor.label : 'As in the rocket file';
+    const keep = saved.delayS ?? '';
+    delay.innerHTML = '';
+    delay.append(el('option', { value: '' }, motor ? `Motor's first delay (${motor.delays && motor.delays.length ? motor.delays[0] + ' s' : 'none listed'})` : "As in the rocket file"));
+    for (const d of (motor && motor.delays) || []) delay.append(el('option', { value: String(d) }, `${d} s`));
+    if ([...delay.options].some((o) => o.value === String(keep))) delay.value = String(keep);
+  };
+  const drawDia = () => {
+    diaSeg.innerHTML = '';
+    for (const [v, l] of [['', 'Any size'], ['18', '18 mm'], ['24', '24 mm'], ['29', '29 mm']]) {
+      diaSeg.append(el('button', { type: 'button', class: 'ld-segbtn' + (dia === v ? ' on' : ''), onclick: () => { dia = v; drawDia(); search(); save(); } }, l));
+    }
+  };
+  let searchTimer = null, searchSeq = 0;
+  const search = () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      const seq = ++searchSeq;
+      let r;
+      try { r = await api('/api/motors?' + q({ q: mq.value.trim(), dia: dia || undefined, current: 1, limit: 40 }), { quiet: true }); } catch { return; }
+      if (seq !== searchSeq) return;
+      mlist.innerHTML = '';
+      mlist.append(el('button', { type: 'button', class: 'ld-mrow' + (!motor ? ' on' : ''), onclick: () => pick(null) }, el('b', {}, 'As in the rocket file'), el('span', { class: 'ld-hint' }, 'Fly the motor saved in the .ork')));
+      const seen = new Set();
+      for (const m of r.motors) {
+        // A motor with several thrust curves is one choice: the run uses the certification curve when there is one.
+        const spec = m.manufacturerShort + '|' + m.designation;
+        if (seen.has(spec)) continue;
+        seen.add(spec);
+        const label = `${m.manufacturerShort} ${m.designation}`;
+        const sub = `${m.impulseClass} · ${m.diameterMm.toFixed(0)} mm · ${m.totalImpulseNs.toFixed(1)} Ns · ${m.avgThrustN.toFixed(0)} N avg · ${m.burnTimeS.toFixed(2)} s burn${m.delays && m.delays.length ? ' · delays ' + m.delays.join('/') : ''}`;
+        mlist.append(el('button', { type: 'button', class: 'ld-mrow' + (motor && motor.spec === m.manufacturerShort + '|' + m.designation ? ' on' : ''), onclick: () => pick({ spec: m.manufacturerShort + '|' + m.designation, label, delays: m.delays || [] }) }, el('b', {}, label), el('span', { class: 'ld-hint' }, sub)));
+      }
+      if (!r.motors.length) mlist.append(el('div', { class: 'ld-hint' }, 'No motors match.'));
+    }, 200);
+  };
+  const pick = (m) => { motor = m; saved.delayS = ''; showMotor(); motorPanel.style.display = 'none'; save(); };
+  motorBtn.addEventListener('click', () => { const open = motorPanel.style.display === 'none'; motorPanel.style.display = open ? '' : 'none'; if (open) { search(); mq.focus(); } });
+  mq.addEventListener('input', search);
+  motorPanel.append(mq, diaSeg, mlist);
+  drawDia(); showMotor();
+
   // Conditions
   const sites = S.info.sites || [];
   let site = saved.site || (sites[0] && sites[0].id) || 'MDRA_SOD_FARM';
@@ -2025,10 +2077,10 @@ function launchDayTab() {
   const flights = el('select', { class: 'ld-input' }, ...[8, 12, 20].map((n) => el('option', { value: n }, `${n} flights${n === 12 ? ' (default)' : n === 8 ? ' (faster)' : ' (tighter +/-)'}`)));
   flights.value = saved.flights || 12;
 
-  const save = () => store.set('ld', { rocket: rocket.value, massG: mass.value, site, here, windAvg: wAvg.value, windGust: wGust.value, windDir: wDir.value,
+  const save = () => store.set('ld', { rocket: rocket.value, massG: mass.value, motor, motorDia: dia, delayS: delay.value, site, here, windAvg: wAvg.value, windGust: wGust.value, windDir: wDir.value,
     tempC: temp.value, pressureMbar: press.value, rodAngleDeg: rod.value, apogeeFt: tFt.value, timeMinS: tMin.value, timeMaxS: tMax.value,
     solve: solve.checked, flights: flights.value, wx: wxStatus.textContent });
-  [rocket, mass, wAvg, wGust, wDir, temp, press, rod, tFt, tMin, tMax, solve, flights].forEach((i) => i.addEventListener('change', save));
+  [rocket, mass, delay, wAvg, wGust, wDir, temp, press, rod, tFt, tMin, tMax, solve, flights].forEach((i) => i.addEventListener('change', save));
 
   // Run
   const out = el('div', { class: 'ld-out' });
@@ -2045,7 +2097,7 @@ function launchDayTab() {
     prog.style.display = ''; prog.lastChild.textContent = 'Starting...'; prog.firstChild.style.width = '0%';
     go.textContent = 'Cancel';
     const body = {
-      path, options: {}, solveBallast: solve.checked, flights: +flights.value, rodAngleDeg: +rod.value || 0,
+      path, options: { ...(motor ? { motor: motor.spec } : {}), ...(delay.value !== '' ? { delayS: +delay.value } : {}) }, solveBallast: solve.checked, flights: +flights.value, rodAngleDeg: +rod.value || 0,
       massG: mass.value.trim() ? +mass.value : undefined,
       weather: { site: siteSpec(), windAvg: +wAvg.value || 0, windGust: +wGust.value || 0, windDir: +wDir.value || 0, tempC: +temp.value, pressureMbar: +press.value },
       targets: { apogeeFt: +tFt.value || 800, timeMinS: +tMin.value || 37, timeMaxS: +tMax.value || 40 },
@@ -2080,7 +2132,8 @@ function launchDayTab() {
       stat('Lands', p.driftM === null ? '-' : `${p.driftM.toFixed(0)} m ${p.driftBearing === null ? '' : compass(p.driftBearing)}`, p.driftM === null ? '' : `${(p.driftM / 0.3048).toFixed(0)} ft +/- ${(p.driftSdM / 0.3048).toFixed(0)}, bearing ${fx(p.driftBearing, 0)} deg`),
       stat('Off the rail', `${fx(p.railSpeed)} m/s`, `${p.railSpeed === null ? '' : (p.railSpeed / 0.3048).toFixed(0) + ' ft/s'}`),
       stat('Stability', `${fx(p.stability, 2)} cal`, 'at rail exit'));
-    const card = el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, `${r.rocket} at ${r.site}`), ...big, grid, driftArrow(p.driftBearing, r.windDir));
+    const card = el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, `${r.rocket} at ${r.site}`),
+      r.motor ? el('div', { class: 'ld-hint' }, 'Motor: ' + r.motor) : null, ...big, grid, driftArrow(p.driftBearing, r.windDir));
     const checks = el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, 'Go / no-go'),
       ...r.checks.map((c) => el('div', { class: 'ld-check ' + c.level }, el('i'), el('span', {}, c.text))));
     const a = r.asWeighed;
@@ -2094,7 +2147,9 @@ function launchDayTab() {
   drawSites(); showWind(); loadRockets();
   const card = (title, ...kids) => el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, title), ...kids);
   return el('div', { class: 'ld' },
-    card('Rocket', field('Rocket file', rocket), field('Weighed mass (g)', mass, 'Ready to fly: motor, eggs, wadding, everything. Leave blank to trust the file.')),
+    card('Rocket', field('Rocket file', rocket),
+      field('Motor', motorBtn), motorPanel, field('Ejection delay', delay),
+      field('Weighed mass (g)', mass, 'Ready to fly with this motor, eggs, wadding, everything. Leave blank to trust the file.')),
     card('Conditions', siteBtns, el('button', { type: 'button', class: 'ld-btn', onclick: pullWeather }, 'Pull weather here'), wxStatus,
       el('div', { class: 'ld-row' }, field('Wind (m/s)', wAvg), field('Gust (m/s)', wGust), field('From (deg)', wDir)), windLine,
       el('div', { class: 'ld-row' }, field('Temp (C)', temp), field('Pressure (mbar)', press), field('Rail tilt (deg)', rod))),

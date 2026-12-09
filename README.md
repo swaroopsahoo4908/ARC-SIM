@@ -218,7 +218,7 @@ When a run ends, the top 5 rows are flown again 12 times each, with other gust d
 
 A phone opening the site gets just the *Launch Day* page (on a computer it's the last tab; *Full app* on the phone switches back; `/#launchday` forces it). It is meant for the field:
 
-1. Pick the rocket (your files or the ARC designs) and type its weighed mass, ready to fly with motor and eggs. The difference from the file's launch mass goes into the ballast components, so predictions start from the rocket as built.
+1. Pick the rocket (your files or the ARC designs), the motor (*As in the rocket file*, or search the motor library by name with an 18 / 24 / 29 mm filter and tap one) and its ejection delay, and type the weighed mass, ready to fly with that motor and the eggs. The difference from the file's launch mass goes into the ballast components, so predictions start from the rocket as built.
 2. Pick the field or *Here (use GPS)*, and *Pull weather here*, or type wind, gust, direction, temperature, pressure and rail tilt.
 3. *Check this flight* (8, 12 or 20 flights per prediction, about 20-40 s).
 

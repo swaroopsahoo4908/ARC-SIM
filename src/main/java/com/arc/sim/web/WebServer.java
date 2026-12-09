@@ -1729,14 +1729,16 @@ public final class WebServer {
         double massG = Json.num(b, "massG", Double.NaN);
         boolean solve = Json.bool(b, "solveBallast", true);
         int flights = (int) Math.max(4, Math.min(40, Json.num(b, "flights", 12)));
-        String name = ork.getName().replaceFirst("(?i)\\.ork$", "");
+        // The name of the file picked, not of the prepared copy that carries the motor change.
+        String picked = Json.str(b, "path", "");
+        String name = (picked.isBlank() ? ork.getName() : new File(picked).getName()).replaceFirst("(?i)\\.ork$", "");
         return Jobs.start("Launch Day: " + name, "launchday", l -> {
             System.out.print(log);
             SimRunner runner = new SimRunner(ork);
             LaunchDay.Result r = LaunchDay.run(runner, env, targets, Double.isNaN(massG) ? Double.NaN : massG / 1000, solve, flights, l);
             List<Object> checks = new ArrayList<>();
             for (LaunchDay.Check c : r.checks) checks.add(Json.map("level", c.level, "text", c.text));
-            return Json.map("rocket", name, "site", site.label, "windAvg", avg, "windGust", gust, "windDir", env.windDirectionDeg,
+            return Json.map("rocket", name, "motor", runner.motorLabel(), "site", site.label, "windAvg", avg, "windGust", gust, "windDir", env.windDirectionDeg,
                     "turbulencePct", turb, "tempC", env.temperatureC, "pressureMbar", env.pressureMbar,
                     "targets", Json.map("apogeeFt", targets.targetFt(), "timeMinS", targets.timeMinS(), "timeMaxS", targets.timeMaxS()),
                     "modelMassG", r.modelMassKg * 1000, "measuredMassG", Double.isNaN(r.measuredMassKg) ? null : r.measuredMassKg * 1000,

@@ -100,7 +100,7 @@ To host the web version without thinking about it, use the *Hosting* tab in the 
 
 ## 7. At the field
 
-Open the site on your phone: it shows *Launch Day*. Pick the rocket, type its weighed mass, tap *Here (use GPS)* and *Pull weather here*, then *Check this flight*. It tells you how much ballast to add or take out for 800 ft, the ARC score to expect (+/-), where it will land, and a go / no-go list.
+Open the site on your phone: it shows *Launch Day*. Pick the rocket and motor, type its weighed mass, tap *Here (use GPS)* and *Pull weather here*, then *Check this flight*. It tells you how much ballast to add or take out for 800 ft, the ARC score to expect (+/-), where it will land, and a go / no-go list.
 
 ## 8. Settings
 
