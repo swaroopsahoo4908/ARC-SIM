@@ -235,3 +235,49 @@ table.jt.auto { table-layout: auto; }
 #whoami a { color: var(--blue1, #3d6d99); }
 #statusbar .left { min-width: 0; }
 #status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* ================================================================ Launch Day (phone layout) */
+.ld { max-width: 560px; margin: 0 auto; padding: 10px 10px 40px; display: flex; flex-direction: column; gap: 10px; overflow: auto; height: 100%; box-sizing: border-box; }
+.ld-card { background: #fff; border: 1px solid var(--blue2, #a3b8cc); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.ld-title { font-weight: bold; font-size: 15px; color: #333; }
+.ld-field { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.ld-label { font-size: 12px; color: #555; }
+.ld-hint { font-size: 12px; color: #7a8a99; }
+.ld input[type=number], .ld .ld-input { font-size: 16px; padding: 9px 10px; border: 1px solid #a3b8cc; border-radius: 8px; width: 100%; box-sizing: border-box; background: #fff; min-height: 42px; }
+.ld-row { display: flex; gap: 8px; }
+.ld-seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.ld-segbtn, .ld-btn { font-size: 15px; padding: 10px 12px; border-radius: 8px; border: 1px solid #6382bf; background: #eef3fa; color: #1f3f73; min-height: 42px; }
+.ld-segbtn.on { background: #6382bf; color: #fff; }
+.ld-checkrow { font-size: 15px; display: flex; align-items: center; gap: 6px; }
+.ld-checkrow input { width: 22px; height: 22px; }
+.ld-go { font-size: 18px; font-weight: bold; padding: 14px; border-radius: 10px; border: none; background: #1f5fa8; color: #fff; min-height: 52px; }
+.ld-prog { position: relative; height: 30px; border-radius: 8px; background: #e6edf5; overflow: hidden; }
+.ld-prog i { position: absolute; left: 0; top: 0; bottom: 0; background: #6382bf; transition: width .3s; }
+.ld-prog span { position: relative; display: block; text-align: center; line-height: 30px; font-size: 14px; color: #1f3f73; }
+.ld-big { font-size: 26px; font-weight: bold; color: #1f5fa8; }
+.ld-big.small { font-size: 18px; color: #9a6a00; }
+.ld-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ld-stat { display: flex; flex-direction: column; gap: 2px; padding: 8px; background: #f4f7fb; border-radius: 8px; }
+.ld-stat b { font-size: 18px; color: #222; }
+.ld-check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; line-height: 1.35; }
+.ld-check i { flex: none; width: 12px; height: 12px; border-radius: 50%; margin-top: 3px; background: #2e7d32; }
+.ld-check.caution i { background: #e0a000; }
+.ld-check.nogo i { background: #b01c2e; }
+.ld-check.nogo span { font-weight: bold; color: #b01c2e; }
+.ld-compasswrap { display: flex; align-items: center; gap: 10px; }
+.ld-compass { width: 96px; height: 96px; flex: none; }
+.ld-out { display: flex; flex-direction: column; gap: 10px; }
+body.phone #app { display: none; }
+body.phone { overflow: auto; background: #eef1f5; }
+#phone { display: flex; flex-direction: column; min-height: 100vh; }
+#phone .ld { height: auto; overflow: visible; }
+.ph-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #6382bf; color: #fff; font-size: 15px; }
+.ph-bar img { width: 24px; height: 24px; }
+.ph-bar a { color: #fff; }
+.ph-sp { flex: 1; }
+html.phone, html.phone body { height: auto; min-height: 100%; overflow: auto; }
+.ld { user-select: text; -webkit-user-select: text; font-size: 14px; }
+.preview canvas.glview, .preview canvas.gloverlay { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.preview canvas.gloverlay { pointer-events: none; }
+.preview.gl { touch-action: none; }
+.preview.gl .overlay { z-index: 2; }

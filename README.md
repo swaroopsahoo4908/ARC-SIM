@@ -208,6 +208,26 @@ Ranges for root chord, tip chord, span and sweep (plus 3 or 4 fins) generate eve
 
 - *Component Library* — motors (search, thrust curve, import, ThrustCurve.org sync), 3D-print filaments and print profiles with a density calculator, materials, parachutes, shock cords, payload presets and the bundled ARC designs. See below.
 
+## ARC score and its +/-
+
+Every leaderboard has an *ARC score* column: |apogee - target| in feet plus 4 points per second the flight time falls outside the window, lower is better (2027: 800 ft, 37-40 s, so 812 ft and 41.5 s score 12 + 6 = 18). Engine 1 scores against its target +/- tolerance, Engines 2 and 3 against their apogee target and time window.
+
+When a run ends, the top 5 rows are flown again 12 times each, with other gust draws and the average wind scaled by a normal factor (sd 10%, clipped at 2 sd), and the cell turns into mean +/- one standard deviation, e.g. `6.8 +/- 4.1`. Before that it shows the row's own single-flight score. Engine 2's result box reports the best design's +/-, and Engine 3 prints the score spread across all its weather samples. The +/- is weather only: build-to-build variation (motor impulse, real mass) adds on top. Cancelling skips the re-flights.
+
+## Launch Day (phone)
+
+A phone opening the site gets just the *Launch Day* page (on a computer it's the last tab; *Full app* on the phone switches back; `/#launchday` forces it). It is meant for the field:
+
+1. Pick the rocket (your files or the ARC designs) and type its weighed mass, ready to fly with motor and eggs. The difference from the file's launch mass goes into the ballast components, so predictions start from the rocket as built.
+2. Pick the field or *Here (use GPS)*, and *Pull weather here*, or type wind, gust, direction, temperature, pressure and rail tilt.
+3. *Check this flight* (8, 12 or 20 flights per prediction, about 20-40 s).
+
+It answers with the ballast to add or remove for the altitude target (bisection on the mean apogee of a fixed set of flights), the predicted ARC score, apogee and flight time as mean +/- sd, how often the time lands in the window, where it lands (distance and compass direction, with a small compass), speed off the rail, stability at rail exit, and a go / no-go list: wind against the NAR 20 mph limit, rail exit speed (15 m/s), stability (1.0 cal minimum, a caution above 3 cal in wind), the time window, parachute deployment speed (with the delay that would put it at apogee) and landing speed for the eggs. The rocket needs a mass component named as ballast for the ballast answer.
+
+## 3D viewer in the browser
+
+Rocket previews in browser mode are drawn by the browser with WebGL. The server sends the mesh once (gzip, 16-bit coordinates, about 0.8 MB for the ARC V2 CAD model) and every drag, pan and zoom after that is local: no picture per frame, which is what used most of a tunnel's data before. The browser keeps meshes it has seen (Cache Storage) and the server answers 204 when the page already has one, so revisiting costs almost nothing. Same controls as the window, plus one-finger rotate and pinch on touch screens. Browsers without WebGL get the server-drawn picture as before.
+
 ## CAD parts
 
 Engines 2 and 3 and the Geometry Exporter (*Each part separately*, on by default), in the window and in browser mode, write every part of the rocket to its own file:

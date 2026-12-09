@@ -1534,6 +1534,7 @@ public final class WebServer {
             case "geometry" -> startGeometry(b);
             case "design" -> startDesign(b);
             case "weather" -> startWeather(b);
+            case "launchday" -> startLaunchDay(b);
             case "report" -> startReport(b);
             case "sweep" -> startSweep(b);
             case "preview" -> startPreview(b);
@@ -1669,7 +1670,8 @@ public final class WebServer {
         return Json.map("ballastG", res.ballastKg * 1000, "finHeightMm", res.finHeightM * 1000, "holeRadiusIn", res.holeRadiusM / 0.0254,
                 "fixedSweepMm", res.fixedSweepM * 1000, "apogeeM", res.flightResult == null ? null : res.flightResult.apogeeM,
                 "flightTimeS", res.flightResult == null ? null : res.flightResult.flightTimeS, "apogeeOk", res.apogeeOk,
-                "timeOk", res.timeOk, "savedOrk", res.savedOrkFile == null ? null : rel(res.savedOrkFile));
+                "timeOk", res.timeOk, "savedOrk", res.savedOrkFile == null ? null : rel(res.savedOrkFile),
+                "arcScore", res.arcScore, "arcFlights", res.arcFlights);
     }
 
     private final Map<String, Object[]> lastWeatherRuns = new ConcurrentHashMap<>();
@@ -1707,6 +1709,57 @@ public final class WebServer {
                     "mainStl", res.mainCadStl == null ? null : rel(res.mainCadStl),
                     "partsDir", res.mainPartsDir == null ? null : rel(res.mainPartsDir));
         });
+    }
+
+    /** Launch Day (phone tab): ballast for the target in today's weather, ARC score +/-, go/no-go checks. */
+    private Object startLaunchDay(Map<String, Object> b) throws Exception {
+        StringBuilder log = new StringBuilder();
+        File ork = jobRocket(b, log);
+        Map<String, Object> w = Json.obj(b.get("weather"));
+        Map<String, Object> t = Json.obj(b.get("targets"));
+        LaunchSite site = parseSite(w.getOrDefault("site", "MDRA_SOD_FARM"));
+        double avg = Json.num(w, "windAvg", 0), gust = Math.max(avg, Json.num(w, "windGust", avg));
+        // Gusts as a turbulence intensity for the multi-level wind model: a gust is about 2.5 sd above the mean.
+        double turbIn = Json.num(w, "turbulencePct", Double.NaN);
+        double turb = !Double.isNaN(turbIn) ? turbIn : avg < 0.5 ? 10 : Math.max(5, Math.min(40, 100 * (gust - avg) / (2.5 * avg)));
+        EnvironmentPoint env = new EnvironmentPoint(avg, Math.max(0, (gust - avg) / 2.5), turb / 100.0, Json.num(w, "windDir", 0),
+                Json.num(w, "tempC", 15), Json.num(w, "pressureMbar", 1013.25), Json.num(b, "rodAngleDeg", 0), site);
+        ArcScore.Targets targets = new ArcScore.Targets(Json.num(t, "apogeeFt", ArcScore.TARGET_FT_2027),
+                Json.num(t, "timeMinS", ArcScore.TIME_MIN_2027), Json.num(t, "timeMaxS", ArcScore.TIME_MAX_2027));
+        double massG = Json.num(b, "massG", Double.NaN);
+        boolean solve = Json.bool(b, "solveBallast", true);
+        int flights = (int) Math.max(4, Math.min(40, Json.num(b, "flights", 12)));
+        String name = ork.getName().replaceFirst("(?i)\\.ork$", "");
+        return Jobs.start("Launch Day: " + name, "launchday", l -> {
+            System.out.print(log);
+            SimRunner runner = new SimRunner(ork);
+            LaunchDay.Result r = LaunchDay.run(runner, env, targets, Double.isNaN(massG) ? Double.NaN : massG / 1000, solve, flights, l);
+            List<Object> checks = new ArrayList<>();
+            for (LaunchDay.Check c : r.checks) checks.add(Json.map("level", c.level, "text", c.text));
+            return Json.map("rocket", name, "site", site.label, "windAvg", avg, "windGust", gust, "windDir", env.windDirectionDeg,
+                    "turbulencePct", turb, "tempC", env.temperatureC, "pressureMbar", env.pressureMbar,
+                    "targets", Json.map("apogeeFt", targets.targetFt(), "timeMinS", targets.timeMinS(), "timeMaxS", targets.timeMaxS()),
+                    "modelMassG", r.modelMassKg * 1000, "measuredMassG", Double.isNaN(r.measuredMassKg) ? null : r.measuredMassKg * 1000,
+                    "hasBallast", r.hasBallast, "ballastFileG", r.ballastFileKg * 1000, "ballastMatchedG", r.ballastMatchedKg * 1000,
+                    "ballastSolvedG", r.ballastSolvedKg * 1000, "solved", r.solved, "cannotReach", r.cannotReach,
+                    "asWeighed", predictionJson(r.asWeighed), "withBallast", r.withBallast == null ? null : predictionJson(r.withBallast),
+                    "checks", checks, "flights", flights);
+        });
+    }
+
+    private static Map<String, Object> predictionJson(LaunchDay.Prediction p) {
+        ArcScore.Spread s = p.spread;
+        return Json.map("score", nan(s.scoreMean), "scoreSd", nan(s.scoreSd), "scoreP10", nan(s.scoreP10), "scoreP90", nan(s.scoreP90),
+                "apogeeFt", nan(s.apogeeMeanM / ArcScore.FT), "apogeeSdFt", nan(s.apogeeSdM / ArcScore.FT),
+                "timeS", nan(s.timeMeanS), "timeSdS", nan(s.timeSdS), "inWindow", nan(s.inWindow), "ok", s.flights - s.failed,
+                "failed", s.failed, "railSpeed", nan(p.railSpeedMin), "stability", nan(p.stabilityRailMean), "stabilityMin", nan(p.stabilityMin),
+                "driftM", nan(p.driftMeanM), "driftSdM", nan(p.driftSdM), "driftBearing", nan(p.driftBearingDeg),
+                "landingSpeed", nan(p.landingSpeedMean), "deploySpeed", nan(p.deploySpeedMax), "optimumDelay", nan(p.optimumDelayMean),
+                "maxSpeed", nan(p.maxSpeedMean));
+    }
+
+    private static Double nan(double v) {
+        return Double.isNaN(v) || Double.isInfinite(v) ? null : v;
     }
 
     private Object startReport(Map<String, Object> b) throws Exception {
@@ -1793,6 +1846,32 @@ public final class WebServer {
             return new byte[][]{"image/png".getBytes(StandardCharsets.UTF_8), png, "".getBytes(StandardCharsets.UTF_8)};
         }
         String what = r.part(3);
+        if (what.equals("mesh")) {
+            if (Views.find(id) == null) makeView(id, "preview", "1".equals(r.q("masses", "0")));
+            ownView(id);
+            long[] hash = new long[1];
+            java.util.Set<Long> have = new java.util.HashSet<>();
+            for (String h : r.q("have", "").split(",")) {
+                try {
+                    if (!h.isBlank()) have.add(Long.parseLong(h.trim()));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            byte[] mesh = Views.mesh(id, have, hash);
+            r.ex.getResponseHeaders().set("X-Frame-Hash", Long.toString(hash[0]));
+            if (mesh == null) return new byte[][]{"none".getBytes(StandardCharsets.UTF_8), new byte[0], new byte[0]};
+            String enc = r.ex.getRequestHeaders().getFirst("Accept-Encoding");
+            if (enc != null && enc.contains("gzip")) {
+                // Meshes are 1-2 MB raw and squeeze well; this is most of what a preview costs over a tunnel now.
+                java.io.ByteArrayOutputStream gz = new java.io.ByteArrayOutputStream();
+                try (java.util.zip.GZIPOutputStream z = new java.util.zip.GZIPOutputStream(gz)) {
+                    z.write(mesh);
+                }
+                mesh = gz.toByteArray();
+                r.ex.getResponseHeaders().set("Content-Encoding", "gzip");
+            }
+            return new byte[][]{"application/octet-stream".getBytes(StandardCharsets.UTF_8), mesh, "".getBytes(StandardCharsets.UTF_8)};
+        }
         if (Views.find(id) != null) ownView(id);
         if (what.equals("map")) return Views.map(id);
         Map<String, Object> b = r.json();

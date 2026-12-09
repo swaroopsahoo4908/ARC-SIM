@@ -69,6 +69,10 @@ public class DesignSolver {
         public final boolean timeOk;
         public final File savedOrkFile;
 
+        /** ARC score of the best design as mean +/- sd over re-flights ("18.2 +/- 6.4"), or null when not run. */
+        public String arcScore;
+        public int arcFlights;
+
         Result(double ballastKg, double finHeightM, double holeRadiusM, double fixedSweepM,
                SimRunner.FlightResult flightResult, boolean apogeeOk, boolean timeOk, File savedOrkFile) {
             this.ballastKg = ballastKg;
@@ -183,7 +187,7 @@ public class DesignSolver {
 
         EtaTracker eta = new EtaTracker(bounds.maxOuterIters);
 
-        TopNLeaderboard leaderboard = new TopNLeaderboard(10);
+        TopNLeaderboard leaderboard = new TopNLeaderboard(10).arcTargets(ArcScore.Targets.of(targetApogeeM, targetTimeMinS, targetTimeMaxS));
         BestTracker tracker = new BestTracker(ballastKg, finHeightM, holeRadiusM, leaderboard, leaderboardListener);
         boolean cancelled = false;
         int noImprovePasses = 0;
@@ -340,6 +344,32 @@ public class DesignSolver {
             last = tracker.best;
         }
 
+        String bestArc = null;
+        int bestArcFlights = 0;
+        if (!cancelled && !leaderboard.isEmpty() && !Thread.currentThread().isInterrupted()) {
+            // ARC score +/- for the best designs: each flown again with other gust draws and a slightly different wind.
+            Long seedBefore = runner.seed();
+            leaderboard.spreadPass(5, ArcScore.DEFAULT_FLIGHTS, key -> {
+                double[] d = (double[]) key;
+                return (seed, scale) -> {
+                    ballast.setTotalKg(d[0]);
+                    finSet.setHeight(d[1]);
+                    finSet.setSweep(fixedSweepM);
+                    hole.setHoleRadiusM(d[2]);
+                    return runner.run(ArcScore.scaled(env, scale), seed);
+                };
+            }, leaderboardListener);
+            if (seedBefore == null) runner.clearSeed();
+            else runner.setSeed(seedBefore);
+            List<LeaderboardRow> top = leaderboard.snapshot();
+            if (!top.isEmpty() && !Double.isNaN(top.get(0).arcMean)) {
+                LeaderboardRow b = top.get(0);
+                bestArc = b.arcText();
+                bestArcFlights = b.arcFlights;
+                System.out.printf("ARC score of the best design: %s over %d re-flights.%n", b.arcText(), b.arcFlights);
+            }
+        }
+
         ballast.setTotalKg(ballastKg);
         finSet.setHeight(finHeightM);
         finSet.setSweep(fixedSweepM);
@@ -381,7 +411,10 @@ public class DesignSolver {
         new GeneralRocketSaver().save(outFile, runner.getDocument());
         System.out.println("Saved solved design to: " + outFile.getAbsolutePath() + " (original input file left untouched)");
 
-        return new Result(ballastKg, finHeightM, holeRadiusM, fixedSweepM, check, apogeeOk, timeOk, outFile);
+        Result res = new Result(ballastKg, finHeightM, holeRadiusM, fixedSweepM, check, apogeeOk, timeOk, outFile);
+        res.arcScore = bestArc;
+        res.arcFlights = bestArcFlights;
+        return res;
     }
 
     private static double[] jointSolveBallastAndFinHeight(SimRunner runner, RocketComponents.BallastControl ballast,
@@ -595,7 +628,8 @@ public class DesignSolver {
 
         boolean offer(Eval eval, double ballastKg, double finHeightM, double holeRadiusM, String detail) {
             if (!eval.result.ok) return false;
-            if (leaderboard.offer(eval.err, eval.result.apogeeM, eval.result.flightTimeS, detail)) {
+            if (leaderboard.offer(eval.err, eval.result.apogeeM, eval.result.flightTimeS, detail,
+                    new double[]{ballastKg, finHeightM, holeRadiusM})) {
                 leaderboardListener.onUpdate(leaderboard.snapshot());
             }
             if (eval.err < bestErr) {

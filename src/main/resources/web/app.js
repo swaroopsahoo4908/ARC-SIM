@@ -406,7 +406,12 @@ const Jobs = {
       if (!j) { try { j = await api('/api/jobs/job?id=' + id, { quiet: true }); } catch { j = null; } }
       if (!j || j.gone) { Jobs.watchers.delete(id); continue; }
       if (w.onUpdate) w.onUpdate(j);
-      if (!w.done && !['queued', 'running'].includes(j.state)) { w.done = true; Jobs.watchers.delete(id); if (w.onDone) w.onDone(j); }
+      if (!w.done && !['queued', 'running'].includes(j.state)) {
+        w.done = true; Jobs.watchers.delete(id);
+        if (w.onDone) w.onDone(j);
+        // No Log panel in the browser, so a failure has to say so here.
+        if (j.state === 'failed') D.message(j.name || 'Job failed', 'This run failed:\n' + (j.error || 'no details'), 'err');
+      }
     }
   },
   render(list) {
@@ -503,6 +508,208 @@ function axisRow(min, max, count) {
 }
 
 // ================================================================== rocket previews (RocketPreviewPanel on the server)
+
+// ================================================================== WebGL rocket viewer
+/**
+ * Draws a rocket preview in the browser with WebGL instead of asking the server for a picture on every drag. The
+ * server sends the mesh once (gzip, 16-bit coordinates); turning, panning and zooming are local and free. Same
+ * controls and look as the window's preview: drag to rotate (about the rocket's axis and the screen vertical),
+ * right-drag or Shift-drag to pan, wheel to zoom at the cursor, double-click to reset; one finger rotates, two pan
+ * and pinch.
+ */
+const GL3D = {
+  ok: (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl') || c.getContext('experimental-webgl')); } catch { return false; } })(),
+  /** Meshes by hash, shared by every preview on the page and kept in the browser's cache between visits. */
+  mem: new Map(),
+  known() { return [...new Set([...GL3D.mem.keys(), ...store.get('gl.hashes', [])])].slice(-12); },
+  async get(hash) {
+    if (GL3D.mem.has(hash)) return GL3D.mem.get(hash);
+    try { const c = await caches.open('arcsim-mesh'); const r = await c.match('/glmesh/' + hash); if (r) { const b = await r.arrayBuffer(); GL3D.mem.set(hash, b); return b; } } catch { /* no cache storage */ }
+    return null;
+  },
+  async put(hash, buf) {
+    GL3D.mem.set(hash, buf);
+    if (GL3D.mem.size > 6) GL3D.mem.delete(GL3D.mem.keys().next().value);
+    store.set('gl.hashes', [...store.get('gl.hashes', []).filter((h) => h !== hash), hash].slice(-8));
+    try { const c = await caches.open('arcsim-mesh'); await c.put('/glmesh/' + hash, new Response(buf.slice(0))); } catch { /* no cache storage */ }
+  },
+};
+
+function glViewer(box, id, masses) {
+  const canvas = el('canvas', { class: 'glview' }), over = el('canvas', { class: 'gloverlay' });
+  box.prepend(canvas, over);
+  const gl = canvas.getContext('webgl', { antialias: true, preserveDrawingBuffer: false }) || canvas.getContext('experimental-webgl');
+  const ctx = over.getContext('2d');
+  const VS = `attribute vec3 p; attribute vec3 n; attribute vec3 c; uniform mat4 m; uniform mat3 r; varying vec3 vn; varying vec3 vc;
+    void main() { gl_Position = m * vec4(p, 1.0); vn = r * n; vc = c; }`;
+  const FS = `precision mediump float; varying vec3 vn; varying vec3 vc;
+    void main() { vec3 N = normalize(vn); if (N.z < 0.0) N = -N;
+      vec3 L1 = normalize(vec3(-0.35, 0.55, 0.75)), L2 = normalize(vec3(0.6, -0.3, 0.5));
+      float d = max(dot(N, L1), 0.0) * 0.72 + max(dot(N, L2), 0.0) * 0.22 + 0.26;
+      float sp = pow(max(dot(N, normalize(L1 + vec3(0.0, 0.0, 1.0))), 0.0), 40.0) * 0.28;
+      gl_FragColor = vec4(min(vc * d + sp, 1.0), 1.0); }`;
+  const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); return x; };
+  const prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+  const loc = { p: gl.getAttribLocation(prog, 'p'), n: gl.getAttribLocation(prog, 'n'), c: gl.getAttribLocation(prog, 'c'), m: gl.getUniformLocation(prog, 'm'), r: gl.getUniformLocation(prog, 'r') };
+  const buf = { p: gl.createBuffer(), n: gl.createBuffer(), c: gl.createBuffer() };
+  const COLORS = [[0xC4, 0xCE, 0xDE], [0xD6, 0x60, 0x40], [0x78, 0x7C, 0x84]].map((a) => a.map((v) => v / 255));
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim() || '#1e1f26';
+  const bgRgb = (() => { const m = bg.match(/^#?([0-9a-f]{6})$/i); const h = m ? parseInt(m[1], 16) : 0x1e1f26; return [(h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255]; })();
+  let meta = null, count = 0, have = '0', centre = [0, 0, 0], span = 1;
+  const view = { roll: 0.55, tilt: 0.30, zoom: 1, panX: 0, panY: 0 };
+  const reset = () => { view.roll = 0.55; view.tilt = 0.30; view.zoom = 1; view.panX = 0; view.panY = 0; };
+
+  function upload(bytes) {
+    const dv = new DataView(bytes);
+    const hl = dv.getUint32(4, true);
+    meta = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 8, hl)));
+    const off = 8 + hl + ((4 - hl % 4) % 4);
+    const n = meta.n; count = n * 3;
+    const q = new Int16Array(bytes, off, n * 9), cls = new Uint8Array(bytes, off + n * 18, n);
+    const pos = new Float32Array(n * 9), nrm = new Float32Array(n * 9), col = new Float32Array(n * 9);
+    for (let i = 0; i < n * 9; i++) { const a = i % 3; pos[i] = meta.lo[a] + (q[i] + 32768) / 65535 * (meta.hi[a] - meta.lo[a]); }
+    // Face normals, then smooth across edges flatter than 38 degrees (the window's crease angle).
+    const fn = new Float32Array(n * 3);
+    for (let t = 0; t < n; t++) {
+      const o = t * 9, ux = pos[o + 3] - pos[o], uy = pos[o + 4] - pos[o + 1], uz = pos[o + 5] - pos[o + 2], wx = pos[o + 6] - pos[o], wy = pos[o + 7] - pos[o + 1], wz = pos[o + 8] - pos[o + 2];
+      let x = uy * wz - uz * wy, y = uz * wx - ux * wz, z = ux * wy - uy * wx; const l = Math.hypot(x, y, z) || 1;
+      fn[t * 3] = x / l; fn[t * 3 + 1] = y / l; fn[t * 3 + 2] = z / l;
+    }
+    const keyOf = (o) => `${q[o]},${q[o + 1]},${q[o + 2]}`;
+    const at = new Map();
+    for (let t = 0; t < n; t++) for (let k = 0; k < 3; k++) { const key = keyOf(t * 9 + k * 3); let a = at.get(key); if (!a) at.set(key, a = []); a.push(t); }
+    const COS = Math.cos(38 * Math.PI / 180);
+    for (let t = 0; t < n; t++) {
+      const fx = fn[t * 3], fy = fn[t * 3 + 1], fz = fn[t * 3 + 2];
+      const c = COLORS[cls[t]] || COLORS[0];
+      for (let k = 0; k < 3; k++) {
+        let x = 0, y = 0, z = 0;
+        for (const u of at.get(keyOf(t * 9 + k * 3))) { const gx = fn[u * 3], gy = fn[u * 3 + 1], gz = fn[u * 3 + 2]; if (gx * fx + gy * fy + gz * fz >= COS) { x += gx; y += gy; z += gz; } }
+        const l = Math.hypot(x, y, z) || 1, o = t * 9 + k * 3;
+        nrm[o] = x / l; nrm[o + 1] = y / l; nrm[o + 2] = z / l; col[o] = c[0]; col[o + 1] = c[1]; col[o + 2] = c[2];
+      }
+    }
+    for (const [b, data] of [[buf.p, pos], [buf.n, nrm], [buf.c, col]]) { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); }
+    centre = [0, 1, 2].map((a) => (meta.lo[a] + meta.hi[a]) / 2);
+    span = Math.max(meta.hi[0] - meta.lo[0], 1e-9);
+  }
+
+  // Rotation: tilt about the screen vertical, then roll about the rocket (x) axis, like MeshRenderer.View.
+  function rotation() {
+    const cr = Math.cos(view.roll), sr = Math.sin(view.roll), ct = Math.cos(view.tilt), st = Math.sin(view.tilt);
+    // R = Ry(tilt) * Rx(roll), column-major 3x3
+    return [ct, 0, -st, st * sr, cr, ct * sr, st * cr, -sr, ct * cr];
+  }
+  function scaleFor(W, H) {
+    const diam = meta ? Math.max(meta.hi[1] - meta.lo[1], meta.hi[2] - meta.lo[2]) : 1;
+    return Math.min((W - 80) / (span * 1.03), (H - 80) / (diam * 2.0)) * view.zoom;
+  }
+  function project(x, y, z, R, s, W, H) {
+    const px = x - centre[0], py = y - centre[1], pz = z - centre[2];
+    const X = R[0] * px + R[3] * py + R[6] * pz, Y = R[1] * px + R[4] * py + R[7] * pz;
+    return [W / 2 + view.panX + X * s, H / 2 + 4 + view.panY - Y * s];
+  }
+
+  function draw() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1), W = box.clientWidth, H = box.clientHeight;
+    if (W < 20 || H < 20) return;
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+      canvas.width = over.width = Math.round(W * dpr); canvas.height = over.height = Math.round(H * dpr);
+    }
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(bgRgb[0], bgRgb[1], bgRgb[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    const R = rotation(), s = scaleFor(W, H);
+    if (meta && count) {
+      gl.enable(gl.DEPTH_TEST); gl.useProgram(prog);
+      // clip = ortho(scale) * translate(pan) * R * translate(-centre); depth range from the model's radius.
+      const sx = 2 * s / W, sy = 2 * s / H, depth = 1 / (span * 1.2);
+      const tx = 2 * view.panX / W, ty = -2 * (view.panY + 4) / H;
+      const c = centre, m = new Float32Array(16);
+      for (let col = 0; col < 3; col++) { m[col * 4] = R[col * 3] * sx; m[col * 4 + 1] = R[col * 3 + 1] * sy; m[col * 4 + 2] = -R[col * 3 + 2] * depth; }
+      m[12] = -(m[0] * c[0] + m[4] * c[1] + m[8] * c[2]) + tx; m[13] = -(m[1] * c[0] + m[5] * c[1] + m[9] * c[2]) + ty; m[14] = -(m[2] * c[0] + m[6] * c[1] + m[10] * c[2]); m[15] = 1;
+      gl.uniformMatrix4fv(loc.m, false, m); gl.uniformMatrix3fv(loc.r, false, new Float32Array(R));
+      for (const [b, a] of [[buf.p, loc.p], [buf.n, loc.n], [buf.c, loc.c]]) { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 3, gl.FLOAT, false, 0, 0); }
+      gl.drawArrays(gl.TRIANGLES, 0, count);
+    }
+    // Captions and point masses (the window draws these on top of the model too).
+    ctx.font = '11px ' + getComputedStyle(document.body).fontFamily;
+    if (meta) {
+      ctx.fillStyle = 'rgba(30,31,38,0.75)'; ctx.fillRect(0, 0, W, 22); ctx.fillRect(0, H - 22, W, 22);
+      ctx.fillStyle = '#d8dee9'; ctx.fillText(meta.caption, 40, 16);
+      ctx.font = 'italic 10px ' + getComputedStyle(document.body).fontFamily; ctx.fillStyle = '#8a93a6'; ctx.fillText(meta.footer || '', 40, H - 8);
+      if (meta.warning) { ctx.fillStyle = '#f0b43c'; ctx.fillText(meta.warning, 40, 32); }
+      if (meta.masses && meta.masses.length && count) {
+        ctx.font = '9px ' + getComputedStyle(document.body).fontFamily;
+        const toModel = 1 / (meta.toMetres || 1);
+        const bottom = project(centre[0], meta.lo[1], centre[2], R, s, W, H)[1];
+        let alt = false;
+        for (const pm of meta.masses) {
+          const [x] = project(meta.lo[0] + pm.x * toModel, centre[1], centre[2], R, s, W, H);
+          const y = Math.min(H - 46, Math.max(bottom, H / 2) + 16) + (alt ? 13 : 0); alt = !alt;
+          ctx.fillStyle = '#c49cec'; ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fill();
+          ctx.fillText(`${pm.label} (${pm.g.toFixed(0)}g)`, x + 5, y + 3);
+        }
+      }
+    } else { ctx.fillStyle = '#8a93a6'; ctx.fillText('Loading...', 12, 18); }
+  }
+  let queued = false;
+  const redraw = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; draw(); }); };
+
+  // One request at a time; a refresh asked for meanwhile runs once after it. The server answers 204 when the mesh is
+  // one this browser already holds (this preview's, another preview's, or one cached on an earlier visit).
+  let busy = false, again = false;
+  async function refresh() {
+    if (!box.isConnected) return;
+    if (busy) { again = true; return; }
+    busy = true;
+    try {
+      const r = await fetch(`/api/view/${id}/mesh?` + q({ have: GL3D.known().join(','), masses: masses ? 1 : 0 }));
+      const hash = r.headers.get('X-Frame-Hash') || '0';
+      if (r.status === 200) { const b = await r.arrayBuffer(); GL3D.put(hash, b); if (hash !== have) { have = hash; upload(b); } }
+      else if (r.status === 204 && hash !== have) { const b = await GL3D.get(hash); if (b) { have = hash; upload(b); } else { store.set('gl.hashes', []); GL3D.mem.clear(); again = true; } }
+      else if (r.status === 401 && S.info && S.info.remote) signedOut(r);
+    } catch { /* keep what we have */ }
+    busy = false;
+    redraw();
+    if (again) { again = false; refresh(); }
+  }
+
+  // Input: pointer events cover mouse, pen and touch.
+  const pts = new Map(); let mode = null, last = null, pinch = null;
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    mode = pts.size >= 2 ? 'pinch' : (e.button === 2 || e.shiftKey ? 'pan' : 'rotate');
+    last = { x: e.clientX, y: e.clientY };
+    if (mode === 'pinch') { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 }; }
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (mode === 'pinch' && pts.size >= 2) {
+      const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+      if (pinch && pinch.d > 0) { zoomAt(d / pinch.d, cx, cy); view.panX += cx - pinch.cx; view.panY += cy - pinch.cy; }
+      pinch = { d, cx, cy }; redraw(); return;
+    }
+    const dx = e.clientX - last.x, dy = e.clientY - last.y; last = { x: e.clientX, y: e.clientY };
+    if (mode === 'pan') { view.panX += dx; view.panY += dy; }
+    else { view.tilt += dx * 0.01; view.roll += dy * 0.01; }
+    redraw();
+  });
+  const up = (e) => { pts.delete(e.pointerId); if (pts.size === 0) { mode = null; pinch = null; } else if (pts.size === 1) { mode = 'rotate'; last = [...pts.values()][0]; pinch = null; } };
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('dblclick', () => { reset(); redraw(); });
+  function zoomAt(f, clientX, clientY) {
+    const r = canvas.getBoundingClientRect(), mx = clientX - r.left - r.width / 2 - view.panX, my = clientY - r.top - r.height / 2 - 4 - view.panY;
+    const z = Math.max(0.2, Math.min(40, view.zoom * f)); f = z / view.zoom; view.zoom = z;
+    view.panX -= mx * (f - 1); view.panY -= my * (f - 1);
+  }
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); redraw(); }, { passive: false });
+  new ResizeObserver(redraw).observe(box);
+  return { refresh, redraw };
+}
+
 const Previews = {
   all: [],
   id: () => 'v' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36),
@@ -516,8 +723,12 @@ const Previews = {
     if (S.info.remote) { cad.setEnabled(false); mat.setEnabled(false); }
     cad.addEventListener('toggle', async () => { await api('/api/prefs', { body: { meshUsesCad: cad.checked } }); S.info.meshUsesCad = cad.checked; Previews.syncControls(); Previews.refreshAll(); });
     mat.addEventListener('change', async () => { await api('/api/prefs', { body: { printMaterial: mat.value } }); S.info.printMaterial = mat.value; Previews.syncControls(); Previews.refreshAll(); });
+    // WebGL when the browser has it: the server sends the mesh once and every drag is drawn here.
+    const glv = GL3D.ok && !store.get('gl.off', false) ? glViewer(box, id, masses) : null;
+    if (glv) { img.style.display = 'none'; box.classList.add('gl'); }
     let pending = false, again = false;
     const refresh = () => {
+      if (glv) { if (box.isConnected && box.offsetParent) glv.refresh(); return; }
       if (!box.isConnected || !box.offsetParent) return;
       if (pending) { again = true; return; }
       const w = box.clientWidth, h = box.clientHeight; if (w < 20 || h < 20) return;
@@ -557,15 +768,16 @@ const Previews = {
 
 /** LeaderboardPanel: "#", score, apogee, flight time, conditions. */
 function leaderboard(title, scoreLabel) {
-  const t = W.table([{ name: '#', w: 40 }, { name: scoreLabel }, { name: 'Apogee (m)' }, { name: 'Flight time (s)' }, { name: 'Conditions', w: null }], { sortable: false });
+  const t = W.table([{ name: '#', w: 40 }, { name: scoreLabel }, { name: 'ARC score' }, { name: 'Apogee (m)' }, { name: 'Flight time (s)' }, { name: 'Conditions', w: null }], { sortable: false });
   const fs = W.titled(title, t);
   fs.classList.add('fill');
   fs.style.minHeight = '90px';
-  fs.update = (rows) => t.setRows((rows || []).map((r) => ({ cells: [r.rank, r.score.toFixed(2), r.apogeeM.toFixed(2), r.flightTimeS.toFixed(2), r.detail] })));
+  fs.update = (rows) => t.setRows((rows || []).map((r) => ({ cells: [r.rank, r.score.toFixed(2), r.arc || '', r.apogeeM.toFixed(2), r.flightTimeS.toFixed(2), r.detail] })));
   fs.clear = () => t.setRows([]);
   // JTable column widths: 40 / 90 / 100 / 110 / 420 preferred, the rest shared out like AUTO_RESIZE_SUBSEQUENT_COLUMNS.
   const cols = t.querySelectorAll('th');
-  [null, '19%', '19%', '19%', null].forEach((w, i) => { if (w) cols[i].style.width = w; });
+  [null, '14%', '15%', '14%', '14%', null].forEach((w, i) => { if (w) cols[i].style.width = w; });
+  cols[2].title = 'ARC score: |apogee - target| ft + 4 per second outside the time window (lower is better). The top rows get +/- (one sd) from re-flights with other gusts when the run ends.';
   fs.update([]);
   return fs;
 }
@@ -864,10 +1076,27 @@ function engine2Tab() {
       env: { site: site.site(), windAvg: windAvg.value, windStdDev: windStd.value, turbulencePct: turb.value, windDir: windDir.value, tempC: tempC.value, pressureMbar: press.value },
       targets: { apogeeM: targetApogee.value, timeMinS: tMin.value, timeMaxS: tMax.value },
       bounds: { maxBallastKg: maxBallast.value, maxFinHeightM: maxFin.value, maxHoleRadiusIn: maxHole.value, maxPasses: maxPasses.value },
-    }, (j) => board.update(j.boards && j.boards.main));
+    }, (j) => board.update(j.boards && j.boards.main), (j) => { if (j.state === 'done' && j.result) designSummary('Engine 2: solved design', j.result); });
   }, { primary: true });
   const top = el('div', { class: 'fill' }, preview.box, el('div', { class: 'scroll fill' }, grouped));
   return el('div', { class: 'pad fill' }, W.split(top, board, { weight: 0.6, key: 'e2' }), el('div', { class: 'buttonrow' }, run));
+}
+
+/** What the window prints as "=== FINAL DESIGN ===", shown as a message box (browser mode has no Log). */
+function designSummary(title, r, extra) {
+  const ft = (m) => (m / 0.3048).toFixed(1);
+  const lines = [
+    `Ballast: ${r.ballastG.toFixed(1)} g`,
+    `Fin height: ${r.finHeightMm.toFixed(1)} mm (sweep ${r.fixedSweepMm.toFixed(1)} mm, unchanged)`,
+    `Parachute center hole: ${r.holeRadiusIn.toFixed(2)} in radius`,
+    r.apogeeM == null ? 'Apogee: -' : `Apogee: ${r.apogeeM.toFixed(2)} m (${ft(r.apogeeM)} ft)${r.apogeeOk ? '' : '  -- outside tolerance'}`,
+    r.flightTimeS == null ? 'Flight time: -' : `Flight time: ${r.flightTimeS.toFixed(2)} s${r.timeOk ? '' : '  -- outside the window'}`,
+  ];
+  if (r.arcScore) lines.push(`ARC score: ${r.arcScore} (one sd over ${r.arcFlights} re-flights with other gusts and +/-10% wind)`);
+  if (r.savedOrk) lines.push('', 'Saved: ' + r.savedOrk);
+  if (r.partsDir) lines.push('Parts: ' + r.partsDir);
+  if (extra && extra.runDir) lines.push('Run folder: ' + extra.runDir);
+  D.message(title, lines.join('\n'));
 }
 
 /** MeshSourceCheckBox: the app-wide "use the ARC V2 CAD model" switch. */
@@ -978,7 +1207,11 @@ function engine3Tab() {
     }, (j) => {
       mainBoard.update(j.boards && j.boards.main); localBoard.update(j.boards && j.boards.local);
       if (j.total > 0 && j.state === 'running') eta.textContent = `Progress: ${grp(j.processed)} / ${grp(j.total)} -- ETA ${j.eta || '--'}`;
-    }, (j) => { eta.textContent = 'Done.'; if (j.result && j.result.runKey) { lastKey = j.result.runKey; report.disabled = false; } });
+    }, (j) => {
+      eta.textContent = 'Done.';
+      if (j.result && j.result.runKey) { lastKey = j.result.runKey; report.disabled = false; }
+      if (j.state === 'done' && j.result && j.result.main) designSummary('Engine 3: design for today\'s weather', j.result.main, j.result);
+    });
   }, { primary: true });
   const top = el('div', { class: 'fill' }, preview.box, el('div', { class: 'scroll fill' }, grouped));
   // Fetches the current weather for the default site as soon as the tab is built, like the window does.
@@ -1720,9 +1953,195 @@ function mainSplit() {
   apply();
 }
 
+
+// ================================================================== Launch Day (phone layout, onsite)
+/**
+ * One column with big touch targets, for a phone at the field: pick the rocket, weigh it, pull the weather here,
+ * and get the ballast for the altitude target, the ARC score to expect (+/-) and the go/no-go checks.
+ * Phones open straight into this (phone mode); on a computer it's the Launch Day tab.
+ */
+function launchDayTab() {
+  const saved = store.get('ld', {});
+  const field = (label, input, hint) => el('label', { class: 'ld-field' }, el('span', { class: 'ld-label' }, label), input, hint ? el('span', { class: 'ld-hint' }, hint) : null);
+  const num = (v, step, ph) => { const i = el('input', { type: 'number', inputmode: 'decimal', step: String(step), placeholder: ph || '' }); if (v !== undefined && v !== null && v !== '') i.value = v; return i; };
+  const mph = (ms) => (ms / 0.44704).toFixed(0);
+
+  // Rocket
+  const rocket = el('select', { class: 'ld-input' }, el('option', { value: '' }, 'Loading rockets...'));
+  const mass = num(saved.massG, 0.1, 'e.g. 612.4');
+  const loadRockets = async () => {
+    let files = [];
+    try { files = await api('/api/files?' + q({ dir: '.' }), { quiet: true }); } catch { /* offline */ }
+    let designs = [];
+    try { designs = await api('/api/designs', { quiet: true }); } catch { /* none */ }
+    const orks = files.filter((f) => f.name.toLowerCase().endsWith('.ork'));
+    rocket.innerHTML = '';
+    rocket.append(el('option', { value: '' }, 'Choose a rocket...'));
+    if (orks.length) rocket.append(el('optgroup', { label: 'Your files' }, ...orks.map((f) => el('option', { value: f.path }, f.name.replace(/\.ork$/i, '') + (f.folder ? '  (' + f.folder + ')' : '')))));
+    if (designs.length) rocket.append(el('optgroup', { label: 'ARC designs' }, ...designs.map((d) => el('option', { value: 'design:' + d.id }, d.id + ' - ' + d.title))));
+    if (saved.rocket && [...rocket.options].some((o) => o.value === saved.rocket)) rocket.value = saved.rocket;
+  };
+
+  // Conditions
+  const sites = S.info.sites || [];
+  let site = saved.site || (sites[0] && sites[0].id) || 'MDRA_SOD_FARM';
+  let here = saved.here || null;
+  const siteBtns = el('div', { class: 'ld-seg' });
+  const wAvg = num(saved.windAvg ?? 0, 0.1), wGust = num(saved.windGust ?? 0, 0.1), wDir = num(saved.windDir ?? 0, 1), temp = num(saved.tempC ?? 15, 0.5), press = num(saved.pressureMbar ?? 1013.25, 0.1), rod = num(saved.rodAngleDeg ?? 0, 1);
+  const wxStatus = el('div', { class: 'ld-hint' }, saved.wx || 'Weather not pulled yet.');
+  const windLine = el('div', { class: 'ld-hint' });
+  const showWind = () => { windLine.textContent = `${mph(+wAvg.value || 0)} mph, gusts ${mph(+wGust.value || 0)} mph, from ${compass(+wDir.value || 0)}`; };
+  [wAvg, wGust, wDir].forEach((i) => i.addEventListener('input', showWind));
+  const drawSites = () => {
+    siteBtns.innerHTML = '';
+    const opts = [...sites.map((x) => ({ id: x.id, label: x.label.split(/[\/(]/)[0].trim() })), { id: 'HERE', label: here ? 'Here (GPS)' : 'Here (use GPS)' }];
+    for (const o of opts) siteBtns.append(el('button', { type: 'button', class: 'ld-segbtn' + (site === o.id ? ' on' : ''), onclick: () => { if (o.id === 'HERE') locate(); else { site = o.id; drawSites(); save(); } } }, o.label));
+  };
+  const coords = () => site === 'HERE' && here ? { lat: here.lat, lon: here.lon } : (sites.find((x) => x.id === site) || sites[0]);
+  const siteSpec = () => site === 'HERE' && here ? { id: 'CUSTOM', label: 'Here (GPS)', lat: here.lat, lon: here.lon, altM: here.altM } : site;
+  const locate = () => {
+    if (!navigator.geolocation) return D.message('No GPS', 'This browser has no location access. Pick a field instead.', 'warn');
+    wxStatus.textContent = 'Finding you...';
+    navigator.geolocation.getCurrentPosition((p) => {
+      here = { lat: +p.coords.latitude.toFixed(5), lon: +p.coords.longitude.toFixed(5), altM: p.coords.altitude ? Math.round(p.coords.altitude) : 0 };
+      site = 'HERE'; drawSites(); save(); pullWeather();
+    }, (e) => { wxStatus.textContent = 'Location failed: ' + e.message + ' (allow location for this site, or pick a field).'; }, { enableHighAccuracy: true, timeout: 15000 });
+  };
+  const pullWeather = async () => {
+    const c = coords();
+    if (!c) return;
+    wxStatus.textContent = 'Pulling weather...';
+    try {
+      const r = await api('/api/weather?' + q({ lat: c.lat, lon: c.lon }), { quiet: true });
+      wAvg.value = r.windAvg.toFixed(1); wGust.value = r.windGust.toFixed(1); wDir.value = Math.round(r.windDir); temp.value = r.tempC.toFixed(1); press.value = r.pressureMbar.toFixed(1);
+      wxStatus.textContent = `${r.location}: "${r.condition}", fetched ${r.fetched}`;
+      showWind(); save();
+    } catch (e) { wxStatus.textContent = 'Weather failed: ' + e.message; }
+  };
+
+  // Targets
+  const tFt = num(saved.apogeeFt ?? 800, 1), tMin = num(saved.timeMinS ?? 37, 0.5), tMax = num(saved.timeMaxS ?? 40, 0.5);
+  const solve = el('input', { type: 'checkbox' }); solve.checked = saved.solve !== false;
+  const flights = el('select', { class: 'ld-input' }, ...[8, 12, 20].map((n) => el('option', { value: n }, `${n} flights${n === 12 ? ' (default)' : n === 8 ? ' (faster)' : ' (tighter +/-)'}`)));
+  flights.value = saved.flights || 12;
+
+  const save = () => store.set('ld', { rocket: rocket.value, massG: mass.value, site, here, windAvg: wAvg.value, windGust: wGust.value, windDir: wDir.value,
+    tempC: temp.value, pressureMbar: press.value, rodAngleDeg: rod.value, apogeeFt: tFt.value, timeMinS: tMin.value, timeMaxS: tMax.value,
+    solve: solve.checked, flights: flights.value, wx: wxStatus.textContent });
+  [rocket, mass, wAvg, wGust, wDir, temp, press, rod, tFt, tMin, tMax, solve, flights].forEach((i) => i.addEventListener('change', save));
+
+  // Run
+  const out = el('div', { class: 'ld-out' });
+  const prog = el('div', { class: 'ld-prog', style: { display: 'none' } }, el('i'), el('span', {}, ''));
+  const go = el('button', { type: 'button', class: 'ld-go' }, 'Check this flight');
+  let running = null;
+  go.addEventListener('click', async () => {
+    if (running !== null) { await api('/api/jobs/cancel', { body: { id: running } }); return; }
+    if (!rocket.value) return D.message('Pick a rocket', 'Choose the .ork file of the rocket you are flying.', 'warn');
+    save();
+    let path = rocket.value;
+    if (path.startsWith('design:')) { try { path = (await api('/api/designs/' + path.slice(7))).path; } catch { return; } }
+    out.innerHTML = '';
+    prog.style.display = ''; prog.lastChild.textContent = 'Starting...'; prog.firstChild.style.width = '0%';
+    go.textContent = 'Cancel';
+    const body = {
+      path, options: {}, solveBallast: solve.checked, flights: +flights.value, rodAngleDeg: +rod.value || 0,
+      massG: mass.value.trim() ? +mass.value : undefined,
+      weather: { site: siteSpec(), windAvg: +wAvg.value || 0, windGust: +wGust.value || 0, windDir: +wDir.value || 0, tempC: +temp.value, pressureMbar: +press.value },
+      targets: { apogeeFt: +tFt.value || 800, timeMinS: +tMin.value || 37, timeMaxS: +tMax.value || 40 },
+    };
+    try {
+      const j = await Jobs.start('/api/jobs/launchday', body, (u) => {
+        if (u.state === 'queued') prog.lastChild.textContent = 'Waiting for a free core...';
+        else if (u.total > 0) { const pct = 100 * u.processed / u.total; prog.firstChild.style.width = pct.toFixed(0) + '%'; prog.lastChild.textContent = `Flying it... ${pct.toFixed(0)}%`; }
+      }, (u) => {
+        running = null; go.textContent = 'Check this flight'; prog.style.display = 'none';
+        if (u.state === 'done' && u.result) showResult(u.result);
+        else if (u.state === 'stopped') out.append(el('div', { class: 'ld-card' }, 'Stopped.'));
+      });
+      running = j.id;
+    } catch (e) { running = null; go.textContent = 'Check this flight'; prog.style.display = 'none'; }
+  });
+
+  const showResult = (r) => {
+    const p = r.withBallast || r.asWeighed;
+    const fx = (v, d = 1) => (v === null || v === undefined ? '-' : v.toFixed(d));
+    const big = [];
+    if (r.withBallast && r.hasBallast) {
+      const d = r.ballastSolvedG - r.ballastMatchedG;
+      const verb = Math.abs(d) < 0.5 ? 'Ballast is right' : d > 0 ? `Add ${d.toFixed(1)} g ballast` : `Remove ${(-d).toFixed(1)} g ballast`;
+      big.push(el('div', { class: 'ld-big' }, verb), el('div', { class: 'ld-hint' }, `${r.ballastMatchedG.toFixed(1)} g now -> ${r.ballastSolvedG.toFixed(1)} g total${r.cannotReach ? ' (limit reached)' : ''}`));
+    } else if (!r.hasBallast) big.push(el('div', { class: 'ld-big small' }, 'No ballast component in this rocket'));
+    const stat = (label, val, sub) => el('div', { class: 'ld-stat' }, el('span', { class: 'ld-label' }, label), el('b', {}, val), sub ? el('span', { class: 'ld-hint' }, sub) : null);
+    const grid = el('div', { class: 'ld-grid' },
+      stat('ARC score', `${fx(p.score)} +/- ${fx(p.scoreSd)}`, `10-90%: ${fx(p.scoreP10)} to ${fx(p.scoreP90)}`),
+      stat('Apogee', `${fx(p.apogeeFt, 0)} +/- ${fx(p.apogeeSdFt, 0)} ft`, `target ${r.targets.apogeeFt} ft`),
+      stat('Flight time', `${fx(p.timeS)} +/- ${fx(p.timeSdS)} s`, `${(100 * (p.inWindow || 0)).toFixed(0)}% inside ${r.targets.timeMinS}-${r.targets.timeMaxS} s`),
+      stat('Lands', p.driftM === null ? '-' : `${p.driftM.toFixed(0)} m ${p.driftBearing === null ? '' : compass(p.driftBearing)}`, p.driftM === null ? '' : `${(p.driftM / 0.3048).toFixed(0)} ft +/- ${(p.driftSdM / 0.3048).toFixed(0)}, bearing ${fx(p.driftBearing, 0)} deg`),
+      stat('Off the rail', `${fx(p.railSpeed)} m/s`, `${p.railSpeed === null ? '' : (p.railSpeed / 0.3048).toFixed(0) + ' ft/s'}`),
+      stat('Stability', `${fx(p.stability, 2)} cal`, 'at rail exit'));
+    const card = el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, `${r.rocket} at ${r.site}`), ...big, grid, driftArrow(p.driftBearing, r.windDir));
+    const checks = el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, 'Go / no-go'),
+      ...r.checks.map((c) => el('div', { class: 'ld-check ' + c.level }, el('i'), el('span', {}, c.text))));
+    const a = r.asWeighed;
+    const asIs = el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, 'As weighed (no ballast change)'),
+      el('div', { class: 'ld-hint' }, `ARC score ${fx(a.score)} +/- ${fx(a.scoreSd)}, apogee ${fx(a.apogeeFt, 0)} +/- ${fx(a.apogeeSdFt, 0)} ft, time ${fx(a.timeS)} +/- ${fx(a.timeSdS)} s`),
+      el('div', { class: 'ld-hint' }, `Model mass ${r.modelMassG.toFixed(1)} g${r.measuredMassG ? `, weighed ${r.measuredMassG.toFixed(1)} g` : ''}. Wind ${r.windAvg.toFixed(1)} m/s (gust ${r.windGust.toFixed(1)}) from ${compass(r.windDir)}, ${r.tempC.toFixed(1)} C. ${r.flights} flights each; +/- is one sd over gust draws and +/-10% wind.`));
+    out.append(card, checks, asIs);
+    out.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  drawSites(); showWind(); loadRockets();
+  const card = (title, ...kids) => el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, title), ...kids);
+  return el('div', { class: 'ld' },
+    card('Rocket', field('Rocket file', rocket), field('Weighed mass (g)', mass, 'Ready to fly: motor, eggs, wadding, everything. Leave blank to trust the file.')),
+    card('Conditions', siteBtns, el('button', { type: 'button', class: 'ld-btn', onclick: pullWeather }, 'Pull weather here'), wxStatus,
+      el('div', { class: 'ld-row' }, field('Wind (m/s)', wAvg), field('Gust (m/s)', wGust), field('From (deg)', wDir)), windLine,
+      el('div', { class: 'ld-row' }, field('Temp (C)', temp), field('Pressure (mbar)', press), field('Rail tilt (deg)', rod))),
+    card('Targets', el('div', { class: 'ld-row' }, field('Altitude (ft)', tFt), field('Time min (s)', tMin), field('Time max (s)', tMax)),
+      el('label', { class: 'ld-checkrow' }, solve, ' Find the ballast for the altitude target'), field('Accuracy', flights)),
+    go, prog, out);
+}
+
+function compass(deg) {
+  const n = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+  return n[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
+}
+
+/** Small compass: where it lands (blue) and where the wind comes from (grey). */
+function driftArrow(bearing, windFrom) {
+  if (bearing === null || bearing === undefined) return el('span');
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '-60 -60 120 120'); svg.setAttribute('class', 'ld-compass');
+  const add = (tag, a) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); svg.append(e); return e; };
+  add('circle', { r: 50, fill: 'none', stroke: '#b8cfe5', 'stroke-width': 2 });
+  for (const [t, x, y] of [['N', 0, -38], ['E', 40, 4], ['S', 0, 46], ['W', -40, 4]]) { const tx = add('text', { x, y, 'text-anchor': 'middle', 'font-size': 11, fill: '#7a8a99' }); tx.textContent = t; }
+  const line = (deg, len, color, w) => { const r = deg * Math.PI / 180; add('line', { x1: 0, y1: 0, x2: (len * Math.sin(r)).toFixed(1), y2: (-len * Math.cos(r)).toFixed(1), stroke: color, 'stroke-width': w, 'stroke-linecap': 'round' }); };
+  if (windFrom !== null && windFrom !== undefined) line(windFrom, 26, '#a0a0a0', 3);
+  line(bearing, 32, '#1f5fa8', 5);
+  add('circle', { r: 4, fill: '#333' });
+  return el('div', { class: 'ld-compasswrap' }, svg, el('span', { class: 'ld-hint' }, 'Blue: where it lands. Grey: wind from.'));
+}
+
+/** Phone mode: a narrow screen (or #launchday) gets just Launch Day, full width, without the desktop window around it. */
+function phoneMode() {
+  if (store.get('phone.off', false) && location.hash !== '#launchday') return false;
+  return location.hash === '#launchday' || window.matchMedia('(max-width: 760px)').matches;
+}
+function phoneShell() {
+  document.body.classList.add('phone');
+  document.documentElement.classList.add('phone');
+  const full = el('a', { href: '#', onclick: (e) => { e.preventDefault(); store.set('phone.off', true); location.hash = ''; location.reload(); } }, 'Full app');
+  const who = S.info.user ? el('span', {}, S.info.user, ' · ', el('a', { href: '/logout' }, 'Sign out')) : null;
+  document.body.append(el('div', { id: 'phone' }, el('div', { class: 'ph-bar' }, el('img', { src: '/icon.png', alt: '' }), el('b', {}, 'Launch Day'), el('span', { class: 'ph-sp' }), who, full), launchDayTab()));
+  setInterval(Jobs.poll, 1000);
+}
+
 let MainTabs = null;
 async function init() {
   S.info = await api('/api/info');
+  if (phoneMode()) { phoneShell(); return; }
   await library();
   menuBar();
   statusBar();
@@ -1738,6 +2157,7 @@ async function init() {
     ['Data Viewer', dataViewerTab()],
     ['CFD', cfdTab()],
     ['Fin Lab', finLabTab()],
+    ['Launch Day', launchDayTab()],
   ], { key: S.info.remote ? 'maintab.remote' : 'maintab', id: 'maintabs' });
   $('toppane').append(MainTabs);
   Log.start();

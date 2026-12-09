@@ -15,6 +15,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 public class FullFactorialSweep {
+    /** Rows of the leaderboard that get an ARC score +/- at the end of a run. */
+    static final int SPREAD_ROWS = 5;
+
 
     private static final long QUEUE_CAPACITY = 50_000;
     private static final int ROWS_PER_ROW_GROUP = 200_000;
@@ -184,7 +187,8 @@ public class FullFactorialSweep {
 
         long processed = 0;
         long meetsBoth = 0;
-        TopNLeaderboard leaderboard = new TopNLeaderboard(10);
+        TopNLeaderboard leaderboard = new TopNLeaderboard(10).arcTargets(ArcScore.Targets.of(cfg.targetApogeeM,
+                cfg.targetTimeS - cfg.timeToleranceS, cfg.targetTimeS + cfg.timeToleranceS));
         RunningStats apogeeStats = new RunningStats();
         RunningStats timeStats = new RunningStats();
         RunningStats.Correlation corrWindApogee = new RunningStats.Correlation();
@@ -252,6 +256,16 @@ public class FullFactorialSweep {
         if (failure == null && workerFailure.get() != null) {
             Throwable t = workerFailure.get();
             failure = (t instanceof Exception) ? (Exception) t : new RuntimeException(t);
+        }
+        if (failure == null && !cancelled && !leaderboard.isEmpty() && !Thread.currentThread().isInterrupted()) {
+            // ARC score +/-: the best conditions flown again with other gust draws and a slightly different wind.
+            try {
+                SimRunner spreadRunner = new SimRunner(orkFile);
+                leaderboard.spreadPass(SPREAD_ROWS, ArcScore.DEFAULT_FLIGHTS, key -> (seed, scale) ->
+                        spreadRunner.run(ArcScore.scaled((EnvironmentPoint) key, scale), seed), leaderboardListener);
+            } catch (Exception e) {
+                System.out.println("ARC score spread skipped: " + e.getMessage());
+            }
         }
         boolean incomplete = failure != null || cancelled || processed < remaining;
         long safeResumeIndex = scheduler.safeResumeIndex();
@@ -366,7 +380,8 @@ public class FullFactorialSweep {
             double combinedErr = apogeeErrNorm + timeErrNorm;
             String detail = String.format("wind %.1f±%.1f m/s @%.0f°, turb %.1f%%, %.1f°C, %.0f mbar, rod %.0f°, %s",
                     vals[0], vals[1], vals[3], vals[2], vals[4], vals[5], vals[6], entry.site.label);
-            if (leaderboard.offer(combinedErr, r.apogeeM, r.flightTimeS, detail)) {
+            EnvironmentPoint rowEnv = new EnvironmentPoint(vals[0], vals[1], vals[2] / 100.0, vals[3], vals[4], vals[5], vals[6], entry.site);
+            if (leaderboard.offer(combinedErr, r.apogeeM, r.flightTimeS, detail, rowEnv)) {
                 leaderboardListener.onUpdate(leaderboard.snapshot());
             }
         }

@@ -77,7 +77,7 @@ public final class Jobs {
             synchronized (boards) {
                 for (var e : boards.entrySet()) {
                     List<Object> rows = new ArrayList<>();
-                    for (LeaderboardRow r : e.getValue()) rows.add(Json.map("rank", r.rank, "score", r.score, "apogeeM", r.apogeeM,
+                    for (LeaderboardRow r : e.getValue()) rows.add(Json.map("rank", r.rank, "score", r.score, "arc", r.arcText(), "arcSpread", !Double.isNaN(r.arcMean), "apogeeM", r.apogeeM,
                             "flightTimeS", r.flightTimeS, "detail", r.detail));
                     b.put(e.getKey(), rows);
                 }
@@ -134,6 +134,7 @@ public final class Jobs {
     static int estimateMb(String kind) {
         return switch (kind) {
             case "weather" -> 700;
+            case "launchday" -> 450;
             case "design" -> 450;
             case "cfd" -> 600;
             case "geometry", "report" -> 300;

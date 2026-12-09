@@ -166,6 +166,52 @@ public class RocketPreviewPanel extends JPanel {
         }
     }
 
+    /** What a browser needs to draw this preview itself (WebGL): triangles, classes, their unit and the captions. */
+    public static final class WebScene {
+        public final float[] xyz;
+        public final byte[] cls;
+        /** Multiply coordinates by this to get metres (the CAD model is in mm, the generated mesh in m). */
+        public final double toMetres;
+        public final boolean cad;
+        public final String caption, footer, warning;
+        public final RocketGeometryExtractor.Geometry geometry;
+        public final boolean showPointMasses;
+
+        WebScene(float[] xyz, byte[] cls, double toMetres, boolean cad, String caption, String footer, String warning,
+                 RocketGeometryExtractor.Geometry geometry, boolean showPointMasses) {
+            this.xyz = xyz;
+            this.cls = cls;
+            this.toMetres = toMetres;
+            this.cad = cad;
+            this.caption = caption;
+            this.footer = footer;
+            this.warning = warning;
+            this.geometry = geometry;
+            this.showPointMasses = showPointMasses;
+        }
+    }
+
+    /** The scene for a browser to draw (call on the EDT). Null geometry gives an empty scene. */
+    public WebScene webScene() {
+        if (geometry == null || geometry.totalLength <= 0) {
+            return new WebScene(new float[0], new byte[0], 1, false, "No rocket loaded yet.", "", null, null, showPointMasses);
+        }
+        String warn = geometry.skipped.isEmpty() ? null : "Not rendered (unsupported/unreadable): " + String.join(", ", geometry.skipped);
+        if (cadScene != null) {
+            return new WebScene(cadScene.xyz, cadScene.cls, 0.001, true, rocketName + "   (length " + String.format("%.0f", geometry.totalLength * 1000.0)
+                    + " mm, max diameter " + String.format("%.0f", geometry.maxRadius * 2000.0) + " mm, printed mass "
+                    + String.format("%.1f", PrintMaterial.current().printedMassG) + " g, " + PrintMaterial.current().label + ")",
+                    "ARC V2 CAD model. Drag to rotate, right-drag (or Shift-drag, or two fingers) to pan, wheel or pinch to zoom, "
+                            + "double-click to reset.", warn, geometry, showPointMasses);
+        }
+        CadModel.Flat f = MeshExporter.generatedFlat(geometry);
+        String footer = cadFallbackReason != null
+                ? "ARC V2 CAD model not shown because " + cadFallbackReason + ". Showing the generated schematic."
+                : "Generated schematic (body of revolution + flat fins). Drag to rotate, right-drag to pan, wheel to zoom.";
+        return new WebScene(f.xyz, f.cls, 1, false, rocketName + "   (length \u2248 " + String.format("%.2f", geometry.totalLength) + " m, "
+                + "max diameter \u2248 " + String.format("%.3f", geometry.maxRadius * 2) + " m)", footer, warn, geometry, showPointMasses);
+    }
+
     public void setGeometry(RocketGeometryExtractor.Geometry geometry, String rocketName) {
         this.geometry = geometry;
         this.rocketName = rocketName;

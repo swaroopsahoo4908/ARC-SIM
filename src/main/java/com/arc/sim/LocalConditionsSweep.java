@@ -7,6 +7,7 @@ import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.util.List;
 import java.util.Random;
 
 public class LocalConditionsSweep {
@@ -17,6 +18,8 @@ public class LocalConditionsSweep {
     private static final double PRESSURE_SPREAD_MBAR = 5.0;
     private static final double APOGEE_TOLERANCE_M = 0.1;
     private static final double TIME_TOLERANCE_S = 0.2;
+    /** ARC scores a 3 s duration window (2027: 37-40 s) around the time target. */
+    private static final double ARC_HALF_WINDOW_S = 1.5;
 
     public static File run(SimRunner runner, LaunchSite site,
                             double centerWindAvgMs, double windStdDevMs, double turbulencePct, double centerWindDirDeg,
@@ -27,7 +30,10 @@ public class LocalConditionsSweep {
         File outFile = OutputNaming.uniqueFile(orkFile, outDir, "localweather", "xlsx");
         Random rng = new Random();
         EtaTracker eta = new EtaTracker(sampleCount);
-        TopNLeaderboard leaderboard = new TopNLeaderboard(10);
+        ArcScore.Targets arc = ArcScore.Targets.of(targetApogeeM, targetTimeCenterS - ARC_HALF_WINDOW_S, targetTimeCenterS + ARC_HALF_WINDOW_S);
+        TopNLeaderboard leaderboard = new TopNLeaderboard(10).arcTargets(arc);
+        List<double[]> scored = new java.util.ArrayList<>();
+        int failedSamples = 0;
 
         double windLo = Math.max(0.0, centerWindAvgMs - WIND_SPREAD_SIGMA_MULT * windStdDevMs);
         double windHi = centerWindAvgMs + WIND_SPREAD_SIGMA_MULT * windStdDevMs;
@@ -77,7 +83,8 @@ public class LocalConditionsSweep {
                     double timeErrNorm = Math.abs(r.flightTimeS - targetTimeCenterS) / Math.max(TIME_TOLERANCE_S, 1e-9);
                     double combinedErr = apogeeErrNorm + timeErrNorm;
                     String detail = String.format("wind %.2f m/s @%.0f deg, %.1f C, %.0f mbar", windAvg, windDir, temp, pressure);
-                    if (leaderboard.offer(combinedErr, r.apogeeM, r.flightTimeS, detail)) {
+                    scored.add(new double[]{r.apogeeM, r.flightTimeS, arc.score(r.apogeeM, r.flightTimeS)});
+                    if (leaderboard.offer(combinedErr, r.apogeeM, r.flightTimeS, detail, env)) {
                         leaderboardListener.onUpdate(leaderboard.snapshot());
                     }
                 } else {
@@ -85,12 +92,18 @@ public class LocalConditionsSweep {
                     row.createCell(5).setCellValue(r.error == null ? "" : r.error);
                     apogees[i] = Double.NaN;
                     times[i] = Double.NaN;
+                    failedSamples++;
                 }
 
                 if (i % 100 == 0 || i == sampleCount - 1) {
                     listener.onProgress(i + 1, sampleCount, eta.etaSeconds(i + 1));
                 }
             }
+
+            ArcScore.Spread all = ArcScore.summarise(scored, failedSamples, arc);
+            System.out.println("Across today's weather (" + sampleCount + " samples): " + all);
+            leaderboard.spreadPass(5, ArcScore.DEFAULT_FLIGHTS, key -> (seed, scale) ->
+                    runner.run(ArcScore.scaled((EnvironmentPoint) key, scale), seed), leaderboardListener);
 
             writeSummarySheet(wb, sampleCount, meetsBothCount, apogees, times, targetApogeeM, targetTimeCenterS,
                     centerWindAvgMs, windStdDevMs, windLo, windHi);

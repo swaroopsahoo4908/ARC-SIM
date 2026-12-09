@@ -5,6 +5,8 @@ import com.arc.sim.PrintMaterial;
 import com.arc.sim.RocketGeometryExtractor;
 import com.arc.sim.RocketPreviewPanel;
 import com.arc.sim.lib.Json;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.imageio.ImageIO;
 import javax.swing.JComponent;
@@ -119,6 +121,65 @@ final class Views {
     static void setGeometry(String id, boolean pointMasses, RocketGeometryExtractor.Geometry g, String name) {
         RocketPreviewPanel p = preview(id, pointMasses);
         onEdt(() -> p.setGeometry(g, name));
+    }
+
+    /**
+     * A rocket preview as a mesh for the page to draw with WebGL, so turning and zooming cost no traffic: a small JSON
+     * header (captions, bounds, point masses) and the triangles quantised to 16 bits per coordinate. Null when the
+     * page already has this exact mesh ({@code have}). Layout: "AMSH", uint32 header length, header (padded to 4),
+     * int16 x 9 per triangle, uint8 class per triangle; little-endian.
+     */
+    static byte[] mesh(String id, java.util.Set<Long> have, long[] hashOut) {
+        View v = get(id);
+        RocketPreviewPanel.WebScene[] out = new RocketPreviewPanel.WebScene[1];
+        onEdt(() -> {
+            if (v.comp instanceof RocketPreviewPanel p) {
+                String now = MeshSource.useCad() + "|" + PrintMaterial.current();
+                if (!now.equals(v.settings)) {
+                    v.settings = now;
+                    p.refreshSettings();
+                }
+                out[0] = p.webScene();
+            }
+        });
+        RocketPreviewPanel.WebScene s = out[0];
+        if (s == null) throw new IllegalStateException("Not a rocket preview");
+        int n = s.cls.length;
+        float[] lo = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE}, hi = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+        for (int i = 0; i < s.xyz.length; i++) {
+            lo[i % 3] = Math.min(lo[i % 3], s.xyz[i]);
+            hi[i % 3] = Math.max(hi[i % 3], s.xyz[i]);
+        }
+        if (n == 0) {
+            lo = new float[]{0, 0, 0};
+            hi = new float[]{1, 1, 1};
+        }
+        List<Object> masses = new ArrayList<>();
+        if (s.geometry != null && s.showPointMasses) {
+            for (RocketGeometryExtractor.PointMassShape m : s.geometry.pointMasses) {
+                masses.add(com.arc.sim.lib.Json.map("x", m.xCenter, "label", m.label, "g", m.massKg * 1000));
+            }
+        }
+        Map<String, Object> head = com.arc.sim.lib.Json.map("n", n, "lo", List.of(lo[0], lo[1], lo[2]), "hi", List.of(hi[0], hi[1], hi[2]),
+                "toMetres", s.toMetres, "cad", s.cad, "caption", s.caption, "footer", s.footer, "warning", s.warning,
+                "masses", masses, "length", s.geometry == null ? 0 : s.geometry.totalLength,
+                "maxRadius", s.geometry == null ? 0 : s.geometry.maxRadius);
+        byte[] json = com.arc.sim.lib.Json.write(head).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        int pad = (4 - json.length % 4) % 4;
+        java.nio.ByteBuffer bb = java.nio.ByteBuffer.allocate(8 + json.length + pad + n * 18 + n).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        bb.put(new byte[]{'A', 'M', 'S', 'H'}).putInt(json.length).put(json);
+        for (int i = 0; i < pad; i++) bb.put((byte) ' ');
+        for (int i = 0; i < s.xyz.length; i++) {
+            int a = i % 3;
+            float span = Math.max(1e-9f, hi[a] - lo[a]);
+            bb.putShort((short) (Math.round((s.xyz[i] - lo[a]) / span * 65535.0) - 32768));
+        }
+        bb.put(s.cls);
+        byte[] bytes = bb.array();
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(bytes);
+        hashOut[0] = crc.getValue();
+        return have.contains(hashOut[0]) ? null : bytes;
     }
 
     /** Paints the view as a PNG, or returns null when the picture is the one the page already has ({@code have}). */

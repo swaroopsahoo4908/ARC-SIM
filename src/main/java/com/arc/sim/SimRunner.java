@@ -7,6 +7,9 @@ import info.openrocket.core.models.wind.MultiLevelPinkNoiseWindModel;
 import info.openrocket.core.models.wind.WindModel;
 import info.openrocket.core.models.wind.WindModelType;
 import info.openrocket.core.simulation.FlightData;
+import info.openrocket.core.simulation.FlightDataBranch;
+import info.openrocket.core.simulation.FlightDataType;
+import info.openrocket.core.simulation.FlightEvent;
 import info.openrocket.core.simulation.SimulationOptions;
 import info.openrocket.core.startup.OpenRocketCore;
 import info.openrocket.core.util.GeodeticComputationStrategy;
@@ -52,6 +55,11 @@ public class SimRunner {
         this.seed = seed;
     }
 
+    /** The current wind-noise seed, or null when every run draws fresh gusts. */
+    public Long seed() {
+        return seed;
+    }
+
     /** Go back to OpenRocket's behaviour: every run draws fresh random gusts. */
     public void clearSeed() {
         this.seed = null;
@@ -67,6 +75,96 @@ public class SimRunner {
     }
 
     public FlightResult run(int simulationIndex, EnvironmentPoint env) {
+        try {
+            FlightData data = simulate(simulationIndex, env);
+            return FlightResult.success(data.getMaxAltitude(), data.getFlightTime());
+        } catch (Exception e) {
+            return FlightResult.failure(e.getMessage());
+        }
+    }
+
+    /** What launch-day checks need beyond apogee and flight time. Lengths in m, speeds in m/s, angles in degrees. */
+    public static final class Details {
+        public final FlightResult result;
+        public final double railExitSpeed, stabilityAtRail, minStability, launchMassKg, maxSpeed, landingSpeed,
+                driftM, driftBearingDeg, deployAltitudeM;
+        /** Speed when the parachute comes out, and the motor delay that would put it at apogee. */
+        public double deploySpeed = Double.NaN, optimumDelayS = Double.NaN;
+
+        Details(FlightResult result, double railExitSpeed, double stabilityAtRail, double minStability, double launchMassKg,
+                double maxSpeed, double landingSpeed, double driftM, double driftBearingDeg, double deployAltitudeM) {
+            this.result = result;
+            this.railExitSpeed = railExitSpeed;
+            this.stabilityAtRail = stabilityAtRail;
+            this.minStability = minStability;
+            this.launchMassKg = launchMassKg;
+            this.maxSpeed = maxSpeed;
+            this.landingSpeed = landingSpeed;
+            this.driftM = driftM;
+            this.driftBearingDeg = driftBearingDeg;
+            this.deployAltitudeM = deployAltitudeM;
+        }
+    }
+
+    /** Below this airspeed the stability margin isn't counted toward the minimum. */
+    private static final double MIN_SPEED_FOR_STABILITY = 15.0;
+
+    /** One flight with the launch-day numbers read off OpenRocket's flight data (main branch). */
+    public Details runDetailed(EnvironmentPoint env, long seed) {
+        setSeed(seed);
+        FlightData data;
+        try {
+            data = simulate(0, env);
+        } catch (Exception e) {
+            return new Details(FlightResult.failure(e.getMessage()), Double.NaN, Double.NaN, Double.NaN, Double.NaN,
+                    Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN);
+        }
+        FlightDataBranch b = data.getBranch(0);
+        FlightEvent rail = b.getFirstEvent(FlightEvent.Type.LAUNCHROD);
+        FlightEvent apogee = b.getFirstEvent(FlightEvent.Type.APOGEE);
+        FlightEvent deploy = b.getFirstEvent(FlightEvent.Type.RECOVERY_DEVICE_DEPLOYMENT);
+        java.util.List<Double> stab = b.get(FlightDataType.TYPE_STABILITY);
+        java.util.List<Double> time = b.get(FlightDataType.TYPE_TIME);
+        java.util.List<Double> alt = b.get(FlightDataType.TYPE_ALTITUDE);
+        java.util.List<Double> speed = b.get(FlightDataType.TYPE_VELOCITY_TOTAL);
+        java.util.List<Double> aoa = b.get(FlightDataType.TYPE_AOA);
+        int railIdx = rail == null ? 0 : Math.max(0, b.getDataIndexOfTime(rail.getTime()));
+        // Stability counts from the rail to apogee or the parachute, whichever comes first.
+        double tEnd = Math.min(apogee != null ? apogee.getTime() : Double.MAX_VALUE, deploy != null ? deploy.getTime() : Double.MAX_VALUE);
+        double atRail = Double.NaN, min = Double.NaN;
+        if (stab != null && time != null) {
+            for (int i = railIdx; i < stab.size() && i < time.size() && time.get(i) <= tEnd; i++) {
+                Double v = stab.get(i);
+                if (v == null || v.isNaN() || v.isInfinite()) continue;
+                // No angle of attack means the airframe isn't flying nose-first (under the parachute): stability is stale.
+                Double a = aoa == null || i >= aoa.size() ? null : aoa.get(i);
+                if (aoa != null && (a == null || a.isNaN())) continue;
+                if (Double.isNaN(atRail)) atRail = v;
+                // Near apogee the rocket is too slow for a stability margin to mean anything; count only real flight.
+                Double sp = speed == null || i >= speed.size() ? null : speed.get(i);
+                if (sp != null && sp >= MIN_SPEED_FOR_STABILITY) min = Double.isNaN(min) ? v : Math.min(min, v);
+            }
+        }
+        double deployAlt = Double.NaN;
+        if (deploy != null && alt != null) {
+            int i = b.getDataIndexOfTime(deploy.getTime());
+            if (i >= 0 && i < alt.size()) deployAlt = alt.get(i);
+        }
+        double mass = b.getLength() > 0 ? nz(b.getByIndex(FlightDataType.TYPE_MASS, 0)) : Double.NaN;
+        double bearing = Math.toDegrees(b.getLast(FlightDataType.TYPE_POSITION_DIRECTION));
+        if (!Double.isNaN(bearing)) bearing = (bearing % 360 + 360) % 360; // OpenRocket gives it as a compass bearing (0 = north)
+        Details d = new Details(FlightResult.success(data.getMaxAltitude(), data.getFlightTime()), data.getLaunchRodVelocity(), atRail, min,
+                mass, data.getMaxVelocity(), data.getGroundHitVelocity(), b.getLast(FlightDataType.TYPE_POSITION_XY), bearing, deployAlt);
+        d.deploySpeed = data.getDeploymentVelocity();
+        d.optimumDelayS = data.getOptimumDelay();
+        return d;
+    }
+
+    private static double nz(Double d) {
+        return d == null ? Double.NaN : d;
+    }
+
+    private FlightData simulate(int simulationIndex, EnvironmentPoint env) throws Exception {
         Simulation sim = document.getSimulation(simulationIndex);
         SimulationOptions opt = sim.getOptions();
 
@@ -94,15 +192,8 @@ public class SimRunner {
         }
         applyWindShearProfile(opt, env, seed);
 
-        try {
-            sim.simulate();
-            FlightData data = sim.getSimulatedData();
-            double apogee = data.getMaxAltitude();
-            double flightTime = data.getFlightTime();
-            return FlightResult.success(apogee, flightTime);
-        } catch (Exception e) {
-            return FlightResult.failure(e.getMessage());
-        }
+        sim.simulate();
+        return sim.getSimulatedData();
     }
 
     private static void applyWindShearProfile(SimulationOptions opt, EnvironmentPoint env, Long seed) {
