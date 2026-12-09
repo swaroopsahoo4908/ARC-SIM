@@ -232,11 +232,27 @@ public final class WebServer {
     }
 
     /**
-     * Turns the public address off but keeps browser mode on this computer: closes ngrok, signs every web user out
-     * and stops their jobs.
+     * Fixed public address through a Cloudflare named tunnel on a domain you control (a free one works, e.g.
+     * {@code arcsim.dpdns.org}): no data cap and no warning page. Set up once with {@link CloudflareSetup}. Same
+     * rules as {@link #startNgrok}: Arc-Sim stays on 127.0.0.1 and visitors sign in with the password.
+     */
+    public static synchronized String startCloudflareFixed(int port, String tunnel, String hostname) throws Exception {
+        boolean lan = running != null && running.lan;
+        start(port, lan, true);
+        String url = Tunnel.start(port(), tunnel, hostname, null);
+        String link = Access.hasPassword() ? url + "/" : url + "/?key=" + currentShareKey();
+        System.out.println("Fixed public address (Cloudflare): " + link
+                + (Access.hasPassword() ? "  (password protected)" : "  (set a password to share the plain address)"));
+        return link;
+    }
+
+    /**
+     * Turns the public address off but keeps browser mode on this computer: closes ngrok and the Cloudflare tunnel,
+     * signs every web user out and stops their jobs.
      */
     public static synchronized void stopHosting() {
         Ngrok.stop();
+        Tunnel.stop();
         Jobs.cancelRemote();
         Users.clear();
     }

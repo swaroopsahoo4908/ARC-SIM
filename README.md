@@ -312,6 +312,18 @@ The *Hosting* tab (also *File > Hosting...*) runs the ngrok address from inside 
 - Stopping hosting signs everyone out and stops their jobs; browser mode on this Mac stays on.
 - ngrok needs the internet, so the site is down whenever the Mac is offline.
 
+#### Through Cloudflare instead of ngrok (no data cap)
+
+ngrok's free plan stops at 1 GB of data a month. A Cloudflare named tunnel has no data cap and no warning page, but needs a domain whose DNS is on Cloudflare. A free one works:
+
+1. Register a name at [DigitalPlat FreeDomain](https://domain.digitalplat.org), for example `arcsim.dpdns.org`.
+2. At [dash.cloudflare.com](https://dash.cloudflare.com) add it as a site on the Free plan. Cloudflare shows two nameservers.
+3. In the DigitalPlat dashboard set the domain's nameservers to those two, and wait until Cloudflare marks the site active (minutes to a few hours).
+4. On the Hosting tab pick *Through: Cloudflare*, enter the hostname, and press *Set Up Cloudflare...*. It installs `cloudflared` with Homebrew if it's missing, runs `cloudflared tunnel login` (your browser opens: sign in and pick the domain), creates the tunnel (`arcsim` unless you rename it) and points the hostname at it (`cloudflared tunnel route dns`). The Log shows each step; running it again skips what's done.
+5. *Start Hosting*. The address is `https://<hostname>/`, same every time, with the same password and user IDs as ngrok.
+
+Cloudflare keeps the sign-in and tunnel credentials in `~/.cloudflared/` (`cert.pem`, `<tunnel id>.json`), not in the Arc-Sim folder. The menu bar's *Host Through* switches between ngrok and Cloudflare while hosting is off. From Terminal: `java -jar ArcSim.jar web --public --tunnel arcsim --hostname arcsim.dpdns.org`.
+
 ### Fixed address with a password (Tailscale Funnel)
 
 Same `https://<mac-name>.<tailnet>.ts.net` address every time, no domain needed, free. Visitors open it, see a sign-in page and type the Arc-Sim password; they don't need Tailscale.

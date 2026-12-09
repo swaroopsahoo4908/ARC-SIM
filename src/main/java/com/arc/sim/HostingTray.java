@@ -81,7 +81,7 @@ final class HostingTray {
             dotShown = on;
         }
         List<Map<String, Object>> users = Users.list();
-        StringBuilder sig = new StringBuilder().append(on).append(Hosting.isStarting()).append(Hosting.link())
+        StringBuilder sig = new StringBuilder().append(on).append(Hosting.isStarting()).append(Hosting.link()).append(Hosting.provider()).append(Hosting.cloudflareReady())
                 .append(CpuLimit.webCores()).append(Jobs.memoryBudgetMb());
         for (Map<String, Object> u : users) sig.append('|').append(u.get("id")).append(u.get("connected"));
         int running = 0, queued = 0;
@@ -94,8 +94,9 @@ final class HostingTray {
         if (sig.toString().equals(shown)) return;
         shown = sig.toString();
 
-        String summary = Hosting.isStarting() ? "Starting ngrok..."
-                : on ? "Hosting: " + Users.connectedCount() + " connected" : "Not hosting";
+        String summary = Hosting.isStarting() ? "Starting " + Hosting.providerName(Hosting.provider()) + "..."
+                : on ? "Hosting via " + Hosting.providerName(Hosting.active()) + ": " + Users.connectedCount() + " connected"
+                : "Not hosting";
         icon.setToolTip("Arc-Sim. " + summary);
 
         PopupMenu m = new PopupMenu();
@@ -114,6 +115,16 @@ final class HostingTray {
             });
             start.setEnabled(!Hosting.isStarting());
             m.add(start);
+        }
+        if (!on && !Hosting.isStarting()) {
+            Menu via = new Menu("Host Through");
+            for (Hosting.Provider p : Hosting.Provider.values()) {
+                CheckboxMenuItem c = new CheckboxMenuItem(Hosting.providerName(p)
+                        + (p == Hosting.Provider.CLOUDFLARE && !Hosting.cloudflareReady() ? " (not set up)" : ""), p == Hosting.provider());
+                c.addItemListener(e -> SwingUtilities.invokeLater(() -> Hosting.setProvider(p)));
+                via.add(c);
+            }
+            m.add(via);
         }
         m.addSeparator();
 

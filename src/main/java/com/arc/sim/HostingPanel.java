@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 
 /**
- * The Hosting tab: the public ngrok address, how much of this Mac the web version may use, who is signed in, and
+ * The Hosting tab: the public address (ngrok or a Cloudflare tunnel), how much of this Mac the web version may use, who is signed in, and
  * every web job, which the host can reorder, cancel, or end by kicking its user.
  */
 public final class HostingPanel extends JPanel {
@@ -27,6 +27,13 @@ public final class HostingPanel extends JPanel {
     private final JButton startStop = new JButton("Start Hosting");
     private final JButton copy = new JButton("Copy Link");
     private final JButton open = new JButton("Open");
+    private final JRadioButton viaNgrok = new JRadioButton("ngrok");
+    private final JRadioButton viaCloudflare = new JRadioButton("Cloudflare");
+    private final JTextField cfHost = new JTextField(Hosting.cfHostname(), 18);
+    private final JTextField cfTunnel = new JTextField(Hosting.cfTunnel(), 8);
+    private final JButton cfSetUp = new JButton("Set Up Cloudflare...");
+    private final JLabel cfStatus = new JLabel(" ");
+    private final JPanel cfBox = new JPanel();
     private final JSpinner cores = new JSpinner(new SpinnerNumberModel(CpuLimit.webCores(), 1, CpuLimit.TOTAL, 1));
     private final JSpinner memory;
     private final JLabel memoryNote = new JLabel();
@@ -91,6 +98,50 @@ public final class HostingPanel extends JPanel {
         buttons.add(open);
         JPanel buttons2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         buttons2.add(password);
+
+        ButtonGroup via = new ButtonGroup();
+        via.add(viaNgrok);
+        via.add(viaCloudflare);
+        (Hosting.provider() == Hosting.Provider.CLOUDFLARE ? viaCloudflare : viaNgrok).setSelected(true);
+        viaNgrok.addActionListener(e -> Hosting.setProvider(Hosting.Provider.NGROK));
+        viaCloudflare.addActionListener(e -> Hosting.setProvider(Hosting.Provider.CLOUDFLARE));
+        JPanel viaRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        viaRow.add(new JLabel("Through:"));
+        viaRow.add(viaNgrok);
+        viaRow.add(viaCloudflare);
+        viaNgrok.setToolTipText("Free plan: 1 GB of data a month, warning page on first visit, *.ngrok-free.dev address");
+        viaCloudflare.setToolTipText("Free: no data cap, no warning page; needs a domain on Cloudflare (a free one works)");
+        JLabel viaNote = note("<html>ngrok: 1 GB a month free. Cloudflare: no data cap, needs a domain on Cloudflare "
+                + "(a free one works).</html>");
+
+        cfBox.setLayout(new BoxLayout(cfBox, BoxLayout.Y_AXIS));
+        JPanel cfRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        cfRow.add(new JLabel("Hostname:"));
+        cfRow.add(cfHost);
+        cfRow.add(new JLabel("Tunnel:"));
+        cfRow.add(cfTunnel);
+        cfHost.setToolTipText("Your domain on Cloudflare, e.g. arcsim.dpdns.org (free from DigitalPlat FreeDomain)");
+        cfTunnel.setToolTipText("Name of the Cloudflare tunnel to create or reuse");
+        java.awt.event.FocusAdapter saveCf = new java.awt.event.FocusAdapter() {
+            @Override
+            public void focusLost(java.awt.event.FocusEvent e) {
+                Hosting.setCloudflare(cfTunnel.getText(), cfHost.getText());
+            }
+        };
+        cfHost.addFocusListener(saveCf);
+        cfTunnel.addFocusListener(saveCf);
+        cfSetUp.setToolTipText("Installs cloudflared if needed, signs in to Cloudflare in your browser, creates the tunnel "
+                + "and points the hostname at it. Safe to run again.");
+        cfSetUp.addActionListener(e -> setUpCloudflare());
+        JPanel cfRow2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        cfRow2.add(cfSetUp);
+        cfRow2.add(cfStatus);
+        cfBox.add(cfRow);
+        cfBox.add(cfRow2);
+
+        p.add(viaRow);
+        p.add(row(viaNote));
+        p.add(cfBox);
         p.add(row(status));
         p.add(row(linkField));
         p.add(buttons);
@@ -98,6 +149,35 @@ public final class HostingPanel extends JPanel {
         p.add(row(note("<html>Visitors pick a user ID on the sign-in page and enter your password. Each ID gets its own "
                 + "folder (OpenRocket/Web Users/&lt;ID&gt;), rockets, jobs and log.</html>")));
         return p;
+    }
+
+    private void setUpCloudflare() {
+        if (com.arc.sim.web.CloudflareSetup.cleanHost(cfHost.getText()) == null) {
+            JOptionPane.showMessageDialog(this, "<html>Enter the hostname first, e.g. <tt>arcsim.dpdns.org</tt>.<br><br>"
+                    + "No domain yet? A free one works:<br>1. Register one at domain.digitalplat.org (e.g. arcsim.dpdns.org).<br>"
+                    + "2. At dash.cloudflare.com add it as a site (Free plan) and note the two nameservers Cloudflare gives you.<br>"
+                    + "3. Put those nameservers on the domain in the DigitalPlat dashboard and wait until Cloudflare says it's active.<br>"
+                    + "4. Come back, enter the hostname here and press Set Up Cloudflare.</html>", "Cloudflare", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        if (Hosting.isOn()) {
+            JOptionPane.showMessageDialog(this, "Stop hosting first.", "Cloudflare", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        Hosting.setProvider(Hosting.Provider.CLOUDFLARE);
+        viaCloudflare.setSelected(true);
+        String host = cfHost.getText(), tunnel = cfTunnel.getText();
+        new Thread(() -> {
+            try {
+                Hosting.setUpCloudflare(tunnel, host, line -> System.out.println(line));
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, "Cloudflare is set up. Press Start Hosting "
+                        + "to put Arc-Sim on https://" + Hosting.cfHostname() + "/", "Cloudflare", JOptionPane.INFORMATION_MESSAGE));
+            } catch (Exception ex) {
+                System.out.println("Cloudflare setup stopped: " + ex.getMessage());
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, ex.getMessage(), "Cloudflare",
+                        JOptionPane.ERROR_MESSAGE));
+            }
+        }, "cloudflare-setup").start();
     }
 
     private void toggleHosting() {
@@ -110,9 +190,14 @@ public final class HostingPanel extends JPanel {
         startHosting(this, askPassword);
     }
 
-    /** Shared by the tab and the menu bar icon: checks ngrok and the password, then starts in the background. */
+    /** Shared by the tab and the menu bar icon: checks the provider and the password, then starts in the background. */
     static void startHosting(Component parent, BooleanSupplier askPassword) {
-        if (!Hosting.ngrokInstalled()) {
+        if (Hosting.provider() == Hosting.Provider.CLOUDFLARE && !Hosting.cloudflareReady()) {
+            JOptionPane.showMessageDialog(parent, "Cloudflare isn't set up on this Mac yet. On the Hosting tab, enter your "
+                    + "hostname and press Set Up Cloudflare.", "Hosting", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        if (Hosting.provider() == Hosting.Provider.NGROK && !Hosting.ngrokInstalled()) {
             JOptionPane.showMessageDialog(parent, "<html>Hosting goes through ngrok (free account, address like "
                     + "abc123.ngrok-free.dev).<br><br>1. Sign up at ngrok.com and copy your authtoken from the dashboard.<br>"
                     + "2. In Terminal: <tt>brew install ngrok</tt><br>3. Then: <tt>ngrok config add-authtoken &lt;your token&gt;</tt><br>"
@@ -299,10 +384,19 @@ public final class HostingPanel extends JPanel {
         try {
             boolean on = Hosting.isOn();
             String err = Hosting.lastError();
-            status.setText(Hosting.isStarting() ? "Starting ngrok..."
+            boolean cf = Hosting.provider() == Hosting.Provider.CLOUDFLARE;
+            cfBox.setVisible(cf);
+            viaNgrok.setEnabled(!on && !Hosting.isStarting());
+            viaCloudflare.setEnabled(!on && !Hosting.isStarting());
+            cfSetUp.setEnabled(!on && !Hosting.isSettingUp());
+            cfStatus.setText(Hosting.isSettingUp() ? "Setting up... (see the Log)"
+                    : Hosting.cloudflareReady() ? "Ready" : "Not set up yet");
+            String via = Hosting.providerName(Hosting.provider());
+            status.setText(Hosting.isStarting() ? "Starting " + via + "..."
                     : on ? "Hosting. " + Users.connectedCount() + " connected."
                     : err != null ? "<html>Not hosting. <font color='#b01c2e'>" + err + "</font></html>"
-                    : Hosting.ngrokInstalled() ? "Not hosting." : "Not hosting. ngrok is not installed yet.");
+                    : Hosting.providerReady() ? "Not hosting."
+                    : cf ? "Not hosting. Cloudflare isn't set up yet." : "Not hosting. ngrok is not installed yet.");
             linkField.setText(on ? Hosting.link() : "");
             startStop.setText(on ? "Stop Hosting" : "Start Hosting");
             startStop.setEnabled(!Hosting.isStarting());

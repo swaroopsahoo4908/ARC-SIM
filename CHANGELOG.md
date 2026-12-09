@@ -4,6 +4,7 @@
 
 ### Added
 - Hosting from the app: a *Hosting* tab and *File > Hosting...* start and stop the ngrok address inside ArcSim.app (no separate Java process), plus a menu bar icon (`HostingTray`, green dot while hosting) with start/stop, copy/open link, web CPU cores, users with kick/block, web job counts, show window and quit. While hosting, closing the window keeps Arc-Sim in the menu bar; the Dock icon brings it back. Options: start hosting at launch, hide the Dock icon (`hosting.menuBarOnly`, `-Dapple.awt.UIElement=true`), keep the Mac awake (`caffeinate -i -w`), open in the background at login (LaunchAgent running `open -g -a ArcSim.app --args --background`).
+- Hosting through Cloudflare: *Through: ngrok / Cloudflare* on the Hosting tab and *Host Through* in the menu bar. *Set Up Cloudflare...* (`CloudflareSetup`) installs cloudflared with Homebrew if needed, signs in (`cloudflared tunnel login`), creates or reuses the tunnel, writes missing credentials (`tunnel token --cred-file`) and routes the hostname (`tunnel route dns --overwrite-dns`); steps already done are skipped. No data cap, unlike ngrok's 1 GB a month; works with a free DigitalPlat domain. `CloudflareSetupTest` (3 tests, stand-in cloudflared).
 - Web budgets: web jobs share a thread budget of *n* cores (`CpuLimit.webCores`, default half, saved as `hosting.webCores`) and a memory budget (default 4 GB, `hosting.webMemoryGb`) with per-kind estimates; queued jobs start highest priority first, then oldest. The launchers set `-Xmx` to the web budget + 3 GB (at most 3/4 of RAM) and pass arguments through.
 - Users: the sign-in page asks for a user ID (`Users`); each ID gets a session cookie, its own folder `OpenRocket/Web Users/<ID>/`, its own rockets, panels, jobs (3 at most) and log. The host sees ID, connection, current tab, address and jobs, and can kick (sign out and stop jobs) or block (ID and addresses). Programs can send `X-ArcSim-Key` with `X-ArcSim-User`. The page shows *Signed in as* with *Sign Out* and returns to the sign-in page when kicked.
 - Shared links leave out the multi-hour runs: Engine 1 (tab and API), Live Launch, the 2D/3D finite-volume solvers and the Fin Lab 3D model. The host's own browser keeps them. `WebUsersTest` (7 tests).
@@ -27,6 +28,7 @@
 - Fin meshes take the fin thickness from the .ork (the V2 airfoil fin is scaled from its 2.66 mm; the generated plate used a fixed 3 mm).
 
 ### Fixed
+- A web job cancelled (or its user kicked) in the instant after it was handed to the executor but before it began stayed "running" forever and held a web core; it's now taken back and marked stopped.
 - Browser mode used to trust any request from this computer, so a tunnel or proxy running here would have exposed it without a check; those requests now count as remote.
 - Generated nose-cone tip triangles were wound inside-out, and the generated fin plate had mixed winding, so their normals and volumes were wrong in STL/OBJ exports.
 

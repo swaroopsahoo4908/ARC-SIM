@@ -1,6 +1,8 @@
 package com.arc.sim;
 
+import com.arc.sim.web.CloudflareSetup;
 import com.arc.sim.web.Ngrok;
+import com.arc.sim.web.Tunnel;
 import com.arc.sim.web.WebServer;
 
 import java.io.File;
@@ -20,18 +22,97 @@ public final class Hosting {
     public static final String KEEP_IN_MENU_BAR = "hosting.keepInMenuBar";
     public static final String MENU_BAR_ONLY = "hosting.menuBarOnly";
     public static final String KEEP_AWAKE = "hosting.keepAwake";
+    /** "ngrok" (default) or "cloudflare". */
+    public static final String PROVIDER = "hosting.provider";
+    public static final String CF_TUNNEL = "hosting.cfTunnel";
+    public static final String CF_HOSTNAME = "hosting.cfHostname";
+    public static final String CF_TUNNEL_ID = "hosting.cfTunnelId";
+
+    public enum Provider { NGROK, CLOUDFLARE }
 
     private static final List<Runnable> listeners = new CopyOnWriteArrayList<>();
     private static volatile String link;
     private static volatile String lastError;
     private static volatile boolean starting;
+    private static volatile boolean settingUp;
+    /** Which service the running address goes through, null when not hosting. */
+    private static volatile Provider active;
     private static Process caffeinate;
 
     private Hosting() {
     }
 
     public static boolean isOn() {
-        return Ngrok.isRunning();
+        Provider a = active;
+        return a == Provider.NGROK ? Ngrok.isRunning() : a == Provider.CLOUDFLARE && Tunnel.isRunning();
+    }
+
+    public static Provider provider() {
+        return "cloudflare".equalsIgnoreCase(AppConfig.get().getField(PROVIDER, "ngrok")) ? Provider.CLOUDFLARE : Provider.NGROK;
+    }
+
+    public static void setProvider(Provider p) {
+        AppConfig.get().setField(PROVIDER, p == Provider.CLOUDFLARE ? "cloudflare" : "ngrok");
+        AppConfig.get().save();
+        changed();
+    }
+
+    /** The provider currently carrying the address (may differ from {@link #provider()} until a restart). */
+    public static Provider active() {
+        return isOn() ? active : null;
+    }
+
+    public static String providerName(Provider p) {
+        return p == Provider.CLOUDFLARE ? "Cloudflare" : "ngrok";
+    }
+
+    public static String cfTunnel() {
+        String t = AppConfig.get().getField(CF_TUNNEL, "arcsim");
+        return t == null || t.isBlank() ? "arcsim" : t.trim();
+    }
+
+    public static String cfHostname() {
+        return AppConfig.get().getField(CF_HOSTNAME, "").trim();
+    }
+
+    public static void setCloudflare(String tunnel, String hostname) {
+        AppConfig.get().setField(CF_TUNNEL, tunnel == null || tunnel.isBlank() ? "arcsim" : tunnel.trim());
+        AppConfig.get().setField(CF_HOSTNAME, hostname == null ? "" : hostname.trim());
+        AppConfig.get().save();
+        changed();
+    }
+
+    /** True once the Cloudflare tunnel is set up on this Mac (cloudflared, sign-in, tunnel credentials). */
+    public static boolean cloudflareReady() {
+        return CloudflareSetup.ready(AppConfig.get().getField(CF_TUNNEL_ID, "")) && CloudflareSetup.cleanHost(cfHostname()) != null;
+    }
+
+    public static boolean isSettingUp() {
+        return settingUp;
+    }
+
+    /**
+     * Runs the one-time Cloudflare setup (blocking; sign-in waits for the browser). Saves the tunnel and hostname
+     * first so a failed run keeps what was typed.
+     */
+    public static void setUpCloudflare(String tunnel, String hostname, java.util.function.Consumer<String> log) throws Exception {
+        setCloudflare(tunnel, hostname);
+        settingUp = true;
+        changed();
+        try {
+            String id = CloudflareSetup.run(cfTunnel(), cfHostname(), log);
+            AppConfig.get().setField(CF_TUNNEL_ID, id);
+            AppConfig.get().setField(CF_HOSTNAME, CloudflareSetup.cleanHost(cfHostname()));
+            AppConfig.get().save();
+        } finally {
+            settingUp = false;
+            changed();
+        }
+    }
+
+    /** Whether the chosen provider can start right now without setup. */
+    public static boolean providerReady() {
+        return provider() == Provider.CLOUDFLARE ? cloudflareReady() : ngrokInstalled();
     }
 
     public static boolean isStarting() {
@@ -59,7 +140,14 @@ public final class Hosting {
         lastError = null;
         changed();
         try {
-            link = WebServer.startNgrok(WebServer.DEFAULT_PORT);
+            Provider p = provider();
+            if (p == Provider.CLOUDFLARE) {
+                if (!cloudflareReady()) throw new IllegalStateException("Set up Cloudflare first (Hosting tab).");
+                link = WebServer.startCloudflareFixed(WebServer.DEFAULT_PORT, cfTunnel(), cfHostname());
+            } else {
+                link = WebServer.startNgrok(WebServer.DEFAULT_PORT);
+            }
+            active = p;
             if (bool(KEEP_AWAKE, true)) keepAwake(true);
             System.out.println("Hosting on " + link);
             return link;
@@ -88,6 +176,7 @@ public final class Hosting {
         WebServer.stopHosting();
         keepAwake(false);
         link = null;
+        active = null;
         System.out.println("Hosting stopped.");
         changed();
     }

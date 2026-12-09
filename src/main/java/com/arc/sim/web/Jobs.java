@@ -53,6 +53,8 @@ public final class Jobs {
         volatile Object result;
         volatile String error;
         volatile boolean cancelRequested;
+        /** Set when run() actually begins; until then a cancel can take the job back from the executor. */
+        volatile boolean began;
         volatile Future<?> future;
         volatile int threads;
         final Map<String, List<LeaderboardRow>> boards = new LinkedHashMap<>();
@@ -214,6 +216,7 @@ public final class Jobs {
     }
 
     private static void run(Job j, Work work) {
+        j.began = true;
         if (j.cancelRequested || work == null) {
             j.state = "stopped";
             j.endedAt = System.currentTimeMillis();
@@ -287,6 +290,16 @@ public final class Jobs {
             }
             if (j.state.equals("running")) {
                 j.cancelRequested = true;
+                // Handed to the executor but not begun: take it back, or it would sit as "running" holding a core.
+                if (!j.began && j.future != null && j.future.cancel(false)) {
+                    j.state = "stopped";
+                    j.error = "cancelled before it started";
+                    j.endedAt = System.currentTimeMillis();
+                    say(j, ">>> Cancelled before starting: " + j.name);
+                    pump();
+                    changed();
+                    return true;
+                }
                 if (j.future != null) j.future.cancel(true);
                 say(j, "Cancel requested for " + j.name + " -- stopping at the next safe checkpoint...");
                 changed();

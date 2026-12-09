@@ -2045,11 +2045,12 @@ public class ArcSimGui extends JFrame {
     /** Starts hosting at launch when asked to (setting or login item) and it can start without questions. */
     private void maybeStartHosting() {
         if (!(background || Hosting.bool(Hosting.AUTO_START, false))) return;
-        if (Hosting.ngrokInstalled() && com.arc.sim.web.WebServer.hasPassword()) {
+        if (Hosting.providerReady() && com.arc.sim.web.WebServer.hasPassword()) {
             appendLog("Starting hosting...\n");
             Hosting.startAsync();
         } else if (background) {
-            appendLog("Hosting did not start at login: " + (Hosting.ngrokInstalled() ? "no access password set." : "ngrok is not installed.") + "\n");
+            appendLog("Hosting did not start at login: " + (Hosting.providerReady() ? "no access password set."
+                    : Hosting.provider() == Hosting.Provider.CLOUDFLARE ? "Cloudflare isn't set up." : "ngrok is not installed.") + "\n");
         }
     }
 
@@ -2086,7 +2087,7 @@ public class ArcSimGui extends JFrame {
         JMenuItem exitItem = new JMenuItem("Exit");
         exitItem.addActionListener(e -> quit());
         JMenuItem hostingItem = new JMenuItem("Hosting...");
-        hostingItem.setToolTipText("Host the web version through ngrok, see who is on it, and manage their jobs");
+        hostingItem.setToolTipText("Host the web version through ngrok or Cloudflare, see who is on it, and manage their jobs");
         hostingItem.addActionListener(e -> showHostingTab());
         fileMenu.add(prefsItem);
         fileMenu.add(webItem);
