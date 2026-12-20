@@ -5,7 +5,7 @@ package com.arc.sim.cfd;
  * cell fields in single precision. It holds about a tenth of the solver's memory, so the solver and its face arrays
  * can be released once a run ends.
  */
-public final class Field3D {
+public final class Field3D implements java.io.Serializable {
 
     public final AxiMesh meridian;
     public final int ni, nj, nk;

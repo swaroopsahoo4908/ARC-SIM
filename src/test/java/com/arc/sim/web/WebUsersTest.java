@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Hosting: every visitor signs in with a user ID and gets their own folder, jobs and log; the host can kick or block
- * them and reorder their jobs; the multi-hour runs (Engine 1, Live Launch) stay off shared links.
+ * them and reorder their jobs; the multi-hour runs (Live Launch) stay off shared links and Engine 1 is off the website.
  */
 class WebUsersTest {
 
@@ -172,10 +172,14 @@ class WebUsersTest {
         assertNotNull(WebServer.heavyWork("CFD finite volume (rocket)"));
         assertNotNull(WebServer.heavyWork("Live launch: ARC V2"));
         assertNull(WebServer.heavyWork("CFD fast analysis"));
-        // The host's own browser keeps Engine 1.
+        // Engine 1 is off the website for the host too: it stays in the Arc-Sim app.
         HttpResponse<String> local = http.send(HttpRequest.newBuilder(URI.create(base + "api/gridconfig")).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
-        assertNotEquals(403, local.statusCode(), local.body());
+        assertEquals(403, local.statusCode(), local.body());
+        HttpResponse<String> sweep = http.send(HttpRequest.newBuilder(URI.create(base + "api/jobs/sweep"))
+                .POST(HttpRequest.BodyPublishers.ofString("{}")).build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(403, sweep.statusCode(), sweep.body());
+        assertTrue(sweep.body().contains("Arc-Sim app"), sweep.body());
     }
 
     @Test

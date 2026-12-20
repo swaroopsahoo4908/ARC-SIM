@@ -5,6 +5,8 @@
 .arc-sim-config.properties
 # Browser-mode share key and password hash
 .arc-sim-access.properties
+# Hours the server's extra (burst) computer ran, per month
+.arc-sim-burst.properties
 
 # Build output
 target/

@@ -1168,109 +1168,6 @@ function requireFile(field, label) {
   return p;
 }
 
-// ================================================================== Engine 1: Full Factorial Sweep (buildFullSweepTab)
-function engine1Tab() {
-  const ork = P.text('engine1.orkFile', W.tf(0, ''));
-  const config = P.text('engine1.configFile', W.tf(0, 'sweep_grid.properties'));
-  const outDir = P.text('engine1.outDir', W.tf(0, ''));
-  const force = W.cb('Force run even if over the safety cap');
-  const resume = W.tf(0, '0'); resume.style.width = '100%';
-  const AX = [['windAvg', 'Wind avg (m/s):', 0, 22, 45, 0.5], ['windStdDev', 'Wind std dev (m/s):', 0, 6, 7, 0.5], ['turbulencePct', 'Turbulence intensity (%):', 0, 60, 7, 1.0],
-    ['windDir', 'Wind direction (deg):', 0, 350, 36, 5.0], ['temp', 'Temperature (C):', -10, 40, 11, 1.0], ['pressure', 'Pressure (mbar):', 970, 1030, 7, 1.0], ['rodAngle', 'Launch rod angle (deg):', 0, 6, 3, 0.5]];
-  const savedAxes = store.get('engine1.axes', {});
-  const axes = AX.map(([key, label, mn, mx, n, step]) => {
-    const s = savedAxes[key] || {};
-    const a = { key, label, min: W.spin(s.min ?? mn, -100000, 100000, step, { width: 75 }), max: W.spin(s.max ?? mx, -100000, 100000, step, { width: 75 }), count: W.spin(s.count ?? n, 1, 5000, 1, { width: 60, decimals: 0 }) };
-    return a;
-  });
-  const saveAxes = () => { const o = {}; axes.forEach((a) => { o[a.key] = { min: a.min.value, max: a.max.value, count: a.count.value }; }); store.set('engine1.axes', o); };
-  axes.forEach((a) => [a.min, a.max, a.count].forEach((s) => s.addEventListener('change', saveAxes)));
-  const readAxes = () => { const o = {}; axes.forEach((a) => { o[a.key] = { min: a.min.value, max: a.max.value, count: a.count.value }; }); return o; };
-  const sites = multiSiteSelector();
-  const opts = rocketOptions('engine1');
-
-  const form = W.form();
-  form.row('Rocket (.ork) file:', fileRow(ork, 'ork'));
-  form.row('', opts);
-  form.row('Launch sites (swept over all checked):', sites);
-  const preset = W.combo([{ value: 0, label: 'Quick (~675 combos/site -- fast preview)' }, { value: 1, label: 'Standard (~72.8k combos/site -- default resolution)' },
-    { value: 2, label: 'Fine (~1.6M combos/site -- finer wind, turbulence, temperature, pressure, rod angle)' }], 1);
-  preset.style.width = '100%';
-  form.row('Grid preset:', preset);
-  form.row('', W.hint('Presets set the ranges/step-counts below -- pick one as a starting point, then fine-tune any individual row. Always check Preview before running.'));
-  preset.addEventListener('change', () => {
-    const presets = [[5, 1, 3, 1, 5, 3, 3], [45, 1, 7, 1, 11, 7, 3], [90, 1, 13, 1, 21, 13, 5]];
-    const counts = presets[preset.selectedIndex];
-    axes.forEach((a, i) => { a.min.value = AX[i][2]; a.max.value = AX[i][3]; a.count.value = counts[i]; });
-    saveAxes();
-    logLine(`Applied "${preset.select.options[preset.selectedIndex].text}" grid preset.`);
-  });
-  const axisForm = W.form();
-  axes.forEach((a) => axisForm.row(a.label, axisRow(a.min, a.max, a.count)));
-  const cfgRow = fileRow(config, 'properties', { title: 'Grid config (.properties)' });
-  cfgRow.buttons.append(
-    W.button('Load ranges from file', async () => {
-      const p = requireFile(config, 'grid config .properties file'); if (!p) return;
-      let r; try { r = await api('/api/gridconfig?' + q({ path: p }), { quiet: true }); } catch (e) { return D.message('Error', 'Could not load config: ' + e.message, 'err'); }
-      axes.forEach((a) => { const g = r.axes[a.key]; if (g) { a.min.value = g.min; a.max.value = g.max; a.count.value = g.count; } });
-      sites.setSites(r.sites); saveAxes();
-    }),
-    W.button('Save ranges to file', async () => {
-      try { await api('/api/gridconfig', { body: { path: config.value.trim() || 'sweep_grid.properties', axes: readAxes(), sites: sites.specs() }, quiet: true }); }
-      catch (e) { D.message('Error', 'Could not save config: ' + e.message, 'err'); }
-    }),
-    W.button('Edit sites/safety cap...', () => editPropertiesFile(config.value.trim() || 'sweep_grid.properties')));
-  form.row('Grid config (.properties):', cfgRow);
-  form.row('', axisForm);
-  form.row(`Output folder (blank = "${S.info.folders.fullFactorial}" next to the rocket file):`, dirRow(outDir));
-  form.row('', W.hint("Filename is generated automatically as &lt;rocketName&gt;_fullfactorial_&lt;timestamp&gt;.parquet -- never overwrites a previous run. Parquet instead of xlsx because a true full-factorial run can produce far more rows than Excel's ~1,048,576-row-per-sheet limit; open it in the Data Viewer tab, or pandas/DuckDB/Excel-with-a-plugin. A companion &lt;...&gt;_summary.csv (success rate + correlations) is written alongside it."));
-  form.row('', force);
-  form.row('Resume from index (0 = start from scratch):', resume);
-  form.row('', W.hint("If a run gets cancelled or fails partway through, this field auto-fills with the safe resume point after it stops -- click Run again to pick up where it left off. Resuming writes a NEW output file covering just the remainder; you'll have two files to look at together for the full grid."));
-  form.row('', W.hint('Check any combination of sites above (Custom uses the lat/lon/alt fields, "Use Current Location" fills them in for you) -- each checked site is swept as its own axis. The safety cap and thread count are still set inside the config file -- click "Edit sites/safety cap..." to change them. The ranges and sites above always take priority over the file\'s when you run or preview.'));
-
-  const board = leaderboard('Most favorable conditions seen so far (live, closest to apogee/time target)', 'Error score');
-  let lastOutput = null;
-  const report = W.button('Generate PDF Report', () => {
-    if (!lastOutput) return;
-    Jobs.start('/api/jobs/report', { kind: 'sweep', path: lastOutput });
-  }, { disabled: true, tip: 'Enabled after a run completes -- summarizes the run and any conditions meeting both targets.' });
-  const body = (path) => ({ path, config: config.value.trim(), options: opts.read(), axes: readAxes(), sites: sites.sites(), outDir: outDir.value.trim(),
-    force: force.checked, resume: parseFloat(resume.value.replace(/,/g, '')) || 0 });
-  const preview = W.button('Preview combination count & time estimate', () => {
-    if (!sites.sites().length) return D.message('No sites selected', 'Check at least one launch site.', 'warn');
-    Jobs.start('/api/jobs/preview', body(ork.value.trim()));
-  });
-  const run = W.button('Run Full Factorial Sweep', () => {
-    const p = requireFile(ork, 'rocket .ork file'); if (!p) return;
-    if (!sites.sites().length) return D.message('No sites selected', 'Check at least one launch site.', 'warn');
-    board.clear();
-    Jobs.start('/api/jobs/sweep', body(p), (j) => board.update(j.boards && j.boards.main), (j) => {
-      if (j.result && j.result.output) {
-        lastOutput = j.result.output; report.disabled = false;
-        if (j.result.safeResume !== null && j.result.safeResume !== undefined) {
-          resume.value = String(j.result.safeResume);
-          logLine(`Run stopped early -- "Resume from index" pre-filled with ${j.result.safeResume}. Click Run again to continue where this one left off.`);
-        } else resume.value = '0';
-      }
-    });
-  }, { primary: true });
-
-  const scroll = el('div', { class: 'scroll fill' }, form);
-  const page = el('div', { class: 'pad fill' }, W.split(scroll, board, { weight: 0.72, key: 'e1' }), el('div', { class: 'buttonrow' }, preview, run, report));
-  return page;
-}
-
-/** "Edit sites/safety cap...": the .properties file as text. */
-async function editPropertiesFile(path) {
-  let r;
-  try { r = await api('/api/text?' + q({ path }), { quiet: true }); } catch (e) { return D.message('Error', e.message, 'err'); }
-  const ta = el('textarea', { class: 'tf', style: { width: '720px', height: '420px', fontFamily: 'Menlo, Monaco, monospace', fontSize: '12px', resize: 'both' } });
-  ta.value = r.text;
-  const i = await D.show('Edit ' + path.split('/').pop(), ta, ['Cancel', 'Save']);
-  if (i === 1) await api('/api/text', { body: { path, text: ta.value } });
-}
-
 // ================================================================== Engine 2: Design Solver (buildDesignTab)
 function engine2Tab() {
   const ork = P.text('engine2.orkFile', W.tf(0, ''));
@@ -2328,10 +2225,23 @@ function hostingTab() {
   cores.addEventListener('change', () => post('cores', { n: cores.value }));
   mem.addEventListener('change', () => post('memory', { gb: mem.value }));
   const memNote = W.hint(''), coresOf = el('span', {}, '');
+  // Computers lending their cores (the Mac, or an extra machine the server starts when its queue backs up).
+  const helpers = el('div', { class: 'col' }), helperNote = W.hint(''), burstLine = W.hint('');
+  const tokenB = W.button('New Worker Token...', async () => {
+    if (H && H.workerToken && (await D.confirm('Worker token', 'Make a new token? Computers using the old one are cut off until you give them the new one.', ['Cancel', 'New Token'])) !== 1) return;
+    try {
+      const r = await api('/api/hosting/workerToken', { body: {} });
+      const f = W.tf(0, r.token); f.readOnly = true; f.style.width = '100%';
+      D.message('Worker token', el('div', { class: 'col', style: { maxWidth: '560px', gap: '6px' } },
+        el('div', {}, 'Shown once. On the Mac: the Arc-Sim window, Hosting tab, Help the Server: paste it there with this address. On another computer: java -jar ArcSim.jar worker --server ' + (H && H.address || '<address>') + ' --token <token>'),
+        f, el('div', { class: 'flow' }, W.button('Copy Token', () => navigator.clipboard.writeText(r.token).catch(() => {})))), 'info');
+    } catch { /* shown */ }
+  }, { tip: 'The key a computer uses to take jobs from this server. Only its hash is kept here.' });
+  const burstStop = W.button('Stop Extra Computer', () => post('burstStop'), { tip: 'Runs your stop command now and holds off starting it again for 15 minutes.' });
   const usersTitle = el('div', { class: 'tblhead' }, 'Users');
   const users = W.table([{ name: 'User ID', w: 130 }, { name: 'Status', w: 80 }, { name: 'Looking at', w: 170 }, { name: 'Address', w: 120 }, { name: 'Signed in', w: 80 }, { name: 'Last seen', w: 80 }, { name: 'Browsers', w: 60 }, { name: 'Jobs' }], { sortable: false });
   const jobsTitle = el('div', { class: 'tblhead' }, 'Web jobs');
-  const jobs = W.table([{ name: '#', w: 40 }, { name: 'User', w: 100 }, { name: 'Job', w: 240 }, { name: 'Priority', w: 60 }, { name: 'State', w: 80 }, { name: 'Progress', w: 140 }, { name: 'Threads', w: 60 }, { name: 'Memory (MB)', w: 90 }, { name: 'Time' }], { sortable: false });
+  const jobs = W.table([{ name: '#', w: 40 }, { name: 'User', w: 100 }, { name: 'Job', w: 240 }, { name: 'Priority', w: 60 }, { name: 'State', w: 80 }, { name: 'Where', w: 110 }, { name: 'Progress', w: 140 }, { name: 'Threads', w: 60 }, { name: 'Memory (MB)', w: 90 }, { name: 'Time' }], { sortable: false });
   const selUser = () => users.selected(), selJob = () => jobs.selected();
   const ub = el('div', { class: 'buttonrow left' },
     W.button('Kick', () => { const u = selUser(); if (u) post('kick', { id: u.id }); }, { tip: 'Signs the user out and stops their jobs. They can sign back in.' }),
@@ -2367,13 +2277,23 @@ function hostingTab() {
     const rank = (j) => j.state === 'running' ? 0 : j.state === 'queued' ? 1 : 2;
     const js = h.jobs.slice().sort((a, b) => rank(a) - rank(b) || b.priority - a.priority || a.id - b.id);
     jobs.setRows(js.map((j) => ({ key: j.id, item: j, cells: [j.id, j.owner, j.name, j.priority, j.stopping ? 'stopping' : j.state,
-      j.total > 0 ? `${grp(j.processed)} / ${grp(j.total)} (${(100 * j.processed / j.total).toFixed(0)}%)` : '', j.state === 'running' ? j.threads : '', j.memMb,
+      j.where || (j.state === 'running' ? 'here' : ''), j.total > 0 ? `${grp(j.processed)} / ${grp(j.total)} (${(100 * j.processed / j.total).toFixed(0)}%)` : '', j.state === 'running' ? j.threads : '', j.memMb,
       j.state === 'queued' ? 'waiting ' + fmtDuration(j.waiting || 0) : (j.elapsed || '') + (j.eta ? ', ' + j.eta + ' left' : '')] })));
+    const ws = h.workers || [];
+    helpers.replaceChildren(...(ws.length ? ws.map((w) => el('div', {}, `${w.name}: ${w.cores} cores, takes ${w.takes}${w.burst ? ' (extra computer)' : ''}, running ${w.running} of ${w.slots}`))
+      : [el('div', {}, 'No computer is helping right now.')]));
+    helperNote.innerHTML = h.workerToken ? 'While the Mac is connected, Engine 2, Engine 3 and the CFD finite-volume runs go to it. Visitors can run finite volume only then.'
+      : 'No worker token yet. Make one, then switch on Help the Server in the Arc-Sim app on the Mac.';
+    const b = h.burst;
+    burstLine.textContent = !h.server ? '' : !b || !b.set ? 'Extra computer on demand: off (set burst.startCommand in the server\'s settings file).'
+      : `Extra computer: ${b.state}. ${b.hoursThisMonth} h this month${b.hourCap > 0 ? ' of ' + b.hourCap : ''}. Starts after a job waits ${b.waitSec} s, stops after ${b.idleMinutes} min idle.${b.last ? ' ' + b.last : ''}`;
+    burstStop.style.display = h.server && b && b.set ? '' : 'none';
     jobsTitle.textContent = `Web jobs: ${grp(h.memoryInUseMb)} MB of the ${grp(h.memoryMb)} MB memory budget in use, ${h.cores} ${h.cores === 1 ? 'core' : 'cores'}`;
   }
   const top = el('div', { class: 'hostgrid' },
     W.titled('Public Address', el('div', { class: 'pad6 col' }, status, link, el('div', { class: 'flow' }, startStop, copy, openB), addrNote)),
-    W.titled('Web Limits', el('div', { class: 'pad6 col' }, el('div', { class: 'flow' }, 'CPU cores for the web:', cores, coresOf), el('div', { class: 'flow' }, 'Memory for the web (GB):', mem), memNote)));
+    W.titled('Web Limits', el('div', { class: 'pad6 col' }, el('div', { class: 'flow' }, 'CPU cores for the web:', cores, coresOf), el('div', { class: 'flow' }, 'Memory for the web (GB):', mem), memNote)),
+    W.titled('Helping Computers', el('div', { class: 'pad6 col' }, helpers, helperNote, el('div', { class: 'flow' }, tokenB, burstStop), burstLine)));
   const box = el('div', { class: 'pad fill col hosting' }, top,
     W.split(el('div', { class: 'fill col' }, usersTitle, users, ub), el('div', { class: 'fill col' }, jobsTitle, jobs, jb), { weight: 0.4, key: 'hosting' }));
   const poll = () => { if (box.isConnected && box.offsetParent) api('/api/hosting', { quiet: true }).then(render).catch(() => {}); };
@@ -2913,9 +2833,8 @@ async function init() {
   menuBar();
   statusBar();
   mainSplit();
-  // Engine 1 sweeps run for hours, so a shared link leaves it out.
+  // Engine 1 (multi-hour full-factorial sweeps) is only in the Arc-Sim app, not on the website.
   MainTabs = W.tabs([
-    ...(S.info.remote ? [] : [['Engine 1: Full Factorial Sweep', engine1Tab()]]),
     ['Engine 2: Design Solver', engine2Tab()],
     ['Engine 3: Weather-Driven Design', engine3Tab()],
     ['Geometry Exporter', geometryTab()],

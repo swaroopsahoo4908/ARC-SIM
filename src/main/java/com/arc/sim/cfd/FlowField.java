@@ -1,7 +1,7 @@
 package com.arc.sim.cfd;
 
 /** A snapshot of a finite-volume solution: the mesh plus cell-centred fields, detached from the solver. */
-public final class FlowField {
+public final class FlowField implements java.io.Serializable {
     public final AxiMesh mesh;
     /** Axial and radial velocity, swirl (null in axisymmetric runs), kinematic pressure, eddy viscosity. */
     public final double[] u, v, w, p, nut;

@@ -226,8 +226,9 @@ public final class CfdStudy {
     }
 
     /** Result of a finite-volume run of body and fin section. */
-    public static final class FvRun {
-        public FvSolver bodySolver, finSolver;
+    public static final class FvRun implements java.io.Serializable {
+        /** Not sent back from a worker (the panel only needs the field and the numbers). */
+        public transient FvSolver bodySolver, finSolver;
         public FlowField field;
         public double cdBody, cdBodyPressure, cdBodyViscous, cdBodyBase, cdFins, cdAppendages, cd;
         public double finSectionCd;   // per unit span, both sides, referenced to the chord
@@ -418,7 +419,7 @@ public final class CfdStudy {
     }
 
     /** Result of a 3D finite-volume run with the fins meshed. */
-    public static final class Fv3Run {
+    public static final class Fv3Run implements java.io.Serializable {
         public Field3D field;
         public List<double[]> wall;          // wall faces: 4 corners, Cp, Cf, fin flag (see Fv3Solver.forces)
         public double alphaDeg;

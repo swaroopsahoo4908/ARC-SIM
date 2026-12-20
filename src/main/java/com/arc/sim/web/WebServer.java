@@ -83,7 +83,7 @@ public final class WebServer {
         this.shareKey = keyed ? shareKey() : null;
         this.server = HttpServer.create(lan ? new InetSocketAddress(port) : new InetSocketAddress("127.0.0.1", port), 0);
         server.createContext("/", this::handle);
-        server.setExecutor(Executors.newFixedThreadPool(8, r -> {
+        server.setExecutor(Executors.newFixedThreadPool(24, r -> { // room for workers' long polls
             Thread t = new Thread(r, "arc-sim-web");
             t.setDaemon(true);
             return t;
@@ -357,6 +357,9 @@ public final class WebServer {
         if (!Access.hasPassword()) System.out.println("No site password yet: visitors need the key link. Set one: java -jar ArcSim.jar password");
         if (!Access.hasAdminPassword()) System.out.println("No admin password yet, so /admin is closed. Set one: java -jar ArcSim.jar admin-password");
         if (serverAddress != null) System.out.println("Visitors: " + serverAddress + "/   Host: " + serverAddress + "/admin");
+        System.out.println(Workers.hasToken() ? "Workers can connect (Engine 2/3 and CFD finite volume go to the Mac while it is connected)."
+                : "No worker token yet. To let the Mac help: java -jar ArcSim.jar worker-token");
+        Burst.watch();
         Thread.currentThread().join();
     }
 
@@ -432,9 +435,15 @@ public final class WebServer {
         }
     }
 
+    static final String ENGINE1_APP_ONLY = "Engine 1 (the full-factorial sweep) runs in the Arc-Sim app only, not on the website.";
+
     private void handle(HttpExchange ex) throws IOException {
         Req r = new Req(ex);
         try {
+            if ("api".equals(r.part(0)) && "worker".equals(r.part(1))) {
+                workerApi(ex, r);
+                return;
+            }
             r.local = isLocal(ex);
             REMOTE.set(!r.local);
             // The sign-in page shows the app icon before anyone has signed in.
@@ -543,6 +552,45 @@ public final class WebServer {
      * (query, cookie or X-ArcSim-Key header) or, when one is set, the access password. Signing in sets a session
      * cookie, which is what every later request carries. Programs may send X-ArcSim-Key and X-ArcSim-User instead.
      */
+    /**
+     * A computer lending its cores (see Workers): no session, a worker token instead. poll is a long poll; input sends
+     * one of a job's files; done takes the zipped output. Each call names the worker by its id.
+     */
+    private void workerApi(HttpExchange ex, Req r) throws IOException {
+        String auth = ex.getRequestHeaders().getFirst("Authorization");
+        String token = auth != null && auth.startsWith("Bearer ") ? auth.substring(7) : null;
+        if (!Workers.checkToken(token)) {
+            String client = Access.clientId(ex);
+            if (Access.lockedForSeconds(client) > 0) throw new HttpError(429, "Too many wrong tokens; wait.");
+            Access.recordFailure(client);
+            throw new HttpError(401, Workers.hasToken() ? "Wrong worker token." : "This server has no worker token yet. On the server run: java -jar ArcSim.jar worker-token");
+        }
+        String worker = ex.getRequestHeaders().getFirst("X-Worker-Id");
+        switch (r.part(2)) {
+            case "poll" -> {
+                try {
+                    sendJson(ex, 200, Workers.poll(r.json()));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new HttpError(503, "Server stopping");
+                }
+            }
+            case "input" -> {
+                File f = Workers.input(worker, Integer.parseInt(r.q("job", "-1")), r.q("name", ""));
+                send(ex, 200, "application/octet-stream", Files.readAllBytes(f.toPath()), null);
+            }
+            case "part" -> {
+                Workers.part(worker, Integer.parseInt(r.q("job", "-1")), ex.getRequestBody());
+                sendJson(ex, 200, Json.map("ok", true));
+            }
+            case "done" -> {
+                Workers.doneFromParts(worker, Integer.parseInt(r.q("job", "-1")), r.q("state", "failed"), r.q.get("error"));
+                sendJson(ex, 200, Json.map("ok", true));
+            }
+            default -> throw new HttpError(404, "No worker call " + r.part(2));
+        }
+    }
+
     private void admitRemote(HttpExchange ex, Req r) throws IOException {
         String key = shareKey;
         if (key == null) {
@@ -903,10 +951,7 @@ public final class WebServer {
             }
             case "view" -> view(r);
             case "inspect" -> inspect(r.json());
-            case "gridconfig" -> {
-                if (!r.local) throw new HttpError(403, "Engine 1 runs for hours, so shared links leave it out.");
-                yield gridConfig(r);
-            }
+            case "gridconfig" -> throw new HttpError(403, ENGINE1_APP_ONLY);
             case "text" -> textFile(r);
             case "location" -> location(r);
             case "quickstart" -> quickstart();
@@ -952,7 +997,7 @@ public final class WebServer {
         return Json.map("id", id, "label", s.label, "lat", s.latitudeDeg, "lon", s.longitudeDeg, "altM", s.altitudeM);
     }
 
-    private static LaunchSite parseSite(Object o) {
+    static LaunchSite parseSite(Object o) {
         if (o instanceof String s) return LaunchSite.parse(s);
         Map<String, Object> m = Json.obj(o);
         String id = Json.str(m, "id", "");
@@ -1679,9 +1724,8 @@ public final class WebServer {
             Map<String, Object> j = Jobs.job(Integer.parseInt(r.q("id", "-1")), viewer);
             return j == null ? Json.map("gone", true) : j;
         }
-        if ((kind.equals("sweep") || kind.equals("preview")) && !r.local) {
-            throw new HttpError(403, "Engine 1 runs for hours, so browser mode leaves it out. Run it in the Arc-Sim app.");
-        }
+        if (kind.equals("sweep") || kind.equals("preview")) throw new HttpError(403, ENGINE1_APP_ONLY);
+        if (kind.equals("report") && "sweep".equals(Json.str(r.json(), "kind", "sweep"))) throw new HttpError(403, ENGINE1_APP_ONLY);
         if (kind.equals("motorsync") && !r.local) throw new HttpError(403, "Only the host can add motors to the library.");
         Map<String, Object> b = r.json();
         return switch (kind) {
@@ -1692,8 +1736,6 @@ public final class WebServer {
             case "calibrate" -> startCalibrate(b);
             case "motorcompare" -> startMotorCompare(b);
             case "report" -> startReport(b);
-            case "sweep" -> startSweep(b);
-            case "preview" -> startPreview(b);
             case "motorsync" -> Jobs.start("Motor sync from ThrustCurve.org", l -> {
                 MotorLibrary.SyncResult res = MotorLibrary.syncFromThrustCurve((m, d, t) -> {
                     l.onProgress(d, Math.max(t, 1), Double.NaN);
@@ -1754,65 +1796,7 @@ public final class WebServer {
         return o.isBlank() ? defaultFolder(folder) : writable(appFile(o));
     }
 
-    private static GridAxis axis(Map<String, Object> b, String key, GridAxis def) {
-        Map<String, Object> a = Json.obj(b.get(key));
-        if (a.isEmpty()) return def;
-        return GridAxis.fromRangeAndCount(Json.num(a, "min", def.min), Json.num(a, "max", def.max), (int) Json.num(a, "count", def.count()));
-    }
-
-    private Object startSweep(Map<String, Object> b) throws Exception {
-        StringBuilder log = new StringBuilder();
-        File ork = jobRocket(b, log);
-        File props = new File(appDir, "sweep_grid.properties");
-        GridAxis.SweepConfig cfg;
-        if (props.isFile()) {
-            cfg = GridAxis.load(props);
-        } else {
-            cfg = new GridAxis.SweepConfig();
-            cfg.windAvg = new GridAxis(0, 22, 0.5);
-            cfg.windStdDev = new GridAxis(0, 0, 1);
-            cfg.turbulencePct = new GridAxis(0, 60, 10);
-            cfg.windDir = new GridAxis(0, 0, 1);
-            cfg.temp = new GridAxis(-10, 40, 5);
-            cfg.pressure = new GridAxis(970, 1030, 10);
-            cfg.rodAngle = new GridAxis(0, 6, 3);
-            cfg.maxCombosSafety = 5_000_000;
-            cfg.threads = Runtime.getRuntime().availableProcessors();
-        }
-        Map<String, Object> axes = Json.obj(b.get("axes"));
-        cfg.windAvg = axis(axes, "windAvg", cfg.windAvg);
-        cfg.windStdDev = axis(axes, "windStdDev", cfg.windStdDev);
-        cfg.turbulencePct = axis(axes, "turbulencePct", cfg.turbulencePct);
-        cfg.windDir = axis(axes, "windDir", cfg.windDir);
-        cfg.temp = axis(axes, "temp", cfg.temp);
-        cfg.pressure = axis(axes, "pressure", cfg.pressure);
-        cfg.rodAngle = axis(axes, "rodAngle", cfg.rodAngle);
-        List<LaunchSite> sites = new ArrayList<>();
-        for (Object o : Json.arr(b.get("sites"))) sites.add(parseSite(o));
-        if (!sites.isEmpty()) cfg.sites = sites;
-        Map<String, Object> t = Json.obj(b.get("targets"));
-        cfg.targetApogeeM = Json.num(t, "apogeeM", cfg.targetApogeeM);
-        cfg.apogeeToleranceM = Json.num(t, "apogeeTolM", cfg.apogeeToleranceM);
-        cfg.targetTimeS = Json.num(t, "timeS", cfg.targetTimeS);
-        cfg.timeToleranceS = Json.num(t, "timeTolS", cfg.timeToleranceS);
-        if (b.containsKey("threads")) cfg.threads = (int) Json.num(b, "threads", cfg.threads);
-        if (Json.bool(b, "previewOnly", false)) {
-            return Json.map("totalCombos", cfg.totalCombos(), "maxCombosSafety", cfg.maxCombosSafety, "threads", cfg.threads);
-        }
-        boolean force = Json.bool(b, "force", false);
-        long resume = (long) Json.num(b, "resume", 0);
-        File out = outDir(b, ork, OutputNaming.FULL_FACTORIAL_FOLDER);
-        GridAxis.SweepConfig fcfg = cfg;
-        return Jobs.start("Engine 1: Full Factorial Sweep", "sweep", l -> {
-            System.out.print(log);
-            File res = FullFactorialSweep.run(ork, fcfg, resume, out, force, l, Jobs.board("main"));
-            Long safe = res == null ? null : safeResumeIndex(res);
-            if (res != null) return Json.map("output", rel(res), "safeResume", safe);
-            return res == null ? null : Json.map("output", rel(res));
-        });
-    }
-
-    private DesignSolver.Bounds bounds(Map<String, Object> b) {
+    static DesignSolver.Bounds bounds(Map<String, Object> b) {
         DesignSolver.Bounds bd = new DesignSolver.Bounds();
         Map<String, Object> m = Json.obj(b.get("bounds"));
         bd.maxBallastKg = Json.num(m, "maxBallastKg", bd.maxBallastKg);
@@ -1822,35 +1806,72 @@ public final class WebServer {
         return bd;
     }
 
+    /** Engine runs on this server: its leaderboards and its paths. */
+    private EngineRuns.Ctx here() {
+        return new EngineRuns.Ctx() {
+            @Override
+            public LeaderboardListener board(String key) {
+                return Jobs.board(key);
+            }
+
+            @Override
+            public String rel(File f) {
+                return WebServer.this.rel(f);
+            }
+        };
+    }
+
+    /** The same job for a worker: the prepared rocket (and its flight-log calibration) plus the request. */
+    private static Jobs.Remote remote(String kind, Map<String, Object> b, File ork, File out, StringBuilder log, Jobs.Remote.Finish finish) {
+        Map<String, Object> spec = new LinkedHashMap<>(b);
+        spec.put("orkName", ork.getName());
+        spec.put("prepLog", log.toString());
+        Map<String, File> inputs = new LinkedHashMap<>();
+        inputs.put("rocket", ork);
+        File cal = FlightCal.sidecar(ork);
+        if (cal.isFile()) inputs.put("calibration", cal);
+        return new Jobs.Remote(kind, spec, inputs, out, finish);
+    }
+
+    /** A worker's result with its "@out/..." paths turned into paths under this server's output folder. */
+    @SuppressWarnings("unchecked")
+    private <T> T remap(T json, File out) {
+        if (json instanceof Map<?, ?> m) {
+            Map<String, Object> r = new LinkedHashMap<>();
+            for (var e : m.entrySet()) r.put(String.valueOf(e.getKey()), remap(e.getValue(), out));
+            return (T) r;
+        }
+        if (json instanceof List<?> l) {
+            List<Object> r = new ArrayList<>();
+            for (Object o : l) r.add(remap(o, out));
+            return (T) r;
+        }
+        if (json instanceof String str && str.startsWith("@out/")) {
+            if (out == null) return null;
+            return (T) rel(new File(out, str.substring(5)));
+        }
+        return json;
+    }
+
     private Object startDesign(Map<String, Object> b) throws Exception {
         StringBuilder log = new StringBuilder();
         File ork = jobRocket(b, log);
-        Map<String, Object> env = Json.obj(b.get("env"));
-        Map<String, Object> t = Json.obj(b.get("targets"));
-        LaunchSite site = parseSite(env.getOrDefault("site", "MDRA_SOD_FARM"));
         File out = outDir(b, ork, OutputNaming.OPENROCKET_SOLVES_FOLDER);
-        DesignSolver.Bounds bd = bounds(b);
+        Map<String, Object> spec = new LinkedHashMap<>(b);
+        spec.putIfAbsent("useCad", MeshSource.useCad());
+        EngineRuns.Ctx here = here();
         return Jobs.start("Engine 2: Design Solver", "design", l -> {
             System.out.print(log);
-            SimRunner runner = new SimRunner(ork);
-            DesignSolver.ComponentSelection sel = selection(b, runner.getDocument().getRocket());
-            DesignSolver.Result res = DesignSolver.run(runner, ork, Json.num(t, "apogeeM", 243.84),
-                    Json.num(t, "timeMinS", 37.5), Json.num(t, "timeMaxS", 39.5), site, Json.num(env, "windAvg", 0),
-                    Json.num(env, "windStdDev", 0), Json.num(env, "turbulencePct", 0), Json.num(env, "windDir", 0),
-                    Json.num(env, "tempC", 15), Json.num(env, "pressureMbar", 1013.25), sel, bd, out, l, Jobs.board("main"));
-            File parts = DesignSolver.exportParts(res, runner, Json.bool(b, "useCad", MeshSource.useCad()));
-            Map<String, Object> j = designJson(res);
-            if (j != null && parts != null) j.put("partsDir", rel(parts));
-            return j;
-        });
+            return EngineRuns.design(ork, spec, out, l, here);
+        }, remote("design", spec, ork, out, log, (v, bin) -> remap(v, out)));
     }
 
-    private Map<String, Object> designJson(DesignSolver.Result res) {
+    static Map<String, Object> designJson(DesignSolver.Result res, java.util.function.Function<File, String> rel) {
         if (res == null) return null;
         return Json.map("ballastG", res.ballastKg * 1000, "finHeightMm", res.finHeightM * 1000, "holeRadiusIn", res.holeRadiusM / 0.0254,
                 "fixedSweepMm", res.fixedSweepM * 1000, "apogeeM", res.flightResult == null ? null : res.flightResult.apogeeM,
                 "flightTimeS", res.flightResult == null ? null : res.flightResult.flightTimeS, "apogeeOk", res.apogeeOk,
-                "timeOk", res.timeOk, "savedOrk", res.savedOrkFile == null ? null : rel(res.savedOrkFile),
+                "timeOk", res.timeOk, "savedOrk", res.savedOrkFile == null ? null : rel.apply(res.savedOrkFile),
                 "arcScore", res.arcScore, "arcFlights", res.arcFlights);
     }
 
@@ -1859,36 +1880,27 @@ public final class WebServer {
     private Object startWeather(Map<String, Object> b) throws Exception {
         StringBuilder log = new StringBuilder();
         File ork = jobRocket(b, log);
-        Map<String, Object> w = Json.obj(b.get("weather"));
-        Map<String, Object> t = Json.obj(b.get("targets"));
-        LaunchSite site = parseSite(w.getOrDefault("site", "MDRA_SOD_FARM"));
-        WeatherClient.Reading reading = new WeatherClient.Reading(Json.str(w, "location", site.label), Json.num(w, "windAvg", 0),
-                Json.num(w, "windGust", Json.num(w, "windAvg", 0)), Json.num(w, "windDir", 0), Json.num(w, "tempC", 15),
-                Json.num(w, "pressureMbar", 1013.25), Json.str(w, "condition", "entered in browser mode"), Instant.now());
         File out = outDir(b, ork, OutputNaming.ENGINE_3_FOLDER);
-        DesignSolver.Bounds bd = bounds(b);
-        int samples = (int) Json.num(b, "localSweepSamples", 1000);
+        Map<String, Object> spec = new LinkedHashMap<>(b);
+        spec.putIfAbsent("useCad", MeshSource.useCad());
+        EngineRuns.Ctx here = here();
         return Jobs.start("Engine 3: Weather-Driven Design", "weather", l -> {
             System.out.print(log);
-            SimRunner runner = new SimRunner(ork);
-            DesignSolver.ComponentSelection sel = selection(b, runner.getDocument().getRocket());
-            WeatherDrivenDesign.Result res = WeatherDrivenDesign.run(runner, ork, reading, Json.num(w, "windStdDev", 0),
-                    Json.num(w, "turbulencePct", 0), Json.num(t, "apogeeM", 243.84), Json.num(t, "timeMinS", 37.5),
-                    Json.num(t, "timeMaxS", 39.5), site, sel, bd, samples, out, l, Jobs.board("main"), Jobs.board("local"));
-            if (res == null) return null;
+            EngineRuns.Weather w = EngineRuns.weather(ork, spec, out, l, here, false);
+            if (w == null) return null;
             String key = UUID.randomUUID().toString().substring(0, 8);
-            lastWeatherRuns.put(key, new Object[]{res, reading, Json.num(t, "apogeeM", 243.84), Json.num(t, "timeMinS", 37.5), Json.num(t, "timeMaxS", 39.5)});
-            List<Object> margins = new ArrayList<>();
-            for (WeatherDrivenDesign.MarginFin mf : res.marginFins) {
-                margins.add(Json.map("windMs", mf.windSpeedMs, "finHeightMm", mf.finHeightM * 1000,
-                        "apogeeM", mf.flightResult == null ? null : mf.flightResult.apogeeM,
-                        "stl", mf.stlFile == null ? null : rel(mf.stlFile)));
-            }
-            return Json.map("runKey", key, "runDir", res.runDir == null ? null : rel(res.runDir), "main", designJson(res.mainSolve),
-                    "margins", margins, "localSweep", res.localSweepXlsx == null ? null : rel(res.localSweepXlsx),
-                    "mainStl", res.mainCadStl == null ? null : rel(res.mainCadStl),
-                    "partsDir", res.mainPartsDir == null ? null : rel(res.mainPartsDir));
-        });
+            lastWeatherRuns.put(key, new Object[]{w.res, w.reading, w.apogeeM, w.timeMinS, w.timeMaxS});
+            w.json.put("runKey", key);
+            return w.json;
+        }, remote("weather", spec, ork, out, log, (v, bin) -> {
+            if (!(remap(v, out) instanceof Map<?, ?> m)) return null;
+            Map<String, Object> j = Json.obj(m);
+            // The worker wrote the PDF report with the run; the report button just hands it over.
+            String key = UUID.randomUUID().toString().substring(0, 8);
+            lastWeatherRuns.put(key, new Object[]{"pdf", j.remove("report")});
+            j.put("runKey", key);
+            return j;
+        }));
     }
 
     // =================================================================================================== hosting (host only)
@@ -1923,6 +1935,10 @@ public final class WebServer {
                         default -> throw new HttpError(400, "do: up, down, top or cancel");
                     }
                 }
+                case "workerToken" -> {
+                    return Json.map("token", Workers.newToken());
+                }
+                case "burstStop" -> Burst.stopNow();
                 case "start" -> {
                     if (serverMode) throw new HttpError(400, "On a server the tunnel runs as its own service.");
                     com.arc.sim.Hosting.start();
@@ -1944,53 +1960,20 @@ public final class WebServer {
                 "passwordSet", Access.hasPassword(), "cores", CpuLimit.webCores(), "maxCores", CpuLimit.TOTAL,
                 "memoryMb", Jobs.memoryBudgetMb(), "memoryInUseMb", Jobs.memoryInUseMb(), "heapMb", rt.maxMemory() / 1048576,
                 "heapUsedMb", (rt.totalMemory() - rt.freeMemory()) / 1048576, "users", Users.list(), "blocked", Users.blockedIds(),
-                "connected", Users.connectedCount(), "jobs", jobs);
+                "connected", Users.connectedCount(), "jobs", jobs, "workers", Workers.list(), "workerToken", Workers.hasToken(),
+                "burst", serverMode ? Burst.status() : null);
     }
 
     /** Launch Day (phone tab): ballast for the target in today's weather, ARC score +/-, go/no-go checks. */
     private Object startLaunchDay(Map<String, Object> b) throws Exception {
         StringBuilder log = new StringBuilder();
         File ork = jobRocket(b, log);
-        Map<String, Object> w = Json.obj(b.get("weather"));
-        Map<String, Object> t = Json.obj(b.get("targets"));
-        LaunchSite site = parseSite(w.getOrDefault("site", "MDRA_SOD_FARM"));
-        double avg = Json.num(w, "windAvg", 0), gust = Math.max(avg, Json.num(w, "windGust", avg));
-        // Gusts as a turbulence intensity for the multi-level wind model: a gust is about 2.5 sd above the mean.
-        double turbIn = Json.num(w, "turbulencePct", Double.NaN);
-        double turb = !Double.isNaN(turbIn) ? turbIn : avg < 0.5 ? 10 : Math.max(5, Math.min(40, 100 * (gust - avg) / (2.5 * avg)));
-        EnvironmentPoint env = new EnvironmentPoint(avg, Math.max(0, (gust - avg) / 2.5), turb / 100.0, Json.num(w, "windDir", 0),
-                Json.num(w, "tempC", 15), Json.num(w, "pressureMbar", 1013.25), Json.num(b, "rodAngleDeg", 0), site);
-        ArcScore.Targets targets = new ArcScore.Targets(Json.num(t, "apogeeFt", ArcScore.TARGET_FT_2027),
-                Json.num(t, "timeMinS", ArcScore.TIME_MIN_2027), Json.num(t, "timeMaxS", ArcScore.TIME_MAX_2027));
-        double massG = Json.num(b, "massG", Double.NaN);
-        boolean solve = Json.bool(b, "solveBallast", true);
-        int flights = (int) Math.max(4, Math.min(40, Json.num(b, "flights", 12)));
-        // The name of the file picked, not of the prepared copy that carries the motor change.
         String picked = Json.str(b, "path", "");
         String name = (picked.isBlank() ? ork.getName() : new File(picked).getName()).replaceFirst("(?i)\\.ork$", "");
         return Jobs.start("Launch Day: " + name, "launchday", l -> {
             System.out.print(log);
-            SimRunner runner = new SimRunner(ork);
-            LaunchDay.Result r = LaunchDay.run(runner, env, targets, Double.isNaN(massG) ? Double.NaN : massG / 1000, solve, flights, l);
-            Map<String, Object> safety = null;
-            try {
-                safety = safetyJson(SafetyCheck.run(runner, env, Double.NaN));
-            } catch (Exception e) {
-                System.out.println("Safety check skipped: " + e.getMessage());
-            }
-            List<Object> checks = new ArrayList<>();
-            for (LaunchDay.Check c : r.checks) checks.add(Json.map("level", c.level, "text", c.text));
-            return Json.map("rocket", name, "motor", runner.motorLabel(), "site", site.label, "windAvg", avg, "windGust", gust, "windDir", env.windDirectionDeg,
-                    "turbulencePct", turb, "tempC", env.temperatureC, "pressureMbar", env.pressureMbar,
-                    "targets", Json.map("apogeeFt", targets.targetFt(), "timeMinS", targets.timeMinS(), "timeMaxS", targets.timeMaxS()),
-                    "modelMassG", r.modelMassKg * 1000, "measuredMassG", Double.isNaN(r.measuredMassKg) ? null : r.measuredMassKg * 1000,
-                    "hasBallast", r.hasBallast, "ballastFileG", r.ballastFileKg * 1000, "ballastMatchedG", r.ballastMatchedKg * 1000,
-                    "ballastSolvedG", r.ballastSolvedKg * 1000, "solved", r.solved, "cannotReach", r.cannotReach,
-                    "asWeighed", predictionJson(r.asWeighed), "withBallast", r.withBallast == null ? null : predictionJson(r.withBallast),
-                    "checks", checks, "flights", flights,
-                    "calibration", runner.calibration() == null || runner.calibration().isIdentity() ? null : runner.calibration().describe(),
-                    "safety", safety);
-        });
+            return EngineRuns.launchDay(ork, b, l);
+        }, remote("launchday", b, ork, null, log, (v, bin) -> v));
     }
 
     // =================================================================================================== flight logs
@@ -2170,21 +2153,10 @@ public final class WebServer {
     private Object startMotorCompare(Map<String, Object> b) throws Exception {
         StringBuilder log = new StringBuilder();
         File ork = jobRocket(b, log);
-        EnvironmentPoint env = envOf(Json.obj(b.get("env")));
-        Map<String, Object> t = Json.obj(b.get("targets"));
-        ArcScore.Targets targets = new ArcScore.Targets(Json.num(t, "apogeeFt", ArcScore.TARGET_FT_2027),
-                Json.num(t, "timeMinS", ArcScore.TIME_MIN_2027), Json.num(t, "timeMaxS", ArcScore.TIME_MAX_2027));
-        int max = (int) Math.max(1, Math.min(60, Json.num(b, "max", 40)));
-        return Jobs.start("Compare motors: " + ork.getName().replaceFirst("(?i)\\.ork$", ""), "design", l -> {
+        return Jobs.start("Compare motors: " + ork.getName().replaceFirst("(?i)\\.ork$", ""), "motors", l -> {
             System.out.print(log);
-            SimRunner base = new SimRunner(ork);
-            List<MotorCompare.Row> rows = MotorCompare.run(base.getDocument(), base.calibration(), env, targets, max, l);
-            List<Object> out = new ArrayList<>();
-            for (MotorCompare.Row r : rows) out.add(r.toJson());
-            return Json.map("rows", out, "diameterMm", MotorCompare.mountDiameterMm(base.getDocument().getRocket(),
-                    base.getDocument().getRocket().getSelectedConfiguration().getFlightConfigurationID()),
-                    "calibration", base.calibration() == null ? null : base.calibration().describe());
-        });
+            return EngineRuns.motors(ork, b, l);
+        }, remote("motors", b, ork, null, log, (v, bin) -> v));
     }
 
     /** Flight log calibration: fit OpenRocket's drag and the parachute's Cd to a logged flight. */
@@ -2244,7 +2216,7 @@ public final class WebServer {
     }
 
     /** A builder or Launch Day environment from {windAvg, windGust | windStdDev, turbulencePct, windDir, tempC, pressureMbar, rodAngle, site}. */
-    private static EnvironmentPoint envOf(Map<String, Object> w) {
+    static EnvironmentPoint envOf(Map<String, Object> w) {
         LaunchSite site = parseSite(w.getOrDefault("site", "MDRA_SOD_FARM"));
         double avg = Json.num(w, "windAvg", 0);
         double sd = w.containsKey("windGust") ? Math.max(0, (Json.num(w, "windGust", avg) - avg) / 2.5) : Json.num(w, "windStdDev", 0);
@@ -2286,7 +2258,7 @@ public final class WebServer {
                 "limitG", SafetyCheck.ARC_MAX_MASS_KG * 1000, "lengthMm", cfg.getLength() * 1000);
     }
 
-    private static Map<String, Object> predictionJson(LaunchDay.Prediction p) {
+    static Map<String, Object> predictionJson(LaunchDay.Prediction p) {
         ArcScore.Spread s = p.spread;
         return Json.map("score", nan(s.scoreMean), "scoreSd", nan(s.scoreSd), "scoreP10", nan(s.scoreP10), "scoreP90", nan(s.scoreP90),
                 "apogeeFt", nan(s.apogeeMeanM / ArcScore.FT), "apogeeSdFt", nan(s.apogeeSdM / ArcScore.FT),
@@ -2297,21 +2269,17 @@ public final class WebServer {
                 "maxSpeed", nan(p.maxSpeedMean));
     }
 
-    private static Double nan(double v) {
+    static Double nan(double v) {
         return Double.isNaN(v) || Double.isInfinite(v) ? null : v;
     }
 
     private Object startReport(Map<String, Object> b) throws Exception {
-        String kind = Json.str(b, "kind", "sweep");
-        if (kind.equals("sweep")) {
-            File parquet = appFile(Json.str(b, "path", ""));
-            return Jobs.start("Engine 1: Generate PDF Report", "report", l -> {
-                File pdf = new File(parquet.getParentFile(), OutputNaming.baseName(parquet) + "_report.pdf");
-                return Json.map("pdf", rel(ReportGenerator.generateFullFactorialReport(parquet, pdf)));
-            });
-        }
         Object[] run = lastWeatherRuns.get(Json.str(b, "runKey", ""));
         if (run == null) throw new HttpError(404, "Run that weather design again; its result is no longer in memory.");
+        if ("pdf".equals(run[0])) {
+            if (run[1] == null) throw new HttpError(404, "That run's report wasn't written; run it again.");
+            return Jobs.start("Engine 3: PDF Report", "report", l -> Json.map("pdf", run[1]));
+        }
         return Jobs.start("Engine 3: Generate PDF Report", "report", l -> {
             WeatherDrivenDesign.Result res = (WeatherDrivenDesign.Result) run[0];
             File pdf = new File(res.runDir != null ? res.runDir : appDir, "weather_design_report.pdf");
@@ -2471,11 +2439,15 @@ public final class WebServer {
         return null;
     }
 
-    /** Greys out the long-run buttons and drops the 3D fin model from a panel served to a browser. */
+    /** Drops the 3D fin model from a panel served to a browser (finite volume goes to the host's Mac instead). */
     private static void leaveOutHeavyWork(java.awt.Component c) {
         if (c instanceof javax.swing.JButton b && "Run Finite Volume".equals(b.getText())) {
-            b.setEnabled(false);
-            b.setToolTipText("Runs for a long time, so browser mode leaves it out. Use the Arc-Sim app.");
+            if (serverMode) {
+                b.setToolTipText("Runs on the host's Mac while it is connected.");
+            } else {
+                b.setEnabled(false);
+                b.setToolTipText("Runs for a long time, so shared links leave it out. Use the Arc-Sim app.");
+            }
         }
         if (c instanceof javax.swing.JComboBox<?> box) {
             for (int i = box.getItemCount() - 1; i >= 0; i--) {
@@ -2509,6 +2481,38 @@ public final class WebServer {
                         task.run(l);
                         return null;
                     });
+                } catch (IllegalStateException e) {
+                    if (holder[0] != null) holder[0].event(Json.map("type", "message", "title", "Browser mode", "kind", "warn", "text", e.getMessage()));
+                }
+            }
+
+            @Override
+            public void runFv(com.arc.sim.cfd.FvJob job, com.arc.sim.cfd.CfdStudy study, java.util.function.Consumer<com.arc.sim.cfd.FvJob.Answer> apply) {
+                // A visitor's finite-volume run goes to the host's Mac only; the host's own runs go there too when
+                // it is connected, otherwise they run on this computer.
+                if (remote && !Workers.heavyConnected()) {
+                    if (holder[0] != null) holder[0].event(Json.map("type", "message", "title", "Browser mode", "kind", "info",
+                            "text", serverMode ? "The finite-volume solver runs on the host's Mac, and it isn't connected right now. Try again when it is."
+                                    : "The finite-volume solver runs for a long time, so shared links leave it out. Run it in the Arc-Sim app."));
+                    return;
+                }
+                if (remote) job.caseDir = null; // the OpenFOAM case export stays in the app
+                File cd = job.caseDir;
+                Map<String, Object> spec = job.toMap();
+                spec.put("orkName", study.orkFile.getName());
+                Jobs.Remote r = new Jobs.Remote("cfd-heavy", spec, Map.of("rocket", study.orkFile), cd, (v, bin) -> {
+                    if (bin == null) throw new IOException("the worker sent no CFD result");
+                    com.arc.sim.cfd.FvJob.Answer a = com.arc.sim.cfd.FvJob.unpack(bin);
+                    if (a.fv != null) a.fv.caseDir = cd;
+                    apply.accept(a);
+                    return Json.map("done", true);
+                });
+                Jobs.Work local = remote ? null : l -> {
+                    apply.accept(job.run(study, this::log, l));
+                    return null;
+                };
+                try {
+                    Jobs.start(job.name(), "cfd-heavy", owner, local, r);
                 } catch (IllegalStateException e) {
                     if (holder[0] != null) holder[0].event(Json.map("type", "message", "title", "Browser mode", "kind", "warn", "text", e.getMessage()));
                 }
@@ -2609,7 +2613,7 @@ public final class WebServer {
     }
 
     /** The ballast, parachute and fin set the page picked (by component id), found again in the rocket a job loads. */
-    private static DesignSolver.ComponentSelection selection(Map<String, Object> b, Rocket rocket) {
+    static DesignSolver.ComponentSelection selection(Map<String, Object> b, Rocket rocket) {
         Map<String, Object> m = Json.obj(b.get("selection"));
         if (m.isEmpty()) return null;
         DesignSolver.ComponentSelection sel = new DesignSolver.ComponentSelection();
@@ -2621,150 +2625,6 @@ public final class WebServer {
             if (cid.equals(fin) && c instanceof TrapezoidFinSet f) sel.finSet = f;
         }
         return sel;
-    }
-
-    private static Long safeResumeIndex(File parquet) {
-        try {
-            File summary = new File(parquet.getParentFile(), OutputNaming.baseName(parquet) + "_summary.csv");
-            if (!summary.exists()) return null;
-            for (List<String> row : CsvUtil.read(summary).rows) {
-                if (row.size() >= 2 && row.get(0).equals("Safe resume index")) return Long.parseLong(row.get(1).trim());
-            }
-        } catch (Exception ignored) {
-        }
-        return null;
-    }
-
-    /** Engine 1's "Preview combination count & time estimate", run as a job like the window's. */
-    private Object startPreview(Map<String, Object> b) throws Exception {
-        Map<String, Object> pb = new LinkedHashMap<>(b);
-        pb.put("previewOnly", true);
-        @SuppressWarnings("unchecked")
-        Map<String, Object> size = (Map<String, Object>) startSweep(pb);
-        long total = ((Number) size.get("totalCombos")).longValue();
-        long cap = ((Number) size.get("maxCombosSafety")).longValue();
-        int threads = ((Number) size.get("threads")).intValue();
-        long resume = (long) Json.num(b, "resume", 0);
-        File ork = null;
-        try {
-            ork = Json.str(b, "path", "").isBlank() ? null : appFile(Json.str(b, "path", ""));
-        } catch (Exception ignored) {
-        }
-        File timedOrk = ork;
-        Map<String, Object> cfgBody = pb;
-        return Jobs.start("Preview grid size", "preview", l -> {
-            long remaining = Math.max(0, total - Math.min(resume, total));
-            System.out.printf("Grid total: %,d combinations%s%n", total,
-                    resume > 0 ? String.format(" (%,d remaining after resume index %,d)", remaining, resume) : "");
-            if (remaining > 0 && timedOrk != null && timedOrk.isFile()) {
-                System.out.println("Timing a few simulations on this machine to estimate the runtime...");
-                GridAxis.SweepConfig cfg = sweepConfig(cfgBody);
-                double secPerSim = FullFactorialSweep.calibrate(timedOrk, cfg, Math.min(resume, total), total);
-                double estSec = remaining * secPerSim;
-                int usable = CpuLimit.threads(Math.min(threads, CpuLimit.TOTAL));
-                System.out.printf("Measured %.0f ms per simulation on one thread.%n", secPerSim * 1000);
-                System.out.printf("Estimated time: ~%.1f hours single-threaded, ~%.1f hours across %d threads (assumes near-linear scaling)%n",
-                        estSec / 3600.0, estSec / 3600.0 / usable, usable);
-            } else if (remaining > 0) {
-                System.out.println("Choose a rocket .ork file above to get a timed runtime estimate.");
-            }
-            if (remaining > cap) {
-                System.out.println("This EXCEEDS the safety cap (" + cap + ") -- you'll need to check 'Force' or coarsen the grid to actually run it.");
-            }
-            return Json.map("totalCombos", total, "maxCombosSafety", cap, "threads", threads);
-        });
-    }
-
-    /** The grid a sweep body describes, on top of the grid config file. */
-    private GridAxis.SweepConfig sweepConfig(Map<String, Object> b) throws Exception {
-        File props = gridFile(b);
-        GridAxis.SweepConfig cfg = props.isFile() ? GridAxis.load(props) : defaultGrid();
-        Map<String, Object> axes = Json.obj(b.get("axes"));
-        cfg.windAvg = axis(axes, "windAvg", cfg.windAvg);
-        cfg.windStdDev = axis(axes, "windStdDev", cfg.windStdDev);
-        cfg.turbulencePct = axis(axes, "turbulencePct", cfg.turbulencePct);
-        cfg.windDir = axis(axes, "windDir", cfg.windDir);
-        cfg.temp = axis(axes, "temp", cfg.temp);
-        cfg.pressure = axis(axes, "pressure", cfg.pressure);
-        cfg.rodAngle = axis(axes, "rodAngle", cfg.rodAngle);
-        List<LaunchSite> sites = new ArrayList<>();
-        for (Object o : Json.arr(b.get("sites"))) sites.add(parseSite(o));
-        if (!sites.isEmpty()) cfg.sites = sites;
-        return cfg;
-    }
-
-    private static GridAxis.SweepConfig defaultGrid() {
-        GridAxis.SweepConfig cfg = new GridAxis.SweepConfig();
-        cfg.windAvg = new GridAxis(0, 22, 0.5);
-        cfg.windStdDev = new GridAxis(0, 0, 1);
-        cfg.turbulencePct = new GridAxis(0, 60, 10);
-        cfg.windDir = new GridAxis(0, 0, 1);
-        cfg.temp = new GridAxis(-10, 40, 5);
-        cfg.pressure = new GridAxis(970, 1030, 10);
-        cfg.rodAngle = new GridAxis(0, 6, 3);
-        cfg.maxCombosSafety = 5_000_000;
-        cfg.threads = Runtime.getRuntime().availableProcessors();
-        return cfg;
-    }
-
-    /** The grid config file a sweep uses: the page's, or sweep_grid.properties next to the app. */
-    private File gridFile(Map<String, Object> b) throws IOException {
-        String p = Json.str(b, "config", "");
-        if (p.isBlank() || REMOTE.get()) return new File(appDir, "sweep_grid.properties");
-        return appFile(p);
-    }
-
-    /** Grid config (.properties): GET loads ranges and sites, POST saves them (this computer only). */
-    private Object gridConfig(Req r) throws Exception {
-        if (r.method.equals("POST")) {
-            if (!r.local) throw new HttpError(403, "Only the computer running Arc-Sim can change the grid config file.");
-            Map<String, Object> b = r.json();
-            File f = appFile(Json.str(b, "path", "sweep_grid.properties"));
-            Properties props = new Properties();
-            if (f.exists()) try (InputStream in = new java.io.FileInputStream(f)) {
-                props.load(in);
-            }
-            Map<String, Object> axes = Json.obj(b.get("axes"));
-            String[][] keys = {{"windAvg", "windAvg"}, {"windStdDev", "windStdDev"}, {"turbulencePct", "turbulencePct"},
-                    {"windDir", "windDir"}, {"temp", "temp"}, {"pressure", "pressure"}, {"rodAngle", "rodAngle"}};
-            for (String[] k : keys) {
-                Map<String, Object> a = Json.obj(axes.get(k[0]));
-                if (a.isEmpty()) continue;
-                GridAxis g = GridAxis.fromRangeAndCount(Json.num(a, "min", 0), Json.num(a, "max", 0), (int) Json.num(a, "count", 1));
-                props.setProperty(k[1] + ".min", String.valueOf(g.min));
-                props.setProperty(k[1] + ".max", String.valueOf(g.max));
-                props.setProperty(k[1] + ".step", String.valueOf(g.step));
-            }
-            List<String> specs = new ArrayList<>();
-            for (Object o : Json.arr(b.get("sites"))) specs.add(String.valueOf(o));
-            props.setProperty("sites", String.join(",", specs));
-            props.setProperty("maxCombosSafety", props.getProperty("maxCombosSafety", "50000000"));
-            props.setProperty("threads", props.getProperty("threads", String.valueOf(Runtime.getRuntime().availableProcessors())));
-            try (OutputStream out = new java.io.FileOutputStream(f)) {
-                props.store(out, "Full-factorial sweep grid for FullFactorialSweep (Engine 1).");
-            }
-            System.out.println("Saved grid ranges and sites to " + f.getName() + ".");
-            return Json.map("path", rel(f));
-        }
-        File f = REMOTE.get() ? new File(appDir, "sweep_grid.properties") : appFile(r.q("path", "sweep_grid.properties"));
-        if (!f.isFile()) throw new HttpError(404, "File not found: " + r.q("path", "sweep_grid.properties"));
-        GridAxis.SweepConfig cfg = GridAxis.load(f);
-        Map<String, Object> axes = new LinkedHashMap<>();
-        axes.put("windAvg", ax(cfg.windAvg));
-        axes.put("windStdDev", ax(cfg.windStdDev));
-        axes.put("turbulencePct", ax(cfg.turbulencePct));
-        axes.put("windDir", ax(cfg.windDir));
-        axes.put("temp", ax(cfg.temp));
-        axes.put("pressure", ax(cfg.pressure));
-        axes.put("rodAngle", ax(cfg.rodAngle));
-        List<Object> sites = new ArrayList<>();
-        for (LaunchSite ls : cfg.sites) {
-            String id = ls.latitudeDeg == LaunchSite.MDRA_SOD_FARM.latitudeDeg && ls.longitudeDeg == LaunchSite.MDRA_SOD_FARM.longitudeDeg ? "MDRA_SOD_FARM"
-                    : ls.latitudeDeg == LaunchSite.SPAAR_LANCASTER.latitudeDeg && ls.longitudeDeg == LaunchSite.SPAAR_LANCASTER.longitudeDeg ? "SPAAR_LANCASTER" : "CUSTOM";
-            sites.add(Json.map("id", id, "lat", ls.latitudeDeg, "lon", ls.longitudeDeg, "altM", ls.altitudeM));
-        }
-        System.out.println("Loaded grid ranges and sites from " + f.getName() + ".");
-        return Json.map("axes", axes, "sites", sites, "maxCombosSafety", cfg.maxCombosSafety, "threads", cfg.threads);
     }
 
     private static Map<String, Object> ax(GridAxis g) {

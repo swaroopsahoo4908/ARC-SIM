@@ -16,15 +16,15 @@ import java.util.function.DoubleUnaryOperator;
  * <p>Axisymmetric mode weights every face area and cell volume by its radius (per radian of revolution), so
  * the same arrays drive a planar 2D case (flat plate, fin section) when {@code axisymmetric} is false.
  */
-public final class AxiMesh {
+public final class AxiMesh implements java.io.Serializable {
 
     public static final byte INTERIOR = 0, INLET = 1, OUTLET = 2, TOP = 3, AXIS = 4, WALL = 5;
 
     /** Mesh inputs. Lengths in metres. */
-    public static final class Spec {
+    public static final class Spec implements java.io.Serializable {
         public boolean axisymmetric = true;
         /** Body radius (or half-thickness) r = profile(x) for x in [0, bodyLength]. */
-        public DoubleUnaryOperator profile;
+        public transient DoubleUnaryOperator profile; // not sent to or from a worker; only the mesh built from it is
         public double bodyLength;
         /** Extra x positions to refine around (shoulders, joints). */
         public List<Double> clusterX = new ArrayList<>();
@@ -46,7 +46,7 @@ public final class AxiMesh {
          * Optional solid region that replaces the default rule (inside the profile between x = 0 and L). Lets a
          * thin shell such as a parachute canopy be meshed with fluid on both sides of it.
          */
-        public SolidRule solidRule;
+        public transient SolidRule solidRule;
     }
 
     /** Decides whether a cell is solid from its centroid, its extents in x and r, and whether it lies below the body line. */

@@ -42,6 +42,10 @@ public final class HostingPanel extends JPanel {
     private final JCheckBox menuBarOnly = new JCheckBox("Hide the Dock icon (menu bar only, from the next launch)");
     private final JCheckBox keepAwake = new JCheckBox("Keep the Mac awake while hosting");
     private final JCheckBox atLogin = new JCheckBox("Open Arc-Sim in the background at login");
+    private final JTextField helpServer = new JTextField(com.arc.sim.web.WorkerClient.appServer(), 18);
+    private final JPasswordField helpToken = new JPasswordField(12);
+    private final JCheckBox helpOn = new JCheckBox("Help the server");
+    private final JLabel helpStatus = new JLabel(" ");
     private final UsersModel users = new UsersModel();
     private final JobsModel jobs = new JobsModel();
     private final JTable usersTable = new JTable(users);
@@ -58,10 +62,11 @@ public final class HostingPanel extends JPanel {
         double maxGb = Math.max(1, Runtime.getRuntime().maxMemory() / 1024.0 / 1024 / 1024);
         memory = new JSpinner(new SpinnerNumberModel(Math.round(Jobs.memoryBudgetMb() / 1024.0 * 2) / 2.0, 0.5, 64.0, 0.5));
 
-        JPanel top = new JPanel(new GridLayout(1, 3, 8, 0));
+        JPanel top = new JPanel(new GridLayout(1, 4, 8, 0));
         top.add(addressBox());
         top.add(limitsBox(maxGb));
         top.add(backgroundBox());
+        top.add(helpBox());
         add(top, BorderLayout.NORTH);
 
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, usersBox(), jobsBox());
@@ -280,6 +285,46 @@ public final class HostingPanel extends JPanel {
         return p;
     }
 
+    // ---- Help the server (this Mac as a worker of the Arc-Sim server) ----
+
+    private JComponent helpBox() {
+        JPanel p = titled("Help the Server");
+        helpOn.setSelected(com.arc.sim.web.WorkerClient.appEnabled());
+        helpToken.putClientProperty("JTextField.placeholderText", "paste the worker token");
+        helpToken.setToolTipText(com.arc.sim.web.WorkerClient.appHasToken() ? "A token is saved. Paste a new one to replace it." : "From the server's Hosting tab: New Worker Token.");
+        helpOn.addActionListener(e -> {
+            String token = new String(helpToken.getPassword());
+            helpToken.setText("");
+            if (helpOn.isSelected() && helpServer.getText().isBlank()) {
+                helpOn.setSelected(false);
+                JOptionPane.showMessageDialog(this, "Enter the server's address first, e.g. https://arcsim.dpdns.org", "Help the server", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            if (helpOn.isSelected() && token.isBlank() && !com.arc.sim.web.WorkerClient.appHasToken()) {
+                helpOn.setSelected(false);
+                JOptionPane.showMessageDialog(this, "Paste the worker token from the server's Hosting tab (New Worker Token).", "Help the server", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            com.arc.sim.web.WorkerClient.appConfigure(helpServer.getText(), token, helpOn.isSelected());
+            helpToken.setToolTipText("A token is saved. Paste a new one to replace it.");
+            refresh();
+        });
+        JPanel r1 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        r1.add(new JLabel("Server:"));
+        r1.add(helpServer);
+        JPanel r2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        r2.add(new JLabel("Worker token:"));
+        r2.add(helpToken);
+        p.add(r1);
+        p.add(r2);
+        p.add(row(helpOn));
+        p.add(row(helpStatus));
+        p.add(row(note("<html>While this is on, the server sends Engine 2, Engine 3 and its CFD finite-volume runs here, one "
+                + "at a time, using the web cores set at left. The Mac connects out to the server, so no port is opened "
+                + "and it can be on any network. Results go back to the server.</html>")));
+        return p;
+    }
+
     private static void bind(JCheckBox b, String key, boolean def) {
         b.setSelected(Hosting.bool(key, def));
         b.addActionListener(e -> Hosting.set(key, b.isSelected()));
@@ -382,6 +427,8 @@ public final class HostingPanel extends JPanel {
     void refresh() {
         updating = true;
         try {
+            helpOn.setSelected(com.arc.sim.web.WorkerClient.appEnabled());
+            helpStatus.setText("<html><small>" + com.arc.sim.web.WorkerClient.appStatus().replace("&", "&amp;").replace("<", "&lt;") + "</small></html>");
             boolean on = Hosting.isOn();
             String err = Hosting.lastError();
             boolean cf = Hosting.provider() == Hosting.Provider.CLOUDFLARE;

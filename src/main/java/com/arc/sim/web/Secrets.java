@@ -16,6 +16,8 @@ final class Secrets {
 
     private static final File FILE = new File(AppConfig.appDir(), ".arc-sim-access.properties");
     private static Properties props;
+    /** When the file was read: a token or password set from the command line reaches a running server. */
+    private static long loadedMtime;
 
     private Secrets() {
     }
@@ -49,11 +51,13 @@ final class Secrets {
         FILE.setReadable(true, true);
         FILE.setWritable(false, false);
         FILE.setWritable(true, true);
+        loadedMtime = FILE.lastModified();
     }
 
     private static void load() {
-        if (props != null) return;
+        if (props != null && FILE.lastModified() == loadedMtime) return;
         props = new Properties();
+        loadedMtime = FILE.lastModified();
         if (FILE.isFile()) {
             try (FileInputStream in = new FileInputStream(FILE)) {
                 props.load(in);

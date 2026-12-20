@@ -292,7 +292,7 @@ html.phone, html.phone body { height: auto; min-height: 100%; overflow: auto; }
 
 /* Hosting tab (HostingPanel) */
 .hosting { gap: 8px; }
-.hostgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: none; }
+.hostgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px; flex: none; }
 .pad6 { padding: 6px; }
 .col { display: flex; flex-direction: column; gap: 5px; min-height: 0; }
 .tblhead { padding: 4px 0 3px; flex: none; }

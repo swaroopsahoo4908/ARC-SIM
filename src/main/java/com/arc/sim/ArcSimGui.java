@@ -104,6 +104,7 @@ public class ArcSimGui extends JFrame {
         tabs.addTab("Hosting", hostingPanel);
         mainTabs = tabs;
         tray = HostingTray.install(loadAppIcon(), this::showWindow, this::showHostingTab, this::quit, this::showPasswordDialog);
+        com.arc.sim.web.WorkerClient.appStart(); // "Help the server", if it was on
         installReopenHandler();
 
         log.setEditable(false);

@@ -45,6 +45,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.Locale;
 
 /**
@@ -59,6 +60,14 @@ public final class CfdPanel extends JPanel {
         void run(String name, Task task);
 
         void log(String text);
+
+        /**
+         * A finite-volume run. The window runs it right here; the web server may send it to a worker (the Mac) and
+         * calls {@code apply} with what comes back.
+         */
+        default void runFv(FvJob job, CfdStudy study, Consumer<FvJob.Answer> apply) {
+            run(job.name(), listener -> apply.accept(job.run(study, this::log, listener)));
+        }
     }
 
     public interface Task {
@@ -566,70 +575,61 @@ public final class CfdPanel extends JPanel {
         });
     }
 
+    private FvJob fvJob(boolean threeD) {
+        FvJob j = new FvJob();
+        j.threeD = threeD;
+        j.velocity = num(velocity);
+        j.altitudeM = num(altitude);
+        j.temperatureOffsetK = num(temperature) + 273.15 - (288.15 - 0.0065 * num(altitude));
+        j.density = (CfdStudy.Density) density.getSelectedItem();
+        j.yPlus = num(yPlus);
+        j.iterations = ((Number) maxIter.getValue()).intValue();
+        j.secondOrder = scheme.getSelectedIndex() == 0;
+        j.consistent = algorithm.getSelectedIndex() == 0;
+        j.roughness = num(roughness) * 1e-6;
+        if (threeD) {
+            j.alphaDeg = num(aoa3d);
+            j.rollBetween = roll3d.getSelectedIndex() == 1;
+        }
+        return j;
+    }
+
     private void runFiniteVolume() {
         if (!ensureLoaded()) return;
         if (fvModel.getSelectedIndex() == 1) {
             runFiniteVolume3d();
             return;
         }
-        double v = num(velocity);
-        Atmosphere atm = atmosphere();
-        CfdStudy.Density d = (CfdStudy.Density) density.getSelectedItem();
-        double yp = num(yPlus);
-        int iters = ((Number) maxIter.getValue()).intValue();
-        boolean second = scheme.getSelectedIndex() == 0;
-        boolean consistent = algorithm.getSelectedIndex() == 0;
-        File caseDir = null;
+        FvJob job = fvJob(false);
         if (writeCase.isSelected()) {
             String t = caseDirField.getText().trim();
-            caseDir = t.isEmpty() ? OutputNaming.uniqueDir(study.orkFile,
+            job.caseDir = t.isEmpty() ? OutputNaming.uniqueDir(study.orkFile,
                     OutputNaming.namedSubfolder(study.orkFile, "CFD"), "cfd") : new File(t);
         }
-        File cd = caseDir;
         if (fastResult == null) runFast();
-        host.run("CFD finite volume", listener -> {
-            List<double[]> resid = new ArrayList<>();
-            CfdStudy.FvRun run = runFv(v, atm, d, yp, iters, second, consistent, cd, listener, resid);
-            SwingUtilities.invokeLater(() -> {
-                fvRun = run;
-                flowFrom3d = false;
-                fieldView.setField(run.field, study.body);
-                refreshPlots();
-                showConvergence(resid, "Cd (body)");
-            });
-        });
+        CfdStudy s = study;
+        host.runFv(job, s, a -> SwingUtilities.invokeLater(() -> {
+            if (study != s) return; // another rocket was loaded meanwhile
+            fvRun = a.fv;
+            flowFrom3d = false;
+            fieldView.setField(a.fv.field, study.body);
+            refreshPlots();
+            showConvergence(a.resid, "Cd (body)");
+        }));
     }
 
     private void runFiniteVolume3d() {
-        double v = num(velocity);
-        Atmosphere atm = atmosphere();
-        CfdStudy.Density d = (CfdStudy.Density) density.getSelectedItem();
-        double yp = num(yPlus), alpha = num(aoa3d), ks = num(roughness) * 1e-6;
-        int iters = ((Number) maxIter.getValue()).intValue();
-        boolean second = scheme.getSelectedIndex() == 0;
-        boolean consistent = algorithm.getSelectedIndex() == 0;
-        boolean between = roll3d.getSelectedIndex() == 1;
+        FvJob job = fvJob(true);
         if (fastResult == null) runFast();
-        host.run("CFD 3D finite volume", listener -> {
-            List<double[]> resid = new ArrayList<>();
-            CfdStudy.Fv3Run run;
-            CfdStudyHooks.CONSISTENT.set(consistent);
-            try {
-                run = study.runFiniteVolume3d(v, atm, d, yp, iters, second, ks, alpha, between, host::log, listener, mon -> {
-                    if (mon.iteration % 5 == 0) resid.add(new double[]{mon.iteration, mon.continuity, mon.momentum, mon.nuTilda, mon.cd});
-                });
-            } finally {
-                CfdStudyHooks.CONSISTENT.remove();
-            }
-            CfdStudy.Fv3Run r = run;
-            SwingUtilities.invokeLater(() -> {
-                fv3Run = r;
-                flowFrom3d = true;
-                show3dField();
-                refreshPlots();
-                showConvergence(resid, "Cd (3D, whole rocket)");
-            });
-        });
+        CfdStudy s = study;
+        host.runFv(job, s, a -> SwingUtilities.invokeLater(() -> {
+            if (study != s) return;
+            fv3Run = a.fv3;
+            flowFrom3d = true;
+            show3dField();
+            refreshPlots();
+            showConvergence(a.resid, "Cd (3D, whole rocket)");
+        }));
     }
 
     /** Flow Field gets two meridian planes of the 3D run, the Cross Section tab the whole field. */
@@ -671,23 +671,6 @@ public final class CfdPanel extends JPanel {
         convergencePlot.add("nuTilda", it, c3, PlotPanel.Kind.LINE);
         cdHistoryPlot.clear();
         cdHistoryPlot.add(cdLabel, it, cdh, PlotPanel.Kind.LINE);
-    }
-
-    private CfdStudy.FvRun runFv(double v, Atmosphere atm, CfdStudy.Density d, double yp, int iters, boolean second,
-                                 boolean consistent, File caseDir, ProgressListener listener, List<double[]> resid)
-            throws Exception {
-        // Consistent (SIMPLEC) settings are written into the case so OpenFOAM and the built-in solver agree.
-        CfdStudyHooks.CONSISTENT.set(consistent);
-        try {
-            double ks = num(roughness) * 1e-6;
-            return study.runFiniteVolume(v, atm, d, yp, iters, second, ks, caseDir, host::log, listener,
-                    mon -> {
-                        if (mon.iteration % 5 == 0) resid.add(new double[]{mon.iteration, mon.continuity, mon.momentum,
-                                mon.nuTilda, mon.cd});
-                    });
-        } finally {
-            CfdStudyHooks.CONSISTENT.remove();
-        }
     }
 
     private void exportCase(boolean threeD) {

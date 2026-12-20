@@ -408,7 +408,7 @@ The *Hosting* tab (also *File > Hosting...*) runs the ngrok address from inside 
 - Users: visitors pick a user ID on the sign-in page (2 to 32 letters, digits, `.`, `_`, `-`) along with the password. The ID is their workspace: their own folder `OpenRocket/Web Users/<ID>/` (uploads, saved rockets, outputs), their own open rockets, CFD and Fin Lab pages, jobs and log. They can read the bundled designs in `OpenRocket/Designs/` and the motors, but not each other's folders. Signing in again with the same ID gets the files back. IDs are self-chosen, not accounts: two people typing the same ID share a workspace.
 - The Users table shows each ID, whether it's connected (seen in the last 20 s), the tab it's on, its address, browsers and jobs. *Kick* signs it out and stops its jobs; *Block* also refuses that ID and the addresses it used until *Unblock All* or a restart.
 - The Web jobs table lists every visitor's job with its priority, state, progress, threads and memory. *Raise Priority*, *Lower Priority* and *Run Next* reorder the queue (highest priority first, then oldest), *Cancel Job* stops one, *Kick Its User* removes its owner. Each user may have 3 jobs queued or running.
-- Left out of shared links because they run for hours: Engine 1 (the tab is gone and the API refuses sweeps), Live Launch, the 2D and 3D finite-volume solvers (the button is greyed out) and the Fin Lab 3D model. The CFD fast solver, fin sweep and Fin Lab's quick models stay. Your own browser on this Mac keeps everything.
+- Left out of shared links because they run for hours: Live Launch, the 2D and 3D finite-volume solvers (they answer that the host's Mac runs them; on a server they run there while the Mac is helping) and the Fin Lab 3D model. The CFD fast solver, fin sweep and Fin Lab's quick models stay. Engine 1 is off the website for everyone, your own browser included; it runs in the window.
 - Stopping hosting signs everyone out and stops their jobs; browser mode on this Mac stays on.
 - ngrok needs the internet, so the site is down whenever the Mac is offline.
 
@@ -434,7 +434,7 @@ java -jar ArcSim.jar admin-password    # yours, for /admin (10+ characters)
 java -jar ArcSim.jar server [port] [--bind-all] [--address https://arcsim.dpdns.org]
 ```
 
-On a server, a request from 127.0.0.1 is a visitor like any other, since that is where the tunnel connects from. Visitors sign in at `https://<address>/` and get the same tabs as a shared link (no Engine 1, Live Launch or hour-long CFD). You sign in at `https://<address>/admin` with the admin password and get Engine 1, the long CFD runs and a *Hosting* tab: the address, web cores and memory, everyone signed in with *Kick* / *Block*, and every visitor's job with *Raise* / *Lower* / *Run Next* / *Cancel*. The ID `admin` is reserved. Web jobs may use every core and the Java heap minus 1.5 GB (the Mac keeps half its cores and 4 GB); both can be changed on the Hosting tab. `ARCSIM_HOME` (or `-Darcsim.home`) picks the data folder: settings, passwords, `OpenRocket/` with the users' folders, and `motors/`.
+On a server, a request from 127.0.0.1 is a visitor like any other, since that is where the tunnel connects from. Visitors sign in at `https://<address>/` and get the same tabs as a shared link (no Live Launch or Fin Lab 3D; the finite-volume CFD only while the Mac is helping, below). Engine 1 is not on the website at all, for anyone: its sweeps run for hours, so it stays in the Arc-Sim app. You sign in at `https://<address>/admin` with the admin password and get the long CFD runs and a *Hosting* tab: the address, web cores and memory, everyone signed in with *Kick* / *Block*, and every visitor's job with *Raise* / *Lower* / *Run Next* / *Cancel*. The ID `admin` is reserved. Web jobs may use every core and the Java heap minus 1.5 GB (the Mac keeps half its cores and 4 GB); both can be changed on the Hosting tab. `ARCSIM_HOME` (or `-Darcsim.home`) picks the data folder: settings, passwords, `OpenRocket/` with the users' folders, and `motors/`.
 
 #### Oracle Cloud Always Free, through the Cloudflare tunnel you already have
 
@@ -451,6 +451,30 @@ On a server, a request from 127.0.0.1 is a visitor like any other, since that is
 `journalctl -u arcsim -f` follows the log; `sudo /opt/arc-sim/deploy/server/update.sh ~/arc-sim` pulls the repo, installs the new jar and restarts. A restart signs everyone out (sessions live in memory); their files stay. Java claims a quarter of the RAM up front (`-Xms` with `-XX:+AlwaysPreTouch`) so Oracle's idle check, which reclaims Always Free VMs whose CPU, network and memory all stay under 20% for a week, never sees an empty machine. If you'd rather not keep the credentials file on the VM, make a token instead (Cloudflare dashboard > Zero Trust > Networks > Tunnels > arcsim > Install connector) and pass `--token <token>`.
 
 Any other Linux VPS works the same way. With Docker: `docker build -t arcsim -f deploy/server/Dockerfile .`, then `docker run -d -p 127.0.0.1:8765:8765 -v arcsim-data:/srv/arcsim -e ARCSIM_ADDRESS=https://arcsim.dpdns.org --restart unless-stopped arcsim`, set the passwords with `docker exec -it <container> java -jar /opt/arc-sim/ArcSim.jar password` (and `admin-password`), and point cloudflared at `127.0.0.1:8765`.
+
+#### The Mac (and extra computers) doing the heavy runs
+
+A computer can lend its cores to the server. It connects out to the server, the same way cloudflared does, so it needs no open port and can sit on any network. Results, files included, go back to the server, and the page shows them as if the server had run the job.
+
+1. On the server's Hosting tab (`/admin`), *New Worker Token...* (or `java -jar ArcSim.jar worker-token` on the server). It is shown once; the server keeps only its SHA-256.
+2. On the Mac: the Arc-Sim window, *Hosting* tab, *Help the Server*: the server's address, the token, and tick *Help the server*. It stays on across restarts, and the menu bar icon has the same switch.
+
+While the Mac is connected, Engine 2, Engine 3 and the CFD finite-volume runs (2D and 3D) go to the Mac and wait for it rather than running on the server; visitors get finite volume only then. The Mac runs one at a time on the web cores set on its Hosting tab. If it disconnects mid-run (closed, asleep, switched off), the job goes back in the server's queue: the host's own jobs then run on the server, a visitor's finite-volume run fails with a note to try again later. Engine 3 writes its PDF report on the Mac with the run. Launch Day, Compare Motors and everything else stay on the server. Without the Mac, everything runs on the server as before.
+
+Any other computer can help too: `java -jar ArcSim.jar worker --server https://arcsim.dpdns.org --token-file token.txt [--cores N] [--slots N] [--takes heavy|all]`, or on Linux `sudo ./deploy/server/worker.sh --server https://arcsim.dpdns.org`, which installs it as the `arcsim-worker` service. A worker started with `--burst` takes anything, and the server gives it jobs only when it is full itself.
+
+Extra cores on demand. Rather than paying for big cores all month, the server can start an extra machine when its queue backs up and stop it when it goes quiet. It runs commands you write; Arc-Sim knows nothing about any cloud. In the server's settings file (`/srv/arcsim/.arc-sim-config.properties`):
+
+```
+burst.startCommand=<command that starts the extra machine, which runs the arcsim-worker service with --burst>
+burst.stopCommand=<command that stops it>
+burst.waitSec=60          # start once a job has waited this long (default 60)
+burst.idleMinutes=10      # stop after the extra worker has been idle this long (default 10)
+burst.bootMinutes=10      # give up on a start if no worker connects in this time (default 10)
+burst.hourCap=40          # most hours a calendar month (UTC); 0 = no cap
+```
+
+The commands run as the `arcsim` user through `/bin/sh -c`, so whatever tool they call must be installed and configured for that user (`ARCSIM_BURST_WAITING` holds the number of waiting jobs). They can only be set in that file, never from the web page. Hours are counted from the start command to the stop command, kept per month in `.arc-sim-burst.properties`, and shown on the Hosting tab with a *Stop Extra Computer* button. Once the cap is reached no new start happens, and a running extra machine is stopped as soon as it finishes its jobs. Results bigger than 32 MB go back in 32 MB pieces, since Cloudflare's free plan refuses requests over 100 MB.
 
 ### Fixed address with a password (Tailscale Funnel)
 
@@ -507,6 +531,8 @@ java -jar ArcSim.jar motorsync [--cert]
 java -jar ArcSim.jar password
 java -jar ArcSim.jar admin-password
 java -jar ArcSim.jar server [port] [--bind-all] [--address URL]
+java -jar ArcSim.jar worker-token
+java -jar ArcSim.jar worker --server URL --token T | --token-file F [--name N] [--cores N] [--slots N] [--takes heavy|all] [--burst]
 java -jar ArcSim.jar prepare <input.ork> '{"motor":"F42T","delayS":4,"payload":"arc2027-eggs-max"}' [outDir]
 ```
 
