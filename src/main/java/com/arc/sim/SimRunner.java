@@ -198,6 +198,11 @@ public class SimRunner {
         return d;
     }
 
+    /** OpenRocket's whole flight record for one run (with the current seed), for checks that need more than {@link Details}. */
+    public FlightData simulateData(EnvironmentPoint env) throws Exception {
+        return simulate(0, env);
+    }
+
     /** One flight as altitude against time (main branch), for overlaying on a flight log. */
     public static final class Series {
         public double[] t, alt;

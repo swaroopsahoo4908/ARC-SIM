@@ -238,6 +238,35 @@ The drag factor's +/- is printed for a 1% altimeter error. Apogee is not very se
 
 The notebook (`Flight Logs/notebook.json`, with a dated copy of each log) lists every fit: rocket, motor, mass, logged apogee and time, the ARC score that flight earned, what the drawing predicted, the two factors and your notes.
 
+## Checking a rocket (Rocket Builder, browser)
+
+The Rocket Builder's toolbar in browser mode has four buttons that work on the rocket as it is in the editor (with its flight-log calibration, if it has one). Each asks for the conditions first and remembers them.
+
+- *Fly It*: one flight; apogee, flight time, the ARC score, top speed and Mach, peak acceleration, rail exit, deployment and touchdown speeds, the ejection delay that would open the parachute at apogee, and the altitude curve.
+- *Check Rocket* (`SafetyCheck`): a go / caution / no-go list in three groups.
+  - ARC 2027 rules (rules rev. 7/15/26):
+    - 650 g at liftoff and 650 mm long.
+    - Body tubes: one section at least 66 mm OD and 300 mm long, the others at least 9 mm different.
+    - F class or lower, 80 N-s in total.
+    - A parachute and a shock cord.
+    - Two eggs of 55-63 g (mass components named "egg").
+    - 6 ft of launch guide.
+  - Flight: thrust-to-weight (average thrust, and on the rail), rail exit speed, stability at the rail and its lowest point above 15 m/s, top speed, Mach, peak dynamic pressure and acceleration.
+  - Structure:
+    - Fin flutter: the NACA TN 4197 boundary as simplified in Apogee *Peak of Flight* #291, $V_f = a\sqrt{G \,/\, \frac{1.337\,AR^3 P(\lambda+1)}{2(AR+2)(t/c)^3}}$, evaluated at every point of the climb with that point's speed of sound and pressure, and reported as the smallest ratio of flutter speed to airspeed (go at 1.5 or more).
+    - The opening shock at deployment: steady drag at the deployment speed times 1.5.
+    - The shock cord against its rated strength and the rocket's length.
+    - Touchdown speed against the eggs.
+- *Mass Budget*: OpenRocket's component mass analysis at launch, largest first, with each part's share and CG, mass overrides marked, and a bar against 650 g.
+- *Compare Motors* (`MotorCompare`): flies the rocket on every ARC-legal motor in production that fits its mount. Each motor uses its standard delay nearest the one that would open the parachute at apogee, and the list is ranked by ARC score. *Put Selected Motor In the Rocket* puts the chosen one in. The score uses today's ballast, so a motor that overshoots can still win after Launch Day finds its ballast.
+
+The fins' shear modulus comes from the material.
+- PLA: Young's modulus from the Bambu Lab data sheets (PLA Basic 2580 MPa in X-Y, PLA Tough 2330 MPa, PLA Aero's bending modulus 1690 MPa), with $G = E/2(1+\nu)$ and $\nu = 0.36$.
+- Infill: an OpenRocket material lighter than solid PLA (1240 kg/m³) has $G$ scaled by its density. The ARC designs' "PLA - 20% infill" at 420 kg/m³ gets 0.32 GPa.
+- Aluminium: 26 GPa.
+
+Prints are weaker across their layers than this isotropic estimate, so keep the 1.5 margin. Launch Day adds the rules and structure items that its own go / no-go list doesn't already cover.
+
 ## 3D viewer in the browser
 
 Rocket previews in browser mode are drawn by the browser with WebGL. The server sends the mesh once (gzip, 16-bit coordinates, about 0.8 MB for the ARC V2 CAD model) and every drag, pan and zoom after that is local: no picture per frame, which is what used most of a tunnel's data before. The browser keeps meshes it has seen (Cache Storage) and the server answers 204 when the page already has one, so revisiting costs almost nothing. Same controls as the window, plus one-finger rotate and pinch on touch screens. Browsers without WebGL get the server-drawn picture as before.

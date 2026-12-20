@@ -263,6 +263,7 @@ table.jt.auto { table-layout: auto; }
 .ld-check i { flex: none; width: 12px; height: 12px; border-radius: 50%; margin-top: 3px; background: #2e7d32; }
 .ld-check.caution i { background: #e0a000; }
 .ld-check.nogo i { background: #b01c2e; }
+.ld-check.info i { background: #7a8a99; }
 .ld-check.nogo span { font-weight: bold; color: #b01c2e; }
 .ld-compasswrap { display: flex; align-items: center; gap: 10px; }
 .ld-compass { width: 96px; height: 96px; flex: none; }
@@ -302,3 +303,17 @@ html.phone, html.phone body { height: auto; min-height: 100%; overflow: auto; }
 .flgrid > .fill { min-width: 0; }
 .flchart { width: 100%; height: 260px; display: block; border: 1px solid #b8c4cf; }
 .hintline { font-size: 12px; color: #444; }
+
+/* Safety check list and mass bar */
+.sclist { display: flex; flex-direction: column; gap: 4px; }
+.scgroup { font-weight: bold; margin-top: 8px; padding-bottom: 2px; border-bottom: 1px solid #b8c4cf; }
+.scitem { display: flex; gap: 8px; align-items: flex-start; line-height: 1.35; }
+.scitem > i { flex: none; width: 10px; height: 10px; border-radius: 50%; margin-top: 4px; background: #2e7d32; }
+.scitem.caution > i { background: #e0a100; }
+.scitem.nogo > i { background: #c62828; }
+.scitem.info > i { background: #7a8a99; }
+.scworst { font-weight: bold; padding: 6px 8px; margin-bottom: 4px; border-left: 4px solid #2e7d32; background: #eef6ee; }
+.scworst.caution { border-color: #e0a100; background: #fdf6e3; }
+.scworst.nogo { border-color: #c62828; background: #fdecea; }
+.massbar { height: 10px; border: 1px solid #7a8a99; background: #fff; margin: 6px 0; }
+.massbar > i { display: block; height: 100%; }

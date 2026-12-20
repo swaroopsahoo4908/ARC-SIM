@@ -1170,6 +1170,23 @@ public final class WebServer {
                 case "simulate" -> {
                     return simulate(s, r.json());
                 }
+                case "safety" -> {
+                    Map<String, Object> b = r.json();
+                    OpenRocketDocument work;
+                    synchronized (s) {
+                        work = s.model.getDocument().copy();
+                    }
+                    RocketOptions.fromJson(Json.obj(b.get("options"))).applyTo(work);
+                    SimRunner runner = new SimRunner(work);
+                    if (Json.bool(b, "calibrated", true) && s.file != null) runner.setCalibration(FlightCal.find(s.file));
+                    SafetyCheck.Result res = SafetyCheck.run(runner, envOf(Json.obj(b.get("env"))), Json.num(b, "finShearGPa", Double.NaN));
+                    return safetyJson(res);
+                }
+                case "massbudget" -> {
+                    synchronized (s) {
+                        return massBudget(s.model.getDocument());
+                    }
+                }
                 case "export" -> {
                     String fmt = r.q("format", "stl");
                     boolean cad = Boolean.parseBoolean(r.q("cad", String.valueOf(MeshSource.useCad())));
@@ -1421,6 +1438,7 @@ public final class WebServer {
         RocketOptions o = RocketOptions.fromJson(Json.obj(b.get("options")));
         List<String> report = o.isEmpty() ? List.of() : o.applyTo(work).lines;
         SimRunner runner = new SimRunner(work);
+        if (Json.bool(b, "calibrated", true) && s.file != null) runner.setCalibration(FlightCal.find(s.file));
         Map<String, Object> env = Json.obj(b.get("env"));
         LaunchSite site = parseSite(env.getOrDefault("site", "MDRA_SOD_FARM"));
         EnvironmentPoint p = new EnvironmentPoint(Json.num(env, "windAvg", 0), Json.num(env, "windStdDev", 0),
@@ -1435,6 +1453,7 @@ public final class WebServer {
         out.put("apogeeFt", res.apogeeM * 3.28084);
         out.put("flightTimeS", res.flightTimeS);
         out.put("optionsApplied", report);
+        out.put("calibration", runner.calibration() == null ? null : runner.calibration().describe());
         if (res.ok) {
             FlightData fd = work.getSimulation(0).getSimulatedData();
             out.put("maxVelocityMs", fd.getMaxVelocity());
@@ -1651,6 +1670,7 @@ public final class WebServer {
             case "weather" -> startWeather(b);
             case "launchday" -> startLaunchDay(b);
             case "calibrate" -> startCalibrate(b);
+            case "motorcompare" -> startMotorCompare(b);
             case "report" -> startReport(b);
             case "sweep" -> startSweep(b);
             case "preview" -> startPreview(b);
@@ -1932,6 +1952,12 @@ public final class WebServer {
             System.out.print(log);
             SimRunner runner = new SimRunner(ork);
             LaunchDay.Result r = LaunchDay.run(runner, env, targets, Double.isNaN(massG) ? Double.NaN : massG / 1000, solve, flights, l);
+            Map<String, Object> safety = null;
+            try {
+                safety = safetyJson(SafetyCheck.run(runner, env, Double.NaN));
+            } catch (Exception e) {
+                System.out.println("Safety check skipped: " + e.getMessage());
+            }
             List<Object> checks = new ArrayList<>();
             for (LaunchDay.Check c : r.checks) checks.add(Json.map("level", c.level, "text", c.text));
             return Json.map("rocket", name, "motor", runner.motorLabel(), "site", site.label, "windAvg", avg, "windGust", gust, "windDir", env.windDirectionDeg,
@@ -1942,7 +1968,8 @@ public final class WebServer {
                     "ballastSolvedG", r.ballastSolvedKg * 1000, "solved", r.solved, "cannotReach", r.cannotReach,
                     "asWeighed", predictionJson(r.asWeighed), "withBallast", r.withBallast == null ? null : predictionJson(r.withBallast),
                     "checks", checks, "flights", flights,
-                    "calibration", runner.calibration() == null || runner.calibration().isIdentity() ? null : runner.calibration().describe());
+                    "calibration", runner.calibration() == null || runner.calibration().isIdentity() ? null : runner.calibration().describe(),
+                    "safety", safety);
         });
     }
 
@@ -2119,6 +2146,27 @@ public final class WebServer {
         }
     }
 
+    /** Compare Motors: the rocket on every ARC-legal motor that fits, ranked by ARC score. */
+    private Object startMotorCompare(Map<String, Object> b) throws Exception {
+        StringBuilder log = new StringBuilder();
+        File ork = jobRocket(b, log);
+        EnvironmentPoint env = envOf(Json.obj(b.get("env")));
+        Map<String, Object> t = Json.obj(b.get("targets"));
+        ArcScore.Targets targets = new ArcScore.Targets(Json.num(t, "apogeeFt", ArcScore.TARGET_FT_2027),
+                Json.num(t, "timeMinS", ArcScore.TIME_MIN_2027), Json.num(t, "timeMaxS", ArcScore.TIME_MAX_2027));
+        int max = (int) Math.max(1, Math.min(60, Json.num(b, "max", 40)));
+        return Jobs.start("Compare motors: " + ork.getName().replaceFirst("(?i)\\.ork$", ""), "design", l -> {
+            System.out.print(log);
+            SimRunner base = new SimRunner(ork);
+            List<MotorCompare.Row> rows = MotorCompare.run(base.getDocument(), base.calibration(), env, targets, max, l);
+            List<Object> out = new ArrayList<>();
+            for (MotorCompare.Row r : rows) out.add(r.toJson());
+            return Json.map("rows", out, "diameterMm", MotorCompare.mountDiameterMm(base.getDocument().getRocket(),
+                    base.getDocument().getRocket().getSelectedConfiguration().getFlightConfigurationID()),
+                    "calibration", base.calibration() == null ? null : base.calibration().describe());
+        });
+    }
+
     /** Flight log calibration: fit OpenRocket's drag and the parachute's Cd to a logged flight. */
     private Object startCalibrate(Map<String, Object> b) throws Exception {
         StringBuilder log = new StringBuilder();
@@ -2173,6 +2221,49 @@ public final class WebServer {
                             "after", curve(f.after.t, f.after.alt, 800)),
                     "notes", f.notes);
         });
+    }
+
+    /** A builder or Launch Day environment from {windAvg, windGust | windStdDev, turbulencePct, windDir, tempC, pressureMbar, rodAngle, site}. */
+    private static EnvironmentPoint envOf(Map<String, Object> w) {
+        LaunchSite site = parseSite(w.getOrDefault("site", "MDRA_SOD_FARM"));
+        double avg = Json.num(w, "windAvg", 0);
+        double sd = w.containsKey("windGust") ? Math.max(0, (Json.num(w, "windGust", avg) - avg) / 2.5) : Json.num(w, "windStdDev", 0);
+        double turb = w.containsKey("turbulencePct") ? Json.num(w, "turbulencePct", 10) : avg < 0.5 ? 10 : Math.max(5, Math.min(40, 100 * sd / avg));
+        return new EnvironmentPoint(avg, sd, turb / 100.0, Json.num(w, "windDir", 0), Json.num(w, "tempC", 15), Json.num(w, "pressureMbar", 1013.25),
+                Json.num(w, "rodAngle", Json.num(w, "rodAngleDeg", 0)), site);
+    }
+
+    static Map<String, Object> safetyJson(SafetyCheck.Result r) {
+        List<Object> items = new ArrayList<>();
+        for (SafetyCheck.Item i : r.items) items.add(Json.map("group", i.group(), "level", i.level(), "title", i.title(), "text", i.text()));
+        return Json.map("worst", r.worst(), "items", items, "massG", nan(r.massKg * 1000), "lengthMm", nan(r.lengthM * 1000),
+                "impulseNs", nan(r.impulseNs), "thrustToWeight", nan(r.thrustToWeight), "railSpeed", nan(r.railSpeed),
+                "maxSpeed", nan(r.maxSpeed), "maxMach", nan(r.maxMach), "maxAccelG", nan(r.maxAccelG), "flutterMargin", nan(r.flutterMargin),
+                "flutterSpeed", nan(r.flutterSpeedMin), "finShearGPa", nan(r.finShearGPa), "finShearSource", r.finShearSource,
+                "deployLoadN", nan(r.deployLoadN), "landingSpeed", nan(r.landingSpeed));
+    }
+
+    /** OpenRocket's component mass analysis at launch: every part's mass and CG, against the ARC 650 g limit. */
+    private static Map<String, Object> massBudget(OpenRocketDocument doc) {
+        Rocket rocket = doc.getRocket();
+        info.openrocket.core.rocketcomponent.FlightConfiguration cfg = doc.getSimulationCount() > 0
+                ? rocket.getFlightConfiguration(doc.getSimulation(0).getFlightConfigurationId()) : rocket.getSelectedConfiguration();
+        if (cfg == null) cfg = rocket.getSelectedConfiguration();
+        List<Object> rows = new ArrayList<>();
+        for (info.openrocket.core.masscalc.CMAnalysisEntry e : info.openrocket.core.masscalc.MassCalculator.getCMAnalysis(cfg).values()) {
+            if (e.totalCM == null || e.totalCM.weight <= 0) continue;
+            if (e.source instanceof Rocket || e.source instanceof info.openrocket.core.rocketcomponent.AxialStage) continue; // totals, not parts
+            String type = e.source instanceof RocketComponent c ? c.getComponentName()
+                    : e.source instanceof info.openrocket.core.motor.Motor ? "Motor" : "";
+            boolean overridden = e.source instanceof RocketComponent c && c.isMassOverridden();
+            rows.add(Json.map("name", e.name, "type", type, "eachG", e.eachMass * 1000, "totalG", e.totalCM.weight * 1000,
+                    "cgMm", e.totalCM.x * 1000, "overridden", overridden));
+        }
+        rows.sort((x, y) -> Double.compare(Json.num(Json.obj(y), "totalG", 0), Json.num(Json.obj(x), "totalG", 0)));
+        info.openrocket.core.masscalc.RigidBody launch = info.openrocket.core.masscalc.MassCalculator.calculateLaunch(cfg);
+        info.openrocket.core.masscalc.RigidBody dry = info.openrocket.core.masscalc.MassCalculator.calculateStructure(cfg);
+        return Json.map("rows", rows, "launchG", launch.getMass() * 1000, "launchCgMm", launch.getCM().x * 1000, "structureG", dry.getMass() * 1000,
+                "limitG", SafetyCheck.ARC_MAX_MASS_KG * 1000, "lengthMm", cfg.getLength() * 1000);
     }
 
     private static Map<String, Object> predictionJson(LaunchDay.Prediction p) {

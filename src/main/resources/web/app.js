@@ -1304,7 +1304,11 @@ function builderTab() {
     ]);
   });
   const sep = () => el('span', { style: { width: '2px', height: '22px', borderLeft: '1px solid #7a8a99', borderRight: '1px solid #fff', margin: '0 1px' } });
-  const toolbar = el('div', { class: 'flow' }, newB, openB, saveB, saveAsB, sep(), B.undo, B.redo, sep(), addB, B.remove, B.up, B.down, sep(), libB);
+  const flyB = W.button('Fly It', builderFly, { tip: 'One flight of this rocket as it stands: apogee, time, ARC score, speeds, and the altitude curve' });
+  const checkB = W.button('Check Rocket', builderCheck, { tip: 'ARC 2027 rules, thrust to weight, rail exit, stability, fin flutter, deployment and landing loads, shock cord' });
+  const motorsB = W.button('Compare Motors', builderMotors, { tip: 'Fly this rocket on every ARC-legal motor that fits its mount and rank them by ARC score' });
+  const massB = W.button('Mass Budget', builderMass, { tip: 'Every part\'s mass and CG against the 650 g ARC limit' });
+  const toolbar = el('div', { class: 'flow' }, newB, openB, saveB, saveAsB, sep(), B.undo, B.redo, sep(), addB, B.remove, B.up, B.down, sep(), libB, sep(), flyB, checkB, massB, motorsB);
   toolbar.style.padding = '4px 0';
   const hint = W.hint('Build a rocket from scratch: select a node on the left and click "Add Component" to attach nose cones, body tubes, transitions, fin sets, internal structure, recovery hardware, or ballast beneath it. Edit geometry, material, and position on the right. Any body tube or inner tube can be made a motor mount and assigned a real motor from the bundled thrust-curve database. Save as a plain .ork file usable anywhere else in Arc-Sim.', true);
   B.stability = el('div', { class: 'bold', style: { padding: '6px 2px 6px' } }, ' ');
@@ -1325,6 +1329,113 @@ function builderTab() {
   B.page = el('div', { class: 'pad fill' }, toolbar, hint, B.stability, W.split(treeAndProps, pv, { weight: 0.65, key: 'bm' }), B.status);
   return B.page;
 }
+
+// ================================================================== Rocket Builder: fly it, check it, weigh it
+/** Asks for the flight conditions (remembered); resolves with an env object or null. */
+async function envDialog(title, okText) {
+  const sv = store.get('builder.env', { windAvg: 3, windGust: 5, windDir: 270, tempC: 15, pressureMbar: 1013.25, rodAngle: 0 });
+  const site = siteSelector('builderenv');
+  const sp = (v, mn, mx, st) => W.spin(v, mn, mx, st, { width: 90 });
+  const wAvg = sp(sv.windAvg, 0, 30, 0.1), wGust = sp(sv.windGust, 0, 40, 0.1), wDir = sp(sv.windDir, 0, 360, 1), temp = sp(sv.tempC, -40, 50, 0.5),
+    press = sp(sv.pressureMbar, 800, 1100, 0.5), rod = sp(sv.rodAngle, 0, 30, 1);
+  const f = W.form();
+  f.row('Launch site:', site);
+  f.row('Wind (m/s):', el('div', { class: 'flow g4' }, wAvg, 'gusts:', wGust, 'from (deg):', wDir));
+  f.row('Temperature (C):', el('div', { class: 'flow g4' }, temp, 'pressure (mbar):', press, 'rail tilt (deg):', rod));
+  const box = el('div', { style: { width: '760px' } }, f);
+  if ((await D.show(title, box, ['Cancel', okText || 'Fly'])) !== 1) return null;
+  const e = { windAvg: wAvg.value, windGust: Math.max(wAvg.value, wGust.value), windDir: wDir.value, tempC: temp.value, pressureMbar: press.value, rodAngle: rod.value };
+  store.set('builder.env', e);
+  const sd = Math.max(0, (e.windGust - e.windAvg) / 2.5);
+  return { ...e, site: site.site(), windStdDev: sd, turbulencePct: e.windAvg < 0.5 ? 10 : Math.max(5, Math.min(40, 100 * sd / e.windAvg)) };
+}
+
+/** Coloured go / caution / no-go list, grouped. */
+function checkList(items) {
+  const box = el('div', { class: 'sclist' });
+  let group = null;
+  for (const i of items) {
+    if (i.group !== group) { group = i.group; box.append(el('div', { class: 'scgroup' }, group)); }
+    box.append(el('div', { class: 'scitem ' + i.level }, el('i'), el('div', {}, el('b', {}, i.title), ' ', el('span', {}, i.text))));
+  }
+  return box;
+}
+
+async function builderFly() {
+  if (!S.rocket) return;
+  const env = await envDialog('Fly the rocket', 'Fly');
+  if (!env) return;
+  const r = await api(`/api/rockets/${S.rocket.id}/simulate`, { body: { env } });
+  if (!r.ok) return D.message('Simulation failed', r.error || 'OpenRocket could not fly this rocket.', 'warn');
+  const ft = (m) => m / 0.3048, f = (v, d = 1) => v === null || v === undefined || Number.isNaN(v) ? '-' : v.toFixed(d);
+  const score = Math.abs(ft(r.apogeeM) - 800) + 4 * Math.max(0, 37 - r.flightTimeS, r.flightTimeS - 40);
+  const t = W.table([{ name: '', w: 190 }, { name: 'Value', w: 170 }], { sortable: false });
+  t.setRows([
+    ['Apogee', `${f(r.apogeeFt, 0)} ft (${f(r.apogeeM, 1)} m) at ${f(r.timeToApogeeS)} s`], ['Flight time', `${f(r.flightTimeS)} s`],
+    ['ARC score (800 ft, 37-40 s)', f(score)], ['Top speed', `${f(r.maxVelocityMs)} m/s, Mach ${f(r.maxMach, 2)}`],
+    ['Peak acceleration', `${f(r.maxAccelerationMs2 / 9.80665)} g`], ['Off the rail', `${f(r.railExitVelocityMs)} m/s`],
+    ['Parachute opens at', `${f(r.deploymentVelocityMs)} m/s`], ['Best ejection delay', `${f(r.optimumDelayS)} s`], ['Touchdown', `${f(r.groundHitVelocityMs)} m/s`],
+  ].map((c) => ({ cells: c })));
+  t.style.height = '200px';
+  const s = r.series || {};
+  const chart = flightChart({ after: 'Altitude' });
+  chart.style.width = '560px';
+  const box = el('div', { style: { display: 'flex', gap: '10px', alignItems: 'flex-start' } }, chart, el('div', {}, t,
+    el('div', { class: 'hint', style: { width: '360px' } }, (r.calibration ? 'Calibrated from a flight log: ' + r.calibration + '. ' : '') + 'One flight with fixed gusts; Launch Day gives the spread.')));
+  D.show('Flight: ' + (S.rocket.name || 'rocket'), box);
+  setTimeout(() => chart.draw({ after: s.t ? { t: s.t, ft: s.altitude.map((a) => a / 0.3048) } : null }), 30);
+}
+
+async function builderCheck() {
+  if (!S.rocket) return;
+  const env = await envDialog('Safety and structure check', 'Check');
+  if (!env) return;
+  const r = await api(`/api/rockets/${S.rocket.id}/safety`, { body: { env } });
+  const head = { go: 'Nothing stops this rocket.', caution: 'Flyable, but look at the yellow items.', nogo: 'Do not fly it like this.' }[r.worst];
+  const box = el('div', { style: { width: '820px', maxHeight: '560px', overflow: 'auto' } }, el('div', { class: 'scworst ' + r.worst }, head), checkList(r.items));
+  D.show('Safety and structure check', box);
+}
+
+async function builderMass() {
+  if (!S.rocket) return;
+  const r = await api(`/api/rockets/${S.rocket.id}/massbudget`, { body: {} });
+  const t = W.table([{ name: 'Part', w: 230 }, { name: 'Type', w: 130 }, { name: 'Each (g)', w: 70, dec: 1 }, { name: 'Total (g)', w: 70, dec: 1 }, { name: 'Share', w: 60 },
+    { name: 'CG from nose (mm)', w: 110, dec: 0 }, { name: 'Override', w: 60, bool: true }]);
+  t.setRows(r.rows.map((x, i) => ({ key: i, cells: [x.name, x.type, x.eachG, x.totalG, (100 * x.totalG / r.launchG).toFixed(1) + '%', x.cgMm, x.overridden] })));
+  t.style.height = '360px';
+  const left = r.limitG - r.launchG;
+  const bar = el('div', { class: 'massbar' }, el('i', { style: { width: Math.min(100, 100 * r.launchG / r.limitG) + '%', background: left < 0 ? '#c62828' : left < 15 ? '#e0a100' : '#2e7d32' } }));
+  const box = el('div', { style: { width: '760px' } },
+    el('div', { class: 'flow' }, el('b', {}, `Launch mass ${r.launchG.toFixed(1)} g`), `of the ARC limit ${r.limitG.toFixed(0)} g: ${left >= 0 ? left.toFixed(1) + ' g to spare' : (-left).toFixed(1) + ' g over'}. `
+      + `Without the motor ${r.structureG.toFixed(1)} g. CG ${r.launchCgMm.toFixed(0)} mm from the nose, length ${r.lengthMm.toFixed(0)} mm.`), bar, t,
+    W.hint('From OpenRocket\'s component analysis at launch (motor loaded). Parts with a mass override show it; weigh the real parts and put the numbers in to keep this honest.', true));
+  D.show('Mass budget', box);
+}
+
+async function builderMotors() {
+  if (!S.rocket) return;
+  const env = await envDialog('Compare motors', 'Compare');
+  if (!env) return;
+  B_status('Flying every ARC-legal motor that fits...');
+  Jobs.start('/api/jobs/motorcompare', { rocket: S.rocket.id, env }, (j) => { if (j.total > 0) B_status(`Comparing motors... ${j.processed} of ${j.total}`); }, (j) => {
+    if (j.state !== 'done' || !j.result) { B_status(j.state === 'stopped' ? 'Stopped.' : 'Motor comparison failed.'); return; }
+    const r = j.result;
+    B_status(`${r.rows.length} motors of ${r.diameterMm.toFixed(0)} mm compared.`);
+    const t = W.table([{ name: 'Motor', w: 150 }, { name: 'Class', w: 40 }, { name: 'N-s', w: 50, dec: 1 }, { name: 'Avg N', w: 50, dec: 1 }, { name: 'Burn s', w: 50, dec: 2 },
+      { name: 'T/W', w: 45, dec: 1 }, { name: 'Mass g', w: 60, dec: 1 }, { name: 'Apogee ft', w: 70, dec: 0 }, { name: 'Time s', w: 55, dec: 1 }, { name: 'ARC score', w: 70, dec: 1 },
+      { name: 'Rail m/s', w: 60, dec: 1 }, { name: 'Delay', w: 50, dec: 0 }, { name: 'Best delay', w: 70, dec: 1 }, { name: '<= 650 g', w: 60, bool: true }]);
+    t.setRows(r.rows.map((x, i) => ({ key: i, item: x, cells: [x.label, x.class, x.impulseNs, x.avgThrustN, x.burnS, x.thrustToWeight, x.launchMassG, x.apogeeFt, x.timeS, x.score, x.railSpeed, x.delayUsed, x.delayBest, x.launchMassG !== null && x.launchMassG <= 650] })));
+    t.style.height = '420px';
+    const use = W.button('Put Selected Motor In the Rocket', async () => {
+      const m = t.selected(); if (!m) return;
+      setRocket(await api(`/api/rockets/${S.rocket.id}/apply`, { body: { motor: m.spec, ...(m.delayUsed ? { delayS: m.delayUsed } : {}) } }));
+      B_status(`Now flying ${m.label}${m.delayUsed ? '-' + m.delayUsed : ''}.`);
+    }, { primary: true });
+    const box = el('div', { style: { width: '1000px' } }, t, W.hint(`Each motor flown once in these conditions with its standard delay nearest the one that opens the parachute at apogee; ARC score at 800 ft and 37-40 s with the ballast as it is now, so an over-powered motor can still win once ballasted (Launch Day finds the ballast). Motors in production only, F or lower, 80 N-s at most; check each against the ARC certified motor list.${r.calibration ? ' Calibrated: ' + r.calibration + '.' : ''}`, true), el('div', { class: 'buttonrow left' }, use));
+    D.show('Compare motors', box);
+  });
+}
+function B_status(s) { if (Builder.status) Builder.status.textContent = s; }
 
 async function act(what) { if (S.rocket) setRocket(await api(`/api/rockets/${S.rocket.id}/${what}`, { body: {} })); }
 async function comp(action, body) { if (S.rocket && S.sel) setRocket(await api(`/api/rockets/${S.rocket.id}/components/${S.sel}/${action}`, { body })); }
@@ -2197,7 +2308,8 @@ function flightLogTab() {
 }
 
 /** Altitude (ft) against time (s): the log as dots, the simulation as drawn (grey) and calibrated (red). */
-function flightChart() {
+function flightChart(names) {
+  const N = { log: 'Altimeter', before: 'As drawn', after: 'Calibrated', ...(names || {}) };
   const cv = el('canvas', { class: 'flchart' });
   let data = {};
   const draw = (d) => {
@@ -2225,9 +2337,9 @@ function flightChart() {
     line(data.before, '#9aa5b1', [6, 4]);
     line(data.after, '#d0342c');
     let lx = w - R - 300; const key = (c, label, dots) => { g.fillStyle = c; g.strokeStyle = c; if (dots) g.fillRect(lx, 6, 6, 6); else { g.lineWidth = 2; g.beginPath(); g.moveTo(lx - 4, 9); g.lineTo(lx + 10, 9); g.stroke(); g.lineWidth = 1; } g.fillStyle = '#222'; g.fillText(label, lx + 14, 13); lx += 100; };
-    if (data.log) key('#1f5fa8', 'Altimeter', true);
-    if (data.before) key('#9aa5b1', 'As drawn');
-    if (data.after) key('#d0342c', 'Calibrated');
+    if (data.log) key('#1f5fa8', N.log, true);
+    if (data.before) key('#9aa5b1', N.before);
+    if (data.after) key('#d0342c', N.after);
   };
   cv.draw = draw;
   new ResizeObserver(() => draw()).observe(cv);
@@ -2430,7 +2542,10 @@ function launchDayTab() {
     const asIs = el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, 'As weighed (no ballast change)'),
       el('div', { class: 'ld-hint' }, `ARC score ${fx(a.score)} +/- ${fx(a.scoreSd)}, apogee ${fx(a.apogeeFt, 0)} +/- ${fx(a.apogeeSdFt, 0)} ft, time ${fx(a.timeS)} +/- ${fx(a.timeSdS)} s`),
       el('div', { class: 'ld-hint' }, `Model mass ${r.modelMassG.toFixed(1)} g${r.measuredMassG ? `, weighed ${r.measuredMassG.toFixed(1)} g` : ''}. Wind ${r.windAvg.toFixed(1)} m/s (gust ${r.windGust.toFixed(1)}) from ${compass(r.windDir)}, ${r.tempC.toFixed(1)} C. ${r.flights} flights each; +/- is one sd over gust draws and +/-10% wind.`));
-    out.append(card, checks, asIs);
+    const skip = new Set(['Rail exit', 'Stability', 'Landing', 'Deployment', 'Top speed', 'Launch guide']);
+    const rules = r.safety ? el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, 'Rules and structure'),
+      ...r.safety.items.filter((c) => !skip.has(c.title)).map((c) => el('div', { class: 'ld-check ' + c.level }, el('i'), el('span', {}, el('b', {}, c.title + ': '), c.text)))) : null;
+    out.append(card, checks, ...(rules ? [rules] : []), asIs);
     out.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
