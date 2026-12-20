@@ -1,0 +1,10 @@
+# Used by: docker build -f deploy/server/Dockerfile .  (BuildKit reads <Dockerfile>.dockerignore)
+.git
+target
+src
+OpenRocket/Web Users
+OpenRocket/Engine 3
+OpenRocket/CFD
+.arc-sim-access.properties
+.arc-sim-config.properties
+ArcSim.app

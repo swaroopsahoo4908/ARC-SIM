@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Server mode: `java -jar ArcSim.jar server [port] [--bind-all] [--address URL]` runs the full web app on a machine of its own (headless, no window, every request treated as a visitor's, 127.0.0.1 included). The host signs in at `/admin` with a separate admin password (`admin-password` command; PBKDF2 like the site password, same lockout, stored as `web.adminPasswordHash`) and gets Engine 1, the long CFD runs and the Hosting tab. The user ID `admin` is reserved. On a server, web jobs default to every core and the heap minus 1.5 GB. `ARCSIM_HOME` / `-Darcsim.home` sets the data folder. `WebServerModeTest` (5 tests).
+- Hosting tab in browser mode, for the host only (the Mac's own browser, or `/admin` on a server): address with Start/Stop/Copy/Open, web cores and memory, users with Kick/Block/Unblock All, visitors' jobs with Raise/Lower/Run Next/Cancel/Kick Its User. `/api/hosting`.
+- `deploy/server/`: `setup.sh` (Ubuntu on Oracle Cloud Always Free or any VPS: Java 21, cloudflared, an `arcsim` user, a systemd service, the tunnel from the Mac's credentials file or a token, passwords), `update.sh`, and a `Dockerfile`.
+
 ## 1.4.0 (2026-12-08)
 
 ### Added

@@ -110,11 +110,16 @@ public final class Jobs {
     static {
         AppConfig c = AppConfig.get();
         try {
-            CpuLimit.setWebCores(Integer.parseInt(c.getField("hosting.webCores", String.valueOf(Math.max(1, CpuLimit.TOTAL / 2)))));
+            // On a server of its own the web gets every core by default; on the Mac, half.
+            int def = Boolean.getBoolean("arcsim.server") ? CpuLimit.TOTAL : Math.max(1, CpuLimit.TOTAL / 2);
+            CpuLimit.setWebCores(Integer.parseInt(c.getField("hosting.webCores", String.valueOf(def))));
         } catch (NumberFormatException ignored) {
         }
         try {
-            memoryBudgetMb = (int) Math.round(Double.parseDouble(c.getField("hosting.webMemoryGb", "4")) * 1024);
+            // Server default: the heap less 1.5 GB for the app itself (at least 1 GB).
+            String def = Boolean.getBoolean("arcsim.server")
+                    ? String.valueOf(Math.max(1.0, Runtime.getRuntime().maxMemory() / 1073741824.0 - 1.5)) : "4";
+            memoryBudgetMb = (int) Math.round(Double.parseDouble(c.getField("hosting.webMemoryGb", def)) * 1024);
         } catch (NumberFormatException e) {
             memoryBudgetMb = 4096;
         }

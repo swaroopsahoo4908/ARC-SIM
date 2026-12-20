@@ -147,6 +147,18 @@ public final class WebServer {
         return out;
     }
 
+    /**
+     * Server mode ({@code server} command): Arc-Sim runs on a machine of its own behind a tunnel, with no window and
+     * no trusted "this computer". Every request is a visitor's, and the host signs in on /admin.
+     */
+    static volatile boolean serverMode;
+    /** Server mode: the public address as configured (e.g. https://arcsim.dpdns.org), shown on the Hosting tab. */
+    static volatile String serverAddress;
+
+    public static boolean serverMode() {
+        return serverMode;
+    }
+
     /** The share key, kept in .arc-sim-access.properties so a link sent once keeps working; new key with {@link #newShareKey()}. */
     private static String shareKey() {
         String k = Secrets.get("web.shareKey");
@@ -316,6 +328,41 @@ public final class WebServer {
         Thread.currentThread().join();
     }
 
+    /**
+     * {@code server [port] [--bind-all] [--address URL]}: the full web app on a machine of its own. No window, every
+     * request is a visitor's (signed in with a user ID and the site password), and the host signs in on /admin for
+     * the Hosting tab and every engine. Put a tunnel or reverse proxy in front (cloudflared to 127.0.0.1:port).
+     */
+    public static void server(String[] args) throws Exception {
+        List<String> a = Arrays.asList(args);
+        System.setProperty("java.awt.headless", "true");
+        System.setProperty("arcsim.server", "true");
+        serverMode = true;
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(Theme::installClassic);
+        } catch (Throwable ignored) {
+        }
+        int port = DEFAULT_PORT;
+        for (String s : args) if (s.matches("\\d+")) port = Integer.parseInt(s);
+        String addr = arg(a, "--address");
+        if (addr == null) addr = System.getenv("ARCSIM_ADDRESS");
+        serverAddress = addr == null ? null : addr.replaceAll("/+$", "");
+        start(port, a.contains("--bind-all"), true);
+        System.out.println("Arc-Sim server on port " + port + (a.contains("--bind-all") ? " (all interfaces)" : " (127.0.0.1)")
+                + ", data in " + AppConfig.appDir());
+        Jobs.atOnce(); // loads the job settings (server defaults) before they are printed
+        System.out.printf("Web: %d of %d cores, %d MB memory budget, Java heap %d MB.%n", CpuLimit.webCores(), CpuLimit.TOTAL,
+                Jobs.memoryBudgetMb(), Runtime.getRuntime().maxMemory() / 1048576);
+        if (!Access.hasPassword()) System.out.println("No site password yet: visitors need the key link. Set one: java -jar ArcSim.jar password");
+        if (!Access.hasAdminPassword()) System.out.println("No admin password yet, so /admin is closed. Set one: java -jar ArcSim.jar admin-password");
+        if (serverAddress != null) System.out.println("Visitors: " + serverAddress + "/   Host: " + serverAddress + "/admin");
+        Thread.currentThread().join();
+    }
+
+    public static void setAdminPassword(String password) {
+        Access.setAdminPassword(password);
+    }
+
     private static String arg(List<String> a, String flag) {
         int i = a.indexOf(flag);
         return i >= 0 && i + 1 < a.size() ? a.get(i + 1) : null;
@@ -393,7 +440,11 @@ public final class WebServer {
             if (!r.local && !("icon.png".equals(r.part(0)) && "GET".equals(r.method))) {
                 admitRemote(ex, r);
                 Users.User u = USER.get();
-                if (u != null) {
+                if (u != null && u.admin) {
+                    // The host signed in on the admin page (server mode): same rights as a browser on the host itself.
+                    r.local = true;
+                    REMOTE.set(false);
+                } else if (u != null) {
                     Jobs.REQUEST_OWNER.set(u.id);
                     LogBuffer.OWNER.set(u.id);
                 }
@@ -445,6 +496,9 @@ public final class WebServer {
      * reverse proxy running here connects from loopback too, so its forwarding headers or public Host mark it remote.
      */
     private static boolean isLocal(HttpExchange ex) {
+        // On a server nothing is "this computer": the tunnel connects from loopback, and so could anything else on the
+        // machine. The host signs in on /admin instead.
+        if (serverMode) return false;
         if (!ex.getRemoteAddress().getAddress().isLoopbackAddress()) return false;
         var h = ex.getRequestHeaders();
         for (String k : List.of("X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "X-Real-IP", "CF-Connecting-IP")) {
@@ -495,6 +549,10 @@ public final class WebServer {
                     + "(or File > Share Browser Mode) to let others in.");
         }
         String address = Access.clientId(ex);
+        if ("admin".equals(r.part(0)) && r.parts.length == 1) {
+            adminLogin(ex, r, address);
+            throw new Handled();
+        }
         if ("login".equals(r.part(0))) {
             login(ex, r, key, address);
             throw new Handled();
@@ -619,7 +677,64 @@ public final class WebServer {
 
     /** The sign-in page, in the app's look: a user ID, and the password unless the link's key already vouches. */
     private static void sendLoginPage(HttpExchange ex, int code, String message, boolean askPassword, String key) throws IOException {
-        String html = """
+        String html = page("/login", askPassword ? "This Arc-Sim is password protected." : "Pick a user ID to start.",
+                "<label for=\"u\">User ID:</label><input id=\"u\" name=\"user\" autofocus autocomplete=\"username\" required pattern=\"[A-Za-z0-9._-]{2,32}\">"
+                        + (askPassword ? "<label for=\"p\">Password:</label><input id=\"p\" type=\"password\" name=\"password\" autocomplete=\"current-password\" required>" : "")
+                        + (key == null ? "" : "<input type=\"hidden\" name=\"key\" value=\"" + key.replaceAll("[^A-Za-z0-9_-]", "") + "\">"),
+                "Your user ID keeps your rockets, runs and files apart from everyone else's. Use the same one next time to get them back.",
+                message, "Sign In");
+        send(ex, code, "text/html; charset=utf-8", html.getBytes(StandardCharsets.UTF_8), null);
+    }
+
+    /** /admin: the host signs in with the admin password and is then treated as a browser on the host itself. */
+    private void adminLogin(HttpExchange ex, Req r, String address) throws IOException {
+        if (!Access.hasAdminPassword()) {
+            sendAdminPage(ex, 403, "No admin password is set. On the server run: java -jar ArcSim.jar admin-password");
+            return;
+        }
+        if (!"POST".equals(r.method)) {
+            sendAdminPage(ex, 200, null);
+            return;
+        }
+        long wait = Access.lockedForSeconds(address);
+        if (wait > 0) {
+            sendAdminPage(ex, 429, "Too many wrong tries. Wait " + Math.max(1, wait / 60) + " min and try again.");
+            return;
+        }
+        String pw = null;
+        for (String kv : new String(r.bytes(), StandardCharsets.UTF_8).split("&")) {
+            int i = kv.indexOf('=');
+            if (i > 0 && kv.substring(0, i).equals("password")) pw = URLDecoder.decode(kv.substring(i + 1), StandardCharsets.UTF_8);
+        }
+        if (!Access.checkAdmin(pw)) {
+            Access.recordFailure(address);
+            try {
+                Thread.sleep(800);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            sendAdminPage(ex, 401, "Wrong admin password.");
+            return;
+        }
+        Access.recordSuccess(address);
+        Users.User u = Users.signInAdmin(address, ex.getRequestHeaders().getFirst("User-Agent"));
+        ex.getResponseHeaders().add("Set-Cookie", "arcsim_session=" + u.token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800"
+                + (byName(ex) ? "; Secure" : ""));
+        ex.getResponseHeaders().set("Location", "/");
+        ex.sendResponseHeaders(303, -1);
+    }
+
+    /** The host's sign-in (server mode): the admin password only. */
+    private static void sendAdminPage(HttpExchange ex, int code, String message) throws IOException {
+        String html = page("/admin", "Host sign-in: the Hosting tab and every engine.",
+                "<label for=\"p\">Admin password:</label><input id=\"p\" type=\"password\" name=\"password\" autofocus autocomplete=\"current-password\" required>",
+                "This is the admin password set on the server (java -jar ArcSim.jar admin-password), not the visitors' password.",
+                message, "Sign In");
+        send(ex, code, "text/html; charset=utf-8", html.getBytes(StandardCharsets.UTF_8), null);
+    }
+
+    private static String page(String action, String sub, String fields, String hint, String message, String button) {
+        return """
                 <!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
                 <title>Arc-Sim sign in</title><link rel="icon" href="/icon.png"><style>
                 body{margin:0;min-height:100vh;display:grid;place-items:center;background:#eeeeee;color:#333;font:12px "Lucida Grande","Lucida Sans Unicode","DejaVu Sans",Verdana,sans-serif}
@@ -633,16 +748,13 @@ public final class WebServer {
                 button{height:25px;padding:0 18px;border:1px solid #7a8a99;background:linear-gradient(#dde8f3,#fff 30%,#b8cfe5);box-shadow:inset 1px 1px 0 #fff;font:inherit;color:#333}
                 button:active{background:#b8cfe5}.hint{grid-column:1/-1;color:#808080;font-style:italic}
                 .err{grid-column:1/-1;color:#b01c2e;margin:0}</style></head><body><div class="dlg"><div class="title">Arc-Sim</div>
-                <form method="post" action="/login"><div class="head"><img src="/icon.png" alt=""><div><b>Arc-Sim browser mode</b>
+                <form method="post" action="{{ACTION}}"><div class="head"><img src="/icon.png" alt=""><div><b>Arc-Sim browser mode</b>
                 <p>{{SUB}}</p></div></div>
-                <label for="u">User ID:</label><input id="u" name="user" autofocus autocomplete="username" required pattern="[A-Za-z0-9._-]{2,32}">
-                {{PW}}{{KEY}}<div class="hint">Your user ID keeps your rockets, runs and files apart from everyone else's. Use the same one next time to get them back.</div>
+                {{FIELDS}}<div class="hint">{{HINT}}</div>
                 {{MESSAGE}}<div class="btns"><button type="submit">Sign In</button></div></form></div></body></html>
-                """.replace("{{SUB}}", askPassword ? "This Arc-Sim is password protected." : "Pick a user ID to start.")
-                .replace("{{PW}}", askPassword ? "<label for=\"p\">Password:</label><input id=\"p\" type=\"password\" name=\"password\" autocomplete=\"current-password\" required>" : "")
-                .replace("{{KEY}}", key == null ? "" : "<input type=\"hidden\" name=\"key\" value=\"" + key.replaceAll("[^A-Za-z0-9_-]", "") + "\">")
-                .replace("{{MESSAGE}}", message == null ? "" : "<p class=\"err\">" + message.replace("<", "&lt;") + "</p>");
-        send(ex, code, "text/html; charset=utf-8", html.getBytes(StandardCharsets.UTF_8), null);
+                """.replace("{{ACTION}}", action).replace("{{SUB}}", sub).replace("{{FIELDS}}", fields).replace("{{HINT}}", hint)
+                .replace("{{MESSAGE}}", message == null ? "" : "<p class=\"err\">" + message.replace("<", "&lt;") + "</p>")
+                .replace("Sign In</button>", button + "</button>");
     }
 
     /** Sets (or with null/blank clears) the access password and replaces the key, so every visitor signs in again. */
@@ -762,6 +874,7 @@ public final class WebServer {
         String a = r.part(1);
         return switch (a) {
             case "info" -> info();
+            case "hosting" -> hosting(r);
             case "designs" -> designs(r);
             case "files" -> files(r);
             case "data" -> data(r);
@@ -804,6 +917,7 @@ public final class WebServer {
                 "weatherKeySet", !AppConfig.get().weatherApiKey.isBlank(), "sites", sites,
                 "busy", Jobs.busy(), "meshUsesCad", MeshSource.useCad(), "shared", lan, "publicUrl", Tunnel.url() != null ? Tunnel.url() : Ngrok.url() != null ? Ngrok.url() : Funnel.url(), "remote", remote,
                 "passwordSet", Access.hasPassword(), "user", user(), "userFolder", remote && user() != null ? "OpenRocket/Web Users/" + user() : null,
+                "admin", USER.get() != null && USER.get().admin, "server", serverMode, "host", !remote,
                 "cpu", cpuText(), "atOnce", Jobs.atOnce(), "maxAtOnce", Jobs.maxAtOnce(),
                 "printMaterial", PrintMaterial.current().name(), "printMaterials", printMaterials(),
                 "folders", Json.map("fullFactorial", OutputNaming.FULL_FACTORIAL_FOLDER, "solves", OutputNaming.OPENROCKET_SOLVES_FOLDER,
@@ -1709,6 +1823,62 @@ public final class WebServer {
                     "mainStl", res.mainCadStl == null ? null : rel(res.mainCadStl),
                     "partsDir", res.mainPartsDir == null ? null : rel(res.mainPartsDir));
         });
+    }
+
+    // =================================================================================================== hosting (host only)
+
+    /**
+     * The Hosting tab in the browser, for the host only: on the Mac (local) or signed in on /admin (server). The
+     * same as the window's Hosting tab: address, web cores and memory, users with kick/block, every web job.
+     */
+    private Object hosting(Req r) throws Exception {
+        if (!r.local) throw new HttpError(403, "Only the host can see the Hosting tab.");
+        String act = r.part(2);
+        if (!act.isEmpty()) {
+            if (!"POST".equals(r.method)) throw new HttpError(405, "POST");
+            Map<String, Object> b = r.json();
+            if (("kick".equals(act) || "block".equals(act)) && "admin".equals(Json.str(b, "id", "")))
+                throw new HttpError(400, "That's you. Sign out from the bar at the top instead.");
+            switch (act) {
+                case "kick" -> Users.kick(Json.str(b, "id", ""));
+                case "block" -> Users.block(Json.str(b, "id", ""));
+                case "unblock" -> Users.unblockAll();
+                case "cores" -> Jobs.setAtOnce((int) Json.num(b, "n", CpuLimit.webCores()));
+                case "memory" -> Jobs.setMemoryBudgetMb((int) Math.round(Json.num(b, "gb", Jobs.memoryBudgetMb() / 1024.0) * 1024));
+                case "job" -> {
+                    int id = (int) Json.num(b, "id", -1);
+                    Map<String, Object> j = Jobs.job(id);
+                    if (j == null) throw new HttpError(404, "No job " + id);
+                    switch (Json.str(b, "do", "")) {
+                        case "up" -> Jobs.setPriority(id, ((Number) j.get("priority")).intValue() + 1);
+                        case "down" -> Jobs.setPriority(id, ((Number) j.get("priority")).intValue() - 1);
+                        case "top" -> Jobs.moveToTop(id);
+                        case "cancel" -> Jobs.cancel(id);
+                        default -> throw new HttpError(400, "do: up, down, top or cancel");
+                    }
+                }
+                case "start" -> {
+                    if (serverMode) throw new HttpError(400, "On a server the tunnel runs as its own service.");
+                    com.arc.sim.Hosting.start();
+                }
+                case "stop" -> {
+                    if (serverMode) throw new HttpError(400, "On a server the tunnel runs as its own service.");
+                    com.arc.sim.Hosting.stop();
+                }
+                default -> throw new HttpError(404, "No hosting action " + act);
+            }
+        }
+        List<Object> jobs = new ArrayList<>();
+        for (Map<String, Object> j : Jobs.all()) if (j.get("owner") != null) jobs.add(j);
+        Runtime rt = Runtime.getRuntime();
+        return Json.map("server", serverMode, "address", serverMode ? serverAddress : com.arc.sim.Hosting.link(),
+                "hosting", serverMode || com.arc.sim.Hosting.isOn(), "starting", !serverMode && com.arc.sim.Hosting.isStarting(),
+                "provider", serverMode ? "server" : com.arc.sim.Hosting.providerName(com.arc.sim.Hosting.provider()),
+                "error", serverMode ? null : com.arc.sim.Hosting.lastError(), "ready", serverMode || com.arc.sim.Hosting.providerReady(),
+                "passwordSet", Access.hasPassword(), "cores", CpuLimit.webCores(), "maxCores", CpuLimit.TOTAL,
+                "memoryMb", Jobs.memoryBudgetMb(), "memoryInUseMb", Jobs.memoryInUseMb(), "heapMb", rt.maxMemory() / 1048576,
+                "heapUsedMb", (rt.totalMemory() - rt.freeMemory()) / 1048576, "users", Users.list(), "blocked", Users.blockedIds(),
+                "connected", Users.connectedCount(), "jobs", jobs);
     }
 
     /** Launch Day (phone tab): ballast for the target in today's weather, ARC score +/-, go/no-go checks. */

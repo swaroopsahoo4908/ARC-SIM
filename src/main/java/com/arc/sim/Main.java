@@ -37,6 +37,28 @@ public class Main {
             case "web":
                 com.arc.sim.web.WebServer.main(rest);
                 break;
+            case "server":
+                com.arc.sim.web.WebServer.server(rest);
+                break;
+            case "admin-password": {
+                // Server mode: the host's password for /admin. Read without echo; ARCSIM_ADMIN_PASSWORD for scripts.
+                String pw = System.getenv("ARCSIM_ADMIN_PASSWORD");
+                java.io.Console con = System.console();
+                if (pw == null && con != null) {
+                    char[] a1 = con.readPassword("Admin password (10+ characters, blank to remove): ");
+                    char[] a2 = a1.length == 0 ? a1 : con.readPassword("Again: ");
+                    if (!java.util.Arrays.equals(a1, a2)) {
+                        System.err.println("The two entries differ; nothing changed.");
+                        System.exit(1);
+                    }
+                    pw = new String(a1);
+                } else if (pw == null) {
+                    pw = new java.io.BufferedReader(new java.io.InputStreamReader(System.in)).readLine();
+                }
+                com.arc.sim.web.WebServer.setAdminPassword(pw);
+                System.out.println(pw == null || pw.isBlank() ? "Admin password removed." : "Admin password set. Sign in at <your address>/admin.");
+                break;
+            }
             case "motors":
                 com.arc.sim.lib.MotorLibrary.Query q = new com.arc.sim.lib.MotorLibrary.Query();
                 q.text = rest.length > 0 ? String.join(" ", rest) : "";
@@ -87,6 +109,11 @@ public class Main {
         System.out.println("                                                           --share lets other computers in with a keyed link;\n"
                 + "                                                           --keyed needs the key but stays on 127.0.0.1 (for your own tunnel)");
         System.out.println("           [--public [--allow EMAILS] [--tunnel NAME --hostname HOST]]  public https link via cloudflared");
+        System.out.println();
+        System.out.println("  Server (the web app on a machine of its own, behind a tunnel; no window, no trusted local browser):");
+        System.out.println("    java -jar arc-sim.jar server [port] [--bind-all] [--address https://arcsim.example.org]");
+        System.out.println("    java -jar arc-sim.jar admin-password                   the host's password for <address>/admin");
+        System.out.println("    data folder: -Darcsim.home=/srv/arcsim or ARCSIM_HOME (default: next to the jar)");
         System.out.println();
         System.out.println("  Motor library:");
         System.out.println("    java -jar arc-sim.jar motors [search text]             list matching motors");

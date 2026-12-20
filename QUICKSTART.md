@@ -98,6 +98,8 @@ Every run writes its output into a clearly named subfolder/file (there's always 
 
 To host the web version without thinking about it, use the *Hosting* tab in the app: *Start Hosting* runs the ngrok address from the app itself, and an Arc-Sim icon appears in the menu bar to stop it, change how many CPU cores visitors may use, and kick people. Closing the window keeps hosting from the menu bar; *Open Arc-Sim in the background at login* starts it with no window. Visitors pick a user ID when they sign in and each gets their own folder, rockets and jobs. Engine 1, Live Launch and the finite-volume CFD solvers aren't offered to visitors because they run for hours. ngrok's free plan allows 1 GB of data a month; for no cap, pick *Through: Cloudflare* and press *Set Up Cloudflare...* (it needs a domain on Cloudflare, and a free one from domain.digitalplat.org works; README > Hosting from the app has the steps).
 
+To keep the site up with the Mac off, run it on a server instead: `java -jar ArcSim.jar server` on any Linux machine with Java 21. `deploy/server/setup.sh` sets up a free Oracle Cloud VM with your Cloudflare tunnel in one go, and you manage it at `https://<your address>/admin` (README > Running it as a website on a server).
+
 ## 7. At the field
 
 Open the site on your phone: it shows *Launch Day*. Pick the rocket and motor, type its weighed mass, tap *Here (use GPS)* and *Pull weather here*, then *Check this flight*. It tells you how much ballast to add or take out for 800 ft, the ARC score to expect (+/-), where it will land, and a go / no-go list.

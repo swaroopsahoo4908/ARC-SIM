@@ -344,6 +344,34 @@ ngrok's free plan stops at 1 GB of data a month. A Cloudflare named tunnel has n
 
 Cloudflare keeps the sign-in and tunnel credentials in `~/.cloudflared/` (`cert.pem`, `<tunnel id>.json`), not in the Arc-Sim folder. The menu bar's *Host Through* switches between ngrok and Cloudflare while hosting is off. From Terminal: `java -jar ArcSim.jar web --public --tunnel arcsim --hostname arcsim.dpdns.org`.
 
+### Running it as a website on a server (Mac off)
+
+Hosting from the app needs the Mac awake with Arc-Sim open. `server` mode runs the whole web app on a machine of its own instead: no window, every engine, the same sign-in page, user IDs and per-user folders, and the host's Hosting tab behind a separate admin password. It needs Java 21 and nothing else; the jar bundles OpenRocket and the CFD code.
+
+```
+java -jar ArcSim.jar password          # site password, for visitors
+java -jar ArcSim.jar admin-password    # yours, for /admin (10+ characters)
+java -jar ArcSim.jar server [port] [--bind-all] [--address https://arcsim.dpdns.org]
+```
+
+On a server, a request from 127.0.0.1 is a visitor like any other, since that is where the tunnel connects from. Visitors sign in at `https://<address>/` and get the same tabs as a shared link (no Engine 1, Live Launch or hour-long CFD). You sign in at `https://<address>/admin` with the admin password and get Engine 1, the long CFD runs and a *Hosting* tab: the address, web cores and memory, everyone signed in with *Kick* / *Block*, and every visitor's job with *Raise* / *Lower* / *Run Next* / *Cancel*. The ID `admin` is reserved. Web jobs may use every core and the Java heap minus 1.5 GB (the Mac keeps half its cores and 4 GB); both can be changed on the Hosting tab. `ARCSIM_HOME` (or `-Darcsim.home`) picks the data folder: settings, passwords, `OpenRocket/` with the users' folders, and `motors/`.
+
+#### Oracle Cloud Always Free, through the Cloudflare tunnel you already have
+
+1. Make an Oracle Cloud account (a card is checked; Always Free resources aren't charged) and create a VM: image Ubuntu 24.04, shape VM.Standard.A1.Flex (Ampere, ARM) with as many OCPUs and GB as the Always Free allowance gives you. Keep the SSH key it offers. No ingress rules are needed; the tunnel connects out.
+2. Copy Arc-Sim and the tunnel's credentials over, from the Mac:
+   ```
+   scp ~/.cloudflared/fe6e6ac5-d1a4-4b3b-bcb8-a59ad98033ee.json ubuntu@<vm ip>:~
+   ssh ubuntu@<vm ip> 'git clone https://github.com/swaroopsahoo4908/arc-sim'
+   ```
+   For a private repo, clone with a GitHub token, or copy it from the Mac with `rsync -a --exclude target --exclude .git arc-sim/ ubuntu@<vm ip>:~/arc-sim/`.
+3. On the VM: `cd arc-sim && sudo ./deploy/server/setup.sh --hostname arcsim.dpdns.org --credentials ~/fe6e6ac5-d1a4-4b3b-bcb8-a59ad98033ee.json`. It installs Java 21, fonts and cloudflared, puts the program in `/opt/arc-sim` and the data in `/srv/arcsim` (owned by an `arcsim` user), copies the designs and motor files over, asks for the site password, admin password and WeatherAPI key, and starts two services, `arcsim` and `cloudflared`, that come back after a reboot or a crash.
+4. Turn off hosting through Cloudflare on the Mac (Hosting tab or the menu bar). Two machines running the same tunnel both answer the address, and visitors would bounce between them.
+
+`journalctl -u arcsim -f` follows the log; `sudo /opt/arc-sim/deploy/server/update.sh ~/arc-sim` pulls the repo, installs the new jar and restarts. A restart signs everyone out (sessions live in memory); their files stay. Java claims a quarter of the RAM up front (`-Xms` with `-XX:+AlwaysPreTouch`) so Oracle's idle check, which reclaims Always Free VMs whose CPU, network and memory all stay under 20% for a week, never sees an empty machine. If you'd rather not keep the credentials file on the VM, make a token instead (Cloudflare dashboard > Zero Trust > Networks > Tunnels > arcsim > Install connector) and pass `--token <token>`.
+
+Any other Linux VPS works the same way. With Docker: `docker build -t arcsim -f deploy/server/Dockerfile .`, then `docker run -d -p 127.0.0.1:8765:8765 -v arcsim-data:/srv/arcsim -e ARCSIM_ADDRESS=https://arcsim.dpdns.org --restart unless-stopped arcsim`, set the passwords with `docker exec -it <container> java -jar /opt/arc-sim/ArcSim.jar password` (and `admin-password`), and point cloudflared at `127.0.0.1:8765`.
+
 ### Fixed address with a password (Tailscale Funnel)
 
 Same `https://<mac-name>.<tailnet>.ts.net` address every time, no domain needed, free. Visitors open it, see a sign-in page and type the Arc-Sim password; they don't need Tailscale.
@@ -397,6 +425,8 @@ java -jar ArcSim.jar web [port] [--no-browser] [--share | --keyed] [--new-key] [
 java -jar ArcSim.jar motors [search text]
 java -jar ArcSim.jar motorsync [--cert]
 java -jar ArcSim.jar password
+java -jar ArcSim.jar admin-password
+java -jar ArcSim.jar server [port] [--bind-all] [--address URL]
 java -jar ArcSim.jar prepare <input.ork> '{"motor":"F42T","delayS":4,"payload":"arc2027-eggs-max"}' [outDir]
 ```
 
@@ -452,6 +482,7 @@ Install-Windows.bat, ArcSim.ico             Windows launchers and installer (see
 README.md, QUICKSTART.md, CHANGELOG.md      read me, user guide (also under Help), release notes
 sweep_grid.properties                       default Engine 1 grid
 docs/                                       PHYSICS_AUDIT.md, WINDOWS.md, screenshots/
+deploy/server/                              server mode on Linux: setup.sh, update.sh, Dockerfile
 OpenRocket/                                 team .ork files and V2 templates
   CAD Files/                                ARC V2 CAD exports
   CFD/, Engine 3/, Full Factorial/,

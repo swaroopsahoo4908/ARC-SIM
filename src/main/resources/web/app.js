@@ -1900,6 +1900,10 @@ function about() {
 function statusBar() {
   const spin = W.spin(S.info.atOnce, 1, S.info.maxAtOnce, 1, { decimals: 0, width: 46 });
   spin.dataset.tip = 'How many jobs run at the same time. Each heavy job (a sweep, a 3D CFD run) already uses several cores, so running many at once mostly shares the CPU between them.';
+  if (S.info.admin && S.info.user) {
+    // Signed in on /admin (server mode).
+    $('status').before(el('span', { class: 'flow g4', id: 'whoami' }, 'Host (admin)', el('a', { href: '/logout', title: 'Sign out of this browser' }, 'Sign Out')));
+  }
   if (S.info.remote) {
     spin.setEnabled(false);
     spin.dataset.tip = 'How many web jobs run at once. The person hosting Arc-Sim sets this.';
@@ -1953,6 +1957,76 @@ function mainSplit() {
   apply();
 }
 
+
+// ================================================================== Hosting (HostingPanel; host only)
+/**
+ * The window's Hosting tab, for the host: on the Mac's own browser, or signed in on /admin on a server. Address,
+ * web cores and memory, everyone signed in (kick, block), and every visitor's job (raise, lower, run next, cancel).
+ */
+function hostingTab() {
+  const post = (act, body) => api('/api/hosting/' + act, { body: body || {} }).then(render).catch(() => {});
+  const status = el('span', {}, ' '), link = W.tf(0, '', { grow: true }); link.readOnly = true;
+  const startStop = W.button('Start Hosting', async () => { await post(H && H.hosting ? 'stop' : 'start'); });
+  const copy = W.button('Copy Link', () => { if (H && H.address) navigator.clipboard.writeText(H.address).catch(() => {}); });
+  const openB = W.button('Open', () => { if (H && H.address) window.open(H.address, '_blank'); });
+  const addrNote = W.hint('');
+  const cores = W.spin(1, 1, 64, 1, { width: 60 }), mem = W.spin(4, 0.5, 64, 0.5, { width: 70, decimals: 1 });
+  cores.addEventListener('change', () => post('cores', { n: cores.value }));
+  mem.addEventListener('change', () => post('memory', { gb: mem.value }));
+  const memNote = W.hint(''), coresOf = el('span', {}, '');
+  const usersTitle = el('div', { class: 'tblhead' }, 'Users');
+  const users = W.table([{ name: 'User ID', w: 130 }, { name: 'Status', w: 80 }, { name: 'Looking at', w: 170 }, { name: 'Address', w: 120 }, { name: 'Signed in', w: 80 }, { name: 'Last seen', w: 80 }, { name: 'Browsers', w: 60 }, { name: 'Jobs' }], { sortable: false });
+  const jobsTitle = el('div', { class: 'tblhead' }, 'Web jobs');
+  const jobs = W.table([{ name: '#', w: 40 }, { name: 'User', w: 100 }, { name: 'Job', w: 240 }, { name: 'Priority', w: 60 }, { name: 'State', w: 80 }, { name: 'Progress', w: 140 }, { name: 'Threads', w: 60 }, { name: 'Memory (MB)', w: 90 }, { name: 'Time' }], { sortable: false });
+  const selUser = () => users.selected(), selJob = () => jobs.selected();
+  const ub = el('div', { class: 'buttonrow left' },
+    W.button('Kick', () => { const u = selUser(); if (u) post('kick', { id: u.id }); }, { tip: 'Signs the user out and stops their jobs. They can sign back in.' }),
+    W.button('Block', async () => { const u = selUser(); if (u && (await D.confirm('Block', `Block ${u.id}? They are kicked, and the ID and its address stay out until you unblock or restart Arc-Sim.`, ['Cancel', 'Block'])) === 1) post('block', { id: u.id }); }),
+    W.button('Unblock All', () => post('unblock')));
+  const jb = el('div', { class: 'buttonrow left' },
+    W.button('Raise Priority', () => { const j = selJob(); if (j) post('job', { id: j.id, do: 'up' }); }),
+    W.button('Lower Priority', () => { const j = selJob(); if (j) post('job', { id: j.id, do: 'down' }); }),
+    W.button('Run Next', () => { const j = selJob(); if (j) post('job', { id: j.id, do: 'top' }); }, { tip: 'Puts the job ahead of everything else in the queue.' }),
+    W.button('Cancel Job', () => { const j = selJob(); if (j) post('job', { id: j.id, do: 'cancel' }); }),
+    W.button('Kick Its User', () => { const j = selJob(); if (j && j.owner) post('kick', { id: j.owner }); }));
+  let H = null;
+  const time = (ms) => ms ? new Date(ms).toLocaleTimeString([], { hour12: false }) : '';
+  const ago = (ms) => { if (!ms) return ''; const s = (Date.now() - ms) / 1000; return s < 5 ? 'now' : s < 120 ? `${s.toFixed(0)} s ago` : `${(s / 60).toFixed(0)} min ago`; };
+  function render(h) {
+    if (!h) return;
+    H = h;
+    status.textContent = h.server ? `Server. ${h.connected} connected.` : h.starting ? `Starting ${h.provider}...` : h.hosting ? `Hosting through ${h.provider}. ${h.connected} connected.` : (h.error ? 'Not hosting. ' + h.error : 'Not hosting.');
+    link.value = h.address || '';
+    startStop.textContent = h.hosting ? 'Stop Hosting' : 'Start Hosting';
+    startStop.style.display = h.server ? 'none' : '';
+    startStop.disabled = !!h.starting || (!h.hosting && !h.ready);
+    copy.disabled = openB.disabled = !h.address;
+    addrNote.innerHTML = h.server
+      ? 'Arc-Sim is running as a server. The tunnel is its own service on this machine (<tt>systemctl status cloudflared</tt>). Visitors sign in with a user ID and the site password; you are signed in on <tt>/admin</tt>.'
+      : 'Visitors pick a user ID on the sign-in page and enter your password. Each ID gets its own folder (OpenRocket/Web Users/&lt;ID&gt;), rockets, jobs and log. Change how it hosts (ngrok or Cloudflare) on the window\'s Hosting tab.';
+    cores.setEnabled(true); cores.value = h.cores; coresOf.textContent = `of ${h.maxCores}`;
+    mem.value = Math.round(h.memoryMb / 512) / 2;
+    memNote.innerHTML = `Java can use ${(h.heapMb / 1024).toFixed(1)} GB in all (${(h.heapUsedMb / 1024).toFixed(1)} GB in use). Web jobs together use at most this many threads, so this many cores at full load. Jobs wait in the queue (highest priority first) until cores and memory free up; each user may have 3 going.`;
+    const jobsOf = (id) => { let r = 0, q = 0; for (const j of h.jobs) if (String(j.owner).toLowerCase() === String(id).toLowerCase()) { if (j.state === 'running') r++; else if (j.state === 'queued') q++; } return r + q === 0 ? '' : r === 0 ? `${q} queued` : `${r} running${q ? `, ${q} queued` : ''}`; };
+    users.setRows(h.users.map((u) => ({ key: u.id, item: u, cells: [u.id + (u.admin ? ' (host)' : ''), u.connected ? 'Connected' : 'Away', u.tab || '', u.address || '', time(u.signedIn), ago(u.lastSeen), u.sessions, jobsOf(u.id)] })));
+    usersTitle.textContent = `Users: ${h.users.length} signed in, ${h.connected} connected${h.blocked.length ? ', blocked: ' + h.blocked.join(', ') : ''}`;
+    const rank = (j) => j.state === 'running' ? 0 : j.state === 'queued' ? 1 : 2;
+    const js = h.jobs.slice().sort((a, b) => rank(a) - rank(b) || b.priority - a.priority || a.id - b.id);
+    jobs.setRows(js.map((j) => ({ key: j.id, item: j, cells: [j.id, j.owner, j.name, j.priority, j.stopping ? 'stopping' : j.state,
+      j.total > 0 ? `${grp(j.processed)} / ${grp(j.total)} (${(100 * j.processed / j.total).toFixed(0)}%)` : '', j.state === 'running' ? j.threads : '', j.memMb,
+      j.state === 'queued' ? 'waiting ' + fmtDuration(j.waiting || 0) : (j.elapsed || '') + (j.eta ? ', ' + j.eta + ' left' : '')] })));
+    jobsTitle.textContent = `Web jobs: ${grp(h.memoryInUseMb)} MB of the ${grp(h.memoryMb)} MB memory budget in use, ${h.cores} ${h.cores === 1 ? 'core' : 'cores'}`;
+  }
+  const top = el('div', { class: 'hostgrid' },
+    W.titled('Public Address', el('div', { class: 'pad6 col' }, status, link, el('div', { class: 'flow' }, startStop, copy, openB), addrNote)),
+    W.titled('Web Limits', el('div', { class: 'pad6 col' }, el('div', { class: 'flow' }, 'CPU cores for the web:', cores, coresOf), el('div', { class: 'flow' }, 'Memory for the web (GB):', mem), memNote)));
+  const box = el('div', { class: 'pad fill col hosting' }, top,
+    W.split(el('div', { class: 'fill col' }, usersTitle, users, ub), el('div', { class: 'fill col' }, jobsTitle, jobs, jb), { weight: 0.4, key: 'hosting' }));
+  const poll = () => { if (box.isConnected && box.offsetParent) api('/api/hosting', { quiet: true }).then(render).catch(() => {}); };
+  setInterval(poll, 1500); setTimeout(poll, 300);
+  return box;
+}
+function fmtDuration(s) { s = Math.round(s); return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`; }
 
 // ================================================================== Launch Day (phone layout, onsite)
 /**
@@ -2213,6 +2287,7 @@ async function init() {
     ['CFD', cfdTab()],
     ['Fin Lab', finLabTab()],
     ['Launch Day', launchDayTab()],
+    ...(S.info.host ? [['Hosting', hostingTab()]] : []),
   ], { key: S.info.remote ? 'maintab.remote' : 'maintab', id: 'maintabs' });
   $('toppane').append(MainTabs);
   Log.start();

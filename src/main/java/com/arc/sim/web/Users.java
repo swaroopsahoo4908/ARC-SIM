@@ -31,6 +31,8 @@ public final class Users {
         public final long signedIn = System.currentTimeMillis();
         public volatile long lastSeen = System.currentTimeMillis();
         public volatile String tab = "";
+        /** Signed in on the admin page (server mode): treated as the host. */
+        public volatile boolean admin;
 
         User(String id, String token, String address, String agent) {
             this.id = id;
@@ -63,6 +65,7 @@ public final class Users {
         if (raw == null) return null;
         String s = raw.trim();
         if (!s.matches("[A-Za-z0-9._-]{2,32}") || s.startsWith(".")) return null;
+        if (s.equalsIgnoreCase("admin")) return null; // the host's sign-in on the admin page
         return s;
     }
 
@@ -71,6 +74,12 @@ public final class Users {
     }
 
     /** Signs a user in and returns the session token for the cookie. */
+    static User signInAdmin(String address, String agent) {
+        User u = signIn("admin", address, agent);
+        u.admin = true;
+        return u;
+    }
+
     static User signIn(String id, String address, String agent) {
         byte[] b = new byte[24];
         RNG.nextBytes(b);
@@ -161,7 +170,7 @@ public final class Users {
             Map<String, Object> r = rows.get(u.id.toLowerCase(Locale.ROOT));
             if (r == null) {
                 rows.put(u.id.toLowerCase(Locale.ROOT), Json.map("id", u.id, "address", u.address, "agent", u.agent,
-                        "signedIn", u.signedIn, "lastSeen", u.lastSeen, "connected", u.connected(), "tab", u.tab, "sessions", 1));
+                        "signedIn", u.signedIn, "lastSeen", u.lastSeen, "connected", u.connected(), "tab", u.tab, "sessions", 1, "admin", u.admin));
             } else {
                 r.put("sessions", ((Number) r.get("sessions")).intValue() + 1);
                 r.put("connected", (Boolean) r.get("connected") || u.connected());

@@ -29,6 +29,8 @@ final class Access {
     static final int MAX_FAILURES_ALL = 25;
     private static final String ALL = "*";
     private static final String FIELD = "web.passwordHash";
+    /** Server mode: the host's own password for the admin page (Hosting tab, every engine). */
+    private static final String ADMIN_FIELD = "web.adminPasswordHash";
 
     private static final Map<String, Deque<Long>> failures = new ConcurrentHashMap<>();
 
@@ -36,8 +38,37 @@ final class Access {
     }
 
     static boolean hasPassword() {
-        String h = Secrets.get(FIELD);
+        return isHash(Secrets.get(FIELD));
+    }
+
+    static boolean hasAdminPassword() {
+        return isHash(Secrets.get(ADMIN_FIELD));
+    }
+
+    private static boolean isHash(String h) {
         return h != null && h.startsWith("pbkdf2-sha256$");
+    }
+
+    /** Null or blank clears the admin password. */
+    static void setAdminPassword(String password) {
+        if (password == null || password.isBlank()) {
+            Secrets.set(ADMIN_FIELD, null);
+            return;
+        }
+        if (password.length() < 10) throw new IllegalArgumentException("Use at least 10 characters for the admin password.");
+        Secrets.set(ADMIN_FIELD, hash(password));
+    }
+
+    static boolean checkAdmin(String password) {
+        return matches(Secrets.get(ADMIN_FIELD), password);
+    }
+
+    private static String hash(String password) {
+        byte[] salt = new byte[16];
+        new SecureRandom().nextBytes(salt);
+        byte[] h = pbkdf2(password, salt, ITERATIONS);
+        Base64.Encoder b64 = Base64.getEncoder().withoutPadding();
+        return "pbkdf2-sha256$" + ITERATIONS + "$" + b64.encodeToString(salt) + "$" + b64.encodeToString(h);
     }
 
     /** Null or blank clears the password. */
@@ -58,7 +89,11 @@ final class Access {
     }
 
     static boolean check(String password) {
-        String stored = Secrets.get(FIELD);
+        return matches(Secrets.get(FIELD), password);
+    }
+
+    private static boolean matches(String stored, String password) {
+        if (password == null) return false;
         if (stored == null || !stored.startsWith("pbkdf2-sha256$")) return false;
         String[] p = stored.split("\\$");
         if (p.length != 4) return false;
