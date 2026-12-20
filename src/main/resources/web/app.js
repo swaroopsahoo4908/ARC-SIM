@@ -535,6 +535,41 @@ const GL3D = {
   },
 };
 
+/** Unpacks an AMSH mesh: positions, crease-smoothed normals and colours per vertex, the class of each triangle. */
+const MESH_COLORS = [[0xC4, 0xCE, 0xDE], [0xD6, 0x60, 0x40], [0x78, 0x7C, 0x84]].map((a) => a.map((v) => v / 255));
+function decodeMesh(bytes) {
+  const dv = new DataView(bytes);
+  const hl = dv.getUint32(4, true);
+  const meta = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 8, hl)));
+  const off = 8 + hl + ((4 - hl % 4) % 4);
+  const n = meta.n;
+  const q = new Int16Array(bytes, off, n * 9), cls = new Uint8Array(bytes, off + n * 18, n);
+  const pos = new Float32Array(n * 9), nrm = new Float32Array(n * 9), col = new Float32Array(n * 9);
+  for (let i = 0; i < n * 9; i++) { const a = i % 3; pos[i] = meta.lo[a] + (q[i] + 32768) / 65535 * (meta.hi[a] - meta.lo[a]); }
+  // Face normals, then smooth across edges flatter than 38 degrees (the window's crease angle).
+  const fn = new Float32Array(n * 3);
+  for (let t = 0; t < n; t++) {
+    const o = t * 9, ux = pos[o + 3] - pos[o], uy = pos[o + 4] - pos[o + 1], uz = pos[o + 5] - pos[o + 2], wx = pos[o + 6] - pos[o], wy = pos[o + 7] - pos[o + 1], wz = pos[o + 8] - pos[o + 2];
+    let x = uy * wz - uz * wy, y = uz * wx - ux * wz, z = ux * wy - uy * wx; const l = Math.hypot(x, y, z) || 1;
+    fn[t * 3] = x / l; fn[t * 3 + 1] = y / l; fn[t * 3 + 2] = z / l;
+  }
+  const keyOf = (o) => `${q[o]},${q[o + 1]},${q[o + 2]}`;
+  const at = new Map();
+  for (let t = 0; t < n; t++) for (let k = 0; k < 3; k++) { const key = keyOf(t * 9 + k * 3); let a = at.get(key); if (!a) at.set(key, a = []); a.push(t); }
+  const COS = Math.cos(38 * Math.PI / 180);
+  for (let t = 0; t < n; t++) {
+    const fx = fn[t * 3], fy = fn[t * 3 + 1], fz = fn[t * 3 + 2];
+    const c = MESH_COLORS[cls[t]] || MESH_COLORS[0];
+    for (let k = 0; k < 3; k++) {
+      let x = 0, y = 0, z = 0;
+      for (const u of at.get(keyOf(t * 9 + k * 3))) { const gx = fn[u * 3], gy = fn[u * 3 + 1], gz = fn[u * 3 + 2]; if (gx * fx + gy * fy + gz * fz >= COS) { x += gx; y += gy; z += gz; } }
+      const l = Math.hypot(x, y, z) || 1, o = t * 9 + k * 3;
+      nrm[o] = x / l; nrm[o + 1] = y / l; nrm[o + 2] = z / l; col[o] = c[0]; col[o + 1] = c[1]; col[o + 2] = c[2];
+    }
+  }
+  return { meta, n, q, cls, pos, nrm, col };
+}
+
 function glViewer(box, id, masses) {
   const canvas = el('canvas', { class: 'glview' }), over = el('canvas', { class: 'gloverlay' });
   box.prepend(canvas, over);
@@ -552,7 +587,6 @@ function glViewer(box, id, masses) {
   const prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
   const loc = { p: gl.getAttribLocation(prog, 'p'), n: gl.getAttribLocation(prog, 'n'), c: gl.getAttribLocation(prog, 'c'), m: gl.getUniformLocation(prog, 'm'), r: gl.getUniformLocation(prog, 'r') };
   const buf = { p: gl.createBuffer(), n: gl.createBuffer(), c: gl.createBuffer() };
-  const COLORS = [[0xC4, 0xCE, 0xDE], [0xD6, 0x60, 0x40], [0x78, 0x7C, 0x84]].map((a) => a.map((v) => v / 255));
   const bg = getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim() || '#1e1f26';
   const bgRgb = (() => { const m = bg.match(/^#?([0-9a-f]{6})$/i); const h = m ? parseInt(m[1], 16) : 0x1e1f26; return [(h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255]; })();
   let meta = null, count = 0, have = '0', centre = [0, 0, 0], span = 1;
@@ -560,35 +594,9 @@ function glViewer(box, id, masses) {
   const reset = () => { view.roll = 0.55; view.tilt = 0.30; view.zoom = 1; view.panX = 0; view.panY = 0; };
 
   function upload(bytes) {
-    const dv = new DataView(bytes);
-    const hl = dv.getUint32(4, true);
-    meta = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 8, hl)));
-    const off = 8 + hl + ((4 - hl % 4) % 4);
-    const n = meta.n; count = n * 3;
-    const q = new Int16Array(bytes, off, n * 9), cls = new Uint8Array(bytes, off + n * 18, n);
-    const pos = new Float32Array(n * 9), nrm = new Float32Array(n * 9), col = new Float32Array(n * 9);
-    for (let i = 0; i < n * 9; i++) { const a = i % 3; pos[i] = meta.lo[a] + (q[i] + 32768) / 65535 * (meta.hi[a] - meta.lo[a]); }
-    // Face normals, then smooth across edges flatter than 38 degrees (the window's crease angle).
-    const fn = new Float32Array(n * 3);
-    for (let t = 0; t < n; t++) {
-      const o = t * 9, ux = pos[o + 3] - pos[o], uy = pos[o + 4] - pos[o + 1], uz = pos[o + 5] - pos[o + 2], wx = pos[o + 6] - pos[o], wy = pos[o + 7] - pos[o + 1], wz = pos[o + 8] - pos[o + 2];
-      let x = uy * wz - uz * wy, y = uz * wx - ux * wz, z = ux * wy - uy * wx; const l = Math.hypot(x, y, z) || 1;
-      fn[t * 3] = x / l; fn[t * 3 + 1] = y / l; fn[t * 3 + 2] = z / l;
-    }
-    const keyOf = (o) => `${q[o]},${q[o + 1]},${q[o + 2]}`;
-    const at = new Map();
-    for (let t = 0; t < n; t++) for (let k = 0; k < 3; k++) { const key = keyOf(t * 9 + k * 3); let a = at.get(key); if (!a) at.set(key, a = []); a.push(t); }
-    const COS = Math.cos(38 * Math.PI / 180);
-    for (let t = 0; t < n; t++) {
-      const fx = fn[t * 3], fy = fn[t * 3 + 1], fz = fn[t * 3 + 2];
-      const c = COLORS[cls[t]] || COLORS[0];
-      for (let k = 0; k < 3; k++) {
-        let x = 0, y = 0, z = 0;
-        for (const u of at.get(keyOf(t * 9 + k * 3))) { const gx = fn[u * 3], gy = fn[u * 3 + 1], gz = fn[u * 3 + 2]; if (gx * fx + gy * fy + gz * fz >= COS) { x += gx; y += gy; z += gz; } }
-        const l = Math.hypot(x, y, z) || 1, o = t * 9 + k * 3;
-        nrm[o] = x / l; nrm[o + 1] = y / l; nrm[o + 2] = z / l; col[o] = c[0]; col[o + 1] = c[1]; col[o + 2] = c[2];
-      }
-    }
+    const d = decodeMesh(bytes);
+    meta = d.meta; count = d.n * 3;
+    const { pos, nrm, col } = d;
     for (const [b, data] of [[buf.p, pos], [buf.n, nrm], [buf.c, col]]) { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); }
     centre = [0, 1, 2].map((a) => (meta.lo[a] + meta.hi[a]) / 2);
     span = Math.max(meta.hi[0] - meta.lo[0], 1e-9);
@@ -707,7 +715,238 @@ function glViewer(box, id, masses) {
   }
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); redraw(); }, { passive: false });
   new ResizeObserver(redraw).observe(box);
-  return { refresh, redraw };
+  return { refresh, redraw, bytes: () => GL3D.get(have), hash: () => have };
+}
+
+// ================================================================== 3D view (perspective, exploded parts, flight playback)
+const M4 = {
+  mul(a, b) { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; },
+  persp(fov, asp, n, f) { const t = 1 / Math.tan(fov / 2), o = new Float32Array(16); o[0] = t / asp; o[5] = t; o[10] = (f + n) / (n - f); o[11] = -1; o[14] = 2 * f * n / (n - f); return o; },
+  look(e, c, u) {
+    const z = norm3([e[0] - c[0], e[1] - c[1], e[2] - c[2]]), x = norm3(cross3(u, z)), y = cross3(z, x), o = new Float32Array(16);
+    o[0] = x[0]; o[4] = x[1]; o[8] = x[2]; o[1] = y[0]; o[5] = y[1]; o[9] = y[2]; o[2] = z[0]; o[6] = z[1]; o[10] = z[2];
+    o[12] = -(x[0] * e[0] + x[1] * e[1] + x[2] * e[2]); o[13] = -(y[0] * e[0] + y[1] * e[1] + y[2] * e[2]); o[14] = -(z[0] * e[0] + z[1] * e[1] + z[2] * e[2]); o[15] = 1; return o;
+  },
+  /** Rotation taking +Y to the unit vector d, then translation t. */
+  pose(d, t) {
+    const up = [0, 1, 0], v = cross3(up, d), c = d[1], s = Math.hypot(...v), o = new Float32Array(16);
+    let R;
+    if (s < 1e-6) R = c > 0 ? [1, 0, 0, 0, 1, 0, 0, 0, 1] : [1, 0, 0, 0, -1, 0, 0, 0, -1];
+    else {
+      const k = norm3(v), K = [0, k[2], -k[1], -k[2], 0, k[0], k[1], -k[0], 0]; // column-major cross matrix
+      const ang = Math.atan2(s, c), sn = Math.sin(ang), cs = 1 - Math.cos(ang);
+      const KK = [0, 1, 2].flatMap((col) => [0, 1, 2].map((row) => [0, 1, 2].reduce((acc, j) => acc + K[j * 3 + row] * K[col * 3 + j], 0)));
+      R = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => (i % 4 === 0 ? 1 : 0) + sn * K[i] + cs * KK[i]);
+    }
+    o[0] = R[0]; o[1] = R[1]; o[2] = R[2]; o[4] = R[3]; o[5] = R[4]; o[6] = R[5]; o[8] = R[6]; o[9] = R[7]; o[10] = R[8];
+    o[12] = t[0]; o[13] = t[1]; o[14] = t[2]; o[15] = 1; return o;
+  },
+};
+function cross3(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function norm3(a) { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+
+/**
+ * The rocket standing on a ground grid, seen in perspective: orbit, zoom, an exploded view with a part list, and (given
+ * a simulated flight) playback of the whole flight with the rocket turning as it flies and the parachute after deployment.
+ * World axes: x east, y up, z south. Lengths in metres.
+ */
+async function open3D(preview, flight) {
+  const bytes = preview && preview.gl ? await preview.gl.bytes() : null;
+  if (!bytes) return D.message('3D view', 'The rocket is still loading, or this browser has no WebGL.', 'warn');
+  const d = decodeMesh(bytes), meta = d.meta, k = meta.toMetres || 1;
+  const lo = meta.lo, hi = meta.hi, L = (hi[0] - lo[0]) * k, R0 = Math.max(hi[1] - lo[1], hi[2] - lo[2]) * k / 2;
+  const cy = (lo[1] + hi[1]) / 2, cz = (lo[2] + hi[2]) / 2, mid = (lo[0] + hi[0]) / 2;
+
+  // Parts: body sections by axial position, the fins, the internals; each triangle gets a part id and an explode offset.
+  const secs = (meta.sections || []).map((s, i) => ({ name: s.label || s.kind, x0: s.x0, x1: s.x1, i }));
+  if (!secs.length) secs.push({ name: 'Airframe', x0: 0, x1: L, i: 0 });
+  const parts = [...secs.map((s) => ({ name: s.name, tris: 0 })), { name: 'Fins', tris: 0 }, { name: 'Inside (mount, retainer)', tris: 0 }];
+  const FIN = secs.length, INT = secs.length + 1, gap = 0.16 * L / k;
+  const ex = new Float32Array(d.n * 9), pid = new Float32Array(d.n * 3);
+  const secOf = (a) => { let best = 0, bd = Infinity; secs.forEach((s, i) => { const dd = a < s.x0 ? s.x0 - a : a > s.x1 ? a - s.x1 : 0; if (dd < bd) { bd = dd; best = i; } }); return best; };
+  for (let t = 0; t < d.n; t++) {
+    const o = t * 9, cx = (d.pos[o] + d.pos[o + 3] + d.pos[o + 6]) / 3, cyt = (d.pos[o + 1] + d.pos[o + 4] + d.pos[o + 7]) / 3 - cy, czt = (d.pos[o + 2] + d.pos[o + 5] + d.pos[o + 8]) / 3 - cz;
+    const si = secOf((cx - lo[0]) * k), part = d.cls[t] === 1 ? FIN : d.cls[t] === 2 ? INT : si;
+    parts[part].tris++;
+    let dx = si * gap, dy = 0, dz = 0;
+    if (part === FIN) { const r = Math.hypot(cyt, czt) || 1; dy = cyt / r * 0.9 * R0 / k; dz = czt / r * 0.9 * R0 / k; dx += gap * 0.35; }
+    if (part === INT) dx += gap * 0.5;
+    for (let v = 0; v < 3; v++) { ex[o + v * 3] = dx; ex[o + v * 3 + 1] = dy; ex[o + v * 3 + 2] = dz; pid[t * 3 + v] = part; }
+  }
+
+  const box = el('div', { class: 'v3d' });
+  const canvas = el('canvas', { class: 'v3dcanvas' }), over = el('canvas', { class: 'v3dover' });
+  const stage = el('div', { class: 'v3dstage' }, canvas, over);
+  const gl = canvas.getContext('webgl', { antialias: true }) || canvas.getContext('experimental-webgl');
+  const ctx = over.getContext('2d');
+  const VS = `attribute vec3 p; attribute vec3 n; attribute vec3 c; attribute vec3 e; attribute float id;
+    uniform mat4 M; uniform mat4 VP; uniform float ex; uniform float hl;
+    varying vec3 vn; varying vec3 vc; varying vec3 vw;
+    void main() { vec4 w = M * vec4(p + e * ex, 1.0); vw = w.xyz; gl_Position = VP * w; vn = mat3(M) * n;
+      vc = abs(id - hl) < 0.5 ? mix(c, vec3(1.0, 0.82, 0.25), 0.55) : c; }`;
+  const FS = `precision mediump float; varying vec3 vn; varying vec3 vc; varying vec3 vw; uniform vec3 eye;
+    void main() { vec3 N = normalize(vn); if (dot(N, eye - vw) < 0.0) N = -N;
+      vec3 L1 = normalize(vec3(0.45, 0.8, 0.4)), L2 = normalize(vec3(-0.6, 0.3, -0.5)), V = normalize(eye - vw);
+      float dd = max(dot(N, L1), 0.0) * 0.7 + max(dot(N, L2), 0.0) * 0.22 + 0.24;
+      float sp = pow(max(dot(N, normalize(L1 + V)), 0.0), 40.0) * 0.3;
+      gl_FragColor = vec4(min(vc * dd + sp, 1.0), 1.0); }`;
+  const LVS = `attribute vec3 p; uniform mat4 VP; void main() { gl_Position = VP * vec4(p, 1.0); }`;
+  const LFS = `precision mediump float; uniform vec4 col; void main() { gl_FragColor = col; }`;
+  const mk = (vs, fs) => { const pr = gl.createProgram(); for (const [t, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); gl.attachShader(pr, x); } gl.linkProgram(pr); return pr; };
+  const prog = mk(VS, FS), lprog = mk(LVS, LFS);
+  const A = (pr, n) => gl.getAttribLocation(pr, n), U = (pr, n) => gl.getUniformLocation(pr, n);
+  const buffer = (data) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
+  const rocketBufs = { p: buffer(d.pos), n: buffer(d.nrm), c: buffer(d.col), e: buffer(ex), id: buffer(pid), count: d.n * 3 };
+  // Parachute: a red dome, built in the same model units so it can share the program.
+  const chute = (() => {
+    const P = [], N = [], C = [], E = [], I = [], seg = 24, rings = 6, rad = 0.45 * L / k;
+    const v = (a, b) => [-Math.cos(b) * rad * 0.55, Math.sin(b) * Math.cos(a) * rad, Math.sin(b) * Math.sin(a) * rad];
+    for (let i = 0; i < seg; i++) for (let j = 0; j < rings; j++) {
+      const a0 = i / seg * 2 * Math.PI, a1 = (i + 1) / seg * 2 * Math.PI, b0 = j / rings * Math.PI / 2, b1 = (j + 1) / rings * Math.PI / 2;
+      for (const [a, b] of [[a0, b0], [a1, b0], [a1, b1], [a0, b0], [a1, b1], [a0, b1]]) { const q = v(a, b); P.push(q[0] + mid - 0.9 * L / k, q[1] + cy, q[2] + cz); N.push(...norm3([-0.55 * Math.cos(b), Math.sin(b) * Math.cos(a), Math.sin(b) * Math.sin(a)])); C.push(i % 2 ? 0.85 : 0.95, i % 2 ? 0.2 : 0.85, 0.2); E.push(0, 0, 0); I.push(-9); }
+    }
+    return { p: buffer(new Float32Array(P)), n: buffer(new Float32Array(N)), c: buffer(new Float32Array(C)), e: buffer(new Float32Array(E)), id: buffer(new Float32Array(I)), count: P.length / 3 };
+  })();
+  const lineBuf = gl.createBuffer();
+
+  // Model units to the rocket's body frame (metres, nose up +y, centred), scaled by s.
+  const bodyM = (s) => { const o = new Float32Array(16); o[1] = -k * s; o[4] = k * s; o[10] = k * s; o[12] = -cy * k * s; o[13] = mid * k * s; o[14] = -cz * k * s; o[15] = 1; return o; };
+
+  // Flight data, if any.
+  const F = flight && flight.series && flight.series.east ? (() => {
+    const s = flight.series, n = s.t.length, out = { t: s.t, n, pos: [], dir: [], alt: s.altitude, v: s.velocity, deploy: flight.marks && flight.marks.deploy, apogee: flight.marks && flight.marks.apogee, burnout: flight.marks && flight.marks.burnout };
+    let last = [0, 1, 0];
+    for (let i = 0; i < n; i++) {
+      out.pos.push([s.east[i] || 0, s.altitude[i] || 0, -(s.north[i] || 0)]);
+      const th = s.theta[i], ph = s.phi[i];
+      // OpenRocket's theta is the elevation (pi/2 = straight up) and phi the compass heading (0 = north).
+      if (th !== null && ph !== null && !Number.isNaN(th) && !(out.deploy && s.t[i] > out.deploy)) last = norm3([Math.cos(th) * Math.sin(ph), Math.sin(th), -Math.cos(th) * Math.cos(ph)]);
+      else if (out.deploy && s.t[i] > out.deploy) last = norm3([last[0] * 0.95 + 0.6, last[1] * 0.9, last[2] * 0.95]); // swings toward horizontal under the canopy
+      out.dir.push(last);
+    }
+    const xs = out.pos.map((p) => p[0]), zs = out.pos.map((p) => p[2]), ys = out.pos.map((p) => p[1]);
+    out.ext = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs), Math.max(...ys), 10);
+    out.ctr = [(Math.max(...xs) + Math.min(...xs)) / 2, Math.max(...ys) / 2, (Math.max(...zs) + Math.min(...zs)) / 2];
+    return out;
+  })() : null;
+
+  // State and controls.
+  const cam = { yaw: 0.7, pitch: 0.25, dist: 2.4 * L, target: [0, L / 2, 0] };
+  let explode = 0, hlPart = -1, playing = !!F, tNow = 0, speed = 1, camMode = F ? 'follow' : 'static', lastFrame = performance.now();
+  const explodeSl = el('input', { type: 'range', min: 0, max: 100, value: 0 });
+  explodeSl.addEventListener('input', () => { explode = +explodeSl.value / 100; draw(); });
+  const list = el('div', { class: 'v3dparts' });
+  parts.forEach((p, i) => { if (!p.tris) return; const row = el('div', { class: 'v3dpart' }, p.name); row.addEventListener('mouseenter', () => { hlPart = i; draw(); }); row.addEventListener('mouseleave', () => { hlPart = -1; draw(); }); list.append(row); });
+  for (const m of meta.masses || []) list.append(el('div', { class: 'v3dpart mass' }, `${m.label} (${m.g.toFixed(0)} g)`));
+  const ctrls = el('div', { class: 'flow g4' });
+  const resetB = W.button('Reset View', () => { cam.yaw = 0.7; cam.pitch = 0.25; cam.dist = camMode === 'whole' && F ? F.ext * 2.4 : 2.4 * L; draw(); });
+  ctrls.append(resetB, el('span', {}, 'Explode:'), explodeSl);
+  let timeSl = null, playB = null;
+  if (F) {
+    timeSl = el('input', { type: 'range', min: 0, max: 1000, value: 0, style: { width: '280px' } });
+    timeSl.addEventListener('input', () => { tNow = +timeSl.value / 1000 * F.t[F.n - 1]; playing = false; playB.textContent = 'Play'; draw(); });
+    playB = W.button('Pause', () => { playing = !playing; if (playing && tNow >= F.t[F.n - 1]) tNow = 0; playB.textContent = playing ? 'Pause' : 'Play'; lastFrame = performance.now(); loop(); });
+    const sp = W.combo([{ value: 1, label: '1x' }, { value: 2, label: '2x' }, { value: 5, label: '5x' }, { value: 10, label: '10x' }], 1, { width: 60 });
+    sp.addEventListener('change', () => { speed = +sp.value; });
+    const cm = W.combo([{ value: 'follow', label: 'Follow the rocket' }, { value: 'whole', label: 'Whole flight' }, { value: 'pad', label: 'From the pad' }], 'follow', { width: 150 });
+    cm.addEventListener('change', () => { camMode = cm.value; cam.dist = camMode === 'whole' ? F.ext * 2.4 : camMode === 'pad' ? 0 : 3 * L; draw(); });
+    ctrls.append(el('span', { style: { width: '12px' } }), playB, timeSl, sp, cm);
+  }
+  box.append(el('div', { class: 'v3dmain' }, stage, el('div', { class: 'v3dside' }, el('div', { class: 'tblhead' }, 'Parts'), list)), ctrls,
+    W.hint('Drag to orbit, wheel or pinch to zoom, right-drag to tilt. Hover a part to find it.' + (F ? ' The rocket is drawn to scale; in Whole flight it is enlarged so you can see it.' : ''), true));
+
+  // Input
+  let drag = null;
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY }; });
+  canvas.addEventListener('pointermove', (e) => { if (!drag) return; cam.yaw -= (e.clientX - drag.x) * 0.008; cam.pitch = Math.max(-1.45, Math.min(1.45, cam.pitch + (e.clientY - drag.y) * 0.008)); drag = { x: e.clientX, y: e.clientY }; draw(); });
+  canvas.addEventListener('pointerup', () => { drag = null; });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.dist *= e.deltaY < 0 ? 1 / 1.15 : 1.15; draw(); }, { passive: false });
+
+  const at = (t) => { // interpolated pose at time t
+    if (!F) return null;
+    let i = 0; while (i < F.n - 2 && F.t[i + 1] < t) i++;
+    const f = Math.max(0, Math.min(1, (t - F.t[i]) / ((F.t[i + 1] - F.t[i]) || 1)));
+    const lerp = (a, b) => a.map((x, j) => x + (b[j] - x) * f);
+    return { pos: lerp(F.pos[i], F.pos[i + 1]), dir: norm3(lerp(F.dir[i], F.dir[i + 1])), alt: F.alt[i] + (F.alt[i + 1] - F.alt[i]) * f, v: F.v[i] + (F.v[i + 1] - F.v[i]) * f, i };
+  };
+
+  function drawMesh(bufs, Mw, VP, eye, exAmt, hl) {
+    gl.useProgram(prog);
+    gl.uniformMatrix4fv(U(prog, 'M'), false, Mw); gl.uniformMatrix4fv(U(prog, 'VP'), false, VP); gl.uniform3fv(U(prog, 'eye'), eye);
+    gl.uniform1f(U(prog, 'ex'), exAmt); gl.uniform1f(U(prog, 'hl'), hl);
+    for (const [b, nm, sz] of [[bufs.p, 'p', 3], [bufs.n, 'n', 3], [bufs.c, 'c', 3], [bufs.e, 'e', 3], [bufs.id, 'id', 1]]) { const a = A(prog, nm); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, sz, gl.FLOAT, false, 0, 0); }
+    gl.drawArrays(gl.TRIANGLES, 0, bufs.count);
+    for (const nm of ['p', 'n', 'c', 'e', 'id']) gl.disableVertexAttribArray(A(prog, nm));
+  }
+  function drawLines(pts, col, VP, mode) {
+    gl.useProgram(lprog); gl.uniformMatrix4fv(U(lprog, 'VP'), false, VP); gl.uniform4fv(U(lprog, 'col'), col);
+    gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pts), gl.DYNAMIC_DRAW);
+    const a = A(lprog, 'p'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 3, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(mode === 'strip' ? gl.LINE_STRIP : gl.LINES, 0, pts.length / 3); gl.disableVertexAttribArray(a);
+  }
+  const niceStep = (v) => { const p = Math.pow(10, Math.floor(Math.log10(v))); const m = v / p; return (m < 2 ? 1 : m < 5 ? 2 : 5) * p; };
+
+  function draw() {
+    if (!box.isConnected) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1), Wd = stage.clientWidth, Hd = stage.clientHeight;
+    if (Wd < 20 || Hd < 20) return;
+    if (canvas.width !== Math.round(Wd * dpr)) { canvas.width = over.width = Math.round(Wd * dpr); canvas.height = over.height = Math.round(Hd * dpr); }
+    const pose = at(tNow);
+    const scale = F && camMode === 'whole' ? Math.max(1, F.ext / (L * 12)) : 1;
+    let rocketPos = [0, L / 2, 0], dir = [0, 1, 0];
+    if (pose) { rocketPos = [pose.pos[0], pose.pos[1] + L * scale / 2, pose.pos[2]]; dir = pose.dir; }
+    if (camMode === 'follow') cam.target = rocketPos;
+    else if (camMode === 'whole') cam.target = F.ctr;
+    else if (camMode === 'pad') cam.target = rocketPos;
+    else cam.target = [0, L / 2 + (explode * secs.length * gap * k) / 2 * 0, 0];
+    let eye;
+    if (camMode === 'pad') eye = [8 * L, 1.6, 8 * L];
+    else eye = [cam.target[0] + cam.dist * Math.cos(cam.pitch) * Math.sin(cam.yaw), cam.target[1] + cam.dist * Math.sin(cam.pitch), cam.target[2] + cam.dist * Math.cos(cam.pitch) * Math.cos(cam.yaw)];
+    const far = Math.max(cam.dist * 60, F ? F.ext * 6 : 10), near = Math.max(0.005, Math.min(cam.dist, Math.hypot(eye[0] - cam.target[0], eye[1] - cam.target[1], eye[2] - cam.target[2])) * 0.02);
+    const VP = M4.mul(M4.persp(40 * Math.PI / 180, Wd / Hd, near, far), M4.look(eye, cam.target, [0, 1, 0]));
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(0.11, 0.12, 0.15, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
+    // Ground grid: fine around the rocket, coarse for a flight.
+    const ext = F ? Math.max(F.ext, 50) * 1.3 : Math.max(L * 1.5, 0.5), step = niceStep(ext / 12), cx0 = F ? Math.round(F.ctr[0] / step) * step : 0, cz0 = F ? Math.round(F.ctr[2] / step) * step : 0;
+    const g = [];
+    for (let i = -12; i <= 12; i++) { g.push(cx0 + i * step, 0, cz0 - 12 * step, cx0 + i * step, 0, cz0 + 12 * step, cx0 - 12 * step, 0, cz0 + i * step, cx0 + 12 * step, 0, cz0 + i * step); }
+    drawLines(g, [0.35, 0.4, 0.48, 1], VP);
+    drawLines([0, 0, 0, step * 2, 0, 0, 0, 0, 0, 0, 0, -step * 2], [0.85, 0.35, 0.3, 1], VP); // east (red) and north
+    if (F) {
+      const pts = F.pos.flatMap((p) => p), upto = pose ? pose.i + 1 : 0;
+      drawLines(pts, [0.55, 0.6, 0.7, 1], VP, 'strip');
+      if (upto > 1) drawLines(pts.slice(0, upto * 3), [1, 0.78, 0.3, 1], VP, 'strip');
+    } else drawLines([0, 0, 0, 0, L * 1.3, 0], [0.6, 0.62, 0.66, 1], VP); // launch rail
+    const Mw = M4.mul(M4.pose(dir, rocketPos), bodyM(scale));
+    drawMesh(rocketBufs, Mw, VP, eye, explode, hlPart);
+    const deployed = F && F.deploy && tNow >= F.deploy;
+    if (deployed) {
+      const Mc = M4.mul(M4.pose([0, 1, 0], [rocketPos[0], rocketPos[1] + 0.2 * L * scale, rocketPos[2]]), bodyM(scale));
+      drawMesh(chute, Mc, VP, eye, 0, -1);
+      drawLines([...rocketPos, rocketPos[0], rocketPos[1] + 0.6 * L * scale, rocketPos[2]], [0.9, 0.9, 0.9, 1], VP);
+    }
+    // Overlay: time, altitude, speed, phase.
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, Wd, Hd);
+    ctx.font = '12px ' + getComputedStyle(document.body).fontFamily; ctx.fillStyle = '#d8dee9';
+    ctx.fillText(meta.caption || '', 10, 18);
+    if (pose) {
+      const phase = tNow < (F.burnout || 0) ? 'Boost' : F.apogee && tNow < F.apogee ? 'Coast' : deployed ? 'Under parachute' : 'Falling';
+      ctx.font = 'bold 13px ' + getComputedStyle(document.body).fontFamily;
+      ctx.fillText(`t = ${tNow.toFixed(1)} s   ${(pose.alt / 0.3048).toFixed(0)} ft   ${Math.abs(pose.v).toFixed(1)} m/s   ${phase}`, 10, Hd - 12);
+      if (timeSl && playing) timeSl.value = Math.round(tNow / F.t[F.n - 1] * 1000);
+    }
+  }
+  function loop() {
+    if (!box.isConnected) return;
+    const now = performance.now(), dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
+    if (playing && F) { tNow += dt * speed; if (tNow >= F.t[F.n - 1]) { tNow = F.t[F.n - 1]; playing = false; if (playB) playB.textContent = 'Play'; } }
+    draw();
+    if (playing) requestAnimationFrame(loop);
+  }
+  D.show(F ? 'Flight in 3D' : '3D view', box, ['Close'], { wide: true });
+  new ResizeObserver(() => draw()).observe(stage);
+  setTimeout(() => { draw(); if (playing) { lastFrame = performance.now(); loop(); } }, 30);
 }
 
 const Previews = {
@@ -726,6 +965,8 @@ const Previews = {
     // WebGL when the browser has it: the server sends the mesh once and every drag is drawn here.
     const glv = GL3D.ok && !store.get('gl.off', false) ? glViewer(box, id, masses) : null;
     if (glv) { img.style.display = 'none'; box.classList.add('gl'); }
+    const p3 = glv ? W.button('3D View', () => open3D(p), { tip: 'Perspective view on a ground grid, exploded parts and a part list', cls: 'dark' }) : null;
+    if (p3) box.querySelector('.overlay').prepend(p3);
     let pending = false, again = false;
     const refresh = () => {
       if (glv) { if (box.isConnected && box.offsetParent) glv.refresh(); return; }
@@ -755,7 +996,7 @@ const Previews = {
     img.addEventListener('dblclick', (e) => send('click', e, { clicks: 2 }).then(refresh));
     img.addEventListener('wheel', (e) => { e.preventDefault(); send('wheel', e, { delta: e.deltaY > 0 ? 1 : -1 }).then(() => setTimeout(refresh, 20)); }, { passive: false });
     new ResizeObserver(() => refresh()).observe(box);
-    const p = { id, box, refresh, cad, mat,
+    const p = { id, box, refresh, cad, mat, gl: glv,
       async load(body) { const r = await api(`/api/view/${id}/rocket`, { body: { ...body, masses: !!masses } }); refresh(); return r; },
       async clear() { await api(`/api/view/${id}/clear`, { body: { masses: !!masses } }); refresh(); } };
     Previews.all.push(p);
@@ -1382,6 +1623,8 @@ async function builderFly() {
   chart.style.width = '560px';
   const box = el('div', { style: { display: 'flex', gap: '10px', alignItems: 'flex-start' } }, chart, el('div', {}, t,
     el('div', { class: 'hint', style: { width: '360px' } }, (r.calibration ? 'Calibrated from a flight log: ' + r.calibration + '. ' : '') + 'One flight with fixed gusts; Launch Day gives the spread.')));
+  const watch = W.button('Watch in 3D', () => open3D(Builder.preview, r), { primary: true });
+  box.lastChild.append(el('div', { class: 'buttonrow left' }, watch));
   D.show('Flight: ' + (S.rocket.name || 'rocket'), box);
   setTimeout(() => chart.draw({ after: s.t ? { t: s.t, ft: s.altitude.map((a) => a / 0.3048) } : null }), 30);
 }

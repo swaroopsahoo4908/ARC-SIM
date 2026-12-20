@@ -14,6 +14,7 @@ import info.openrocket.core.rocketcomponent.*;
 import info.openrocket.core.simulation.FlightData;
 import info.openrocket.core.simulation.FlightDataBranch;
 import info.openrocket.core.simulation.FlightDataType;
+import info.openrocket.core.simulation.FlightEvent;
 
 import java.awt.Desktop;
 import java.io.ByteArrayOutputStream;
@@ -1474,6 +1475,15 @@ public final class WebServer {
             series.put("stability", downsample(t, br.get(FlightDataType.TYPE_STABILITY), 600));
             series.put("thrust", downsample(t, br.get(FlightDataType.TYPE_THRUST_FORCE), 600));
             series.put("mass", downsample(t, br.get(FlightDataType.TYPE_MASS), 600));
+            // For the 3D flight playback: where it is (east, north, up) and which way it points.
+            series.put("east", downsample(t, br.get(FlightDataType.TYPE_POSITION_X), 600));
+            series.put("north", downsample(t, br.get(FlightDataType.TYPE_POSITION_Y), 600));
+            series.put("theta", downsample(t, br.get(FlightDataType.TYPE_ORIENTATION_THETA), 600));
+            series.put("phi", downsample(t, br.get(FlightDataType.TYPE_ORIENTATION_PHI), 600));
+            FlightEvent dep = br.getFirstEvent(FlightEvent.Type.RECOVERY_DEVICE_DEPLOYMENT), ap = br.getFirstEvent(FlightEvent.Type.APOGEE),
+                    bo = br.getFirstEvent(FlightEvent.Type.BURNOUT);
+            out.put("marks", Json.map("deploy", dep == null ? null : dep.getTime(), "apogee", ap == null ? null : ap.getTime(),
+                    "burnout", bo == null ? null : bo.getTime()));
             out.put("series", series);
             List<Object> events = new ArrayList<>();
             for (var ev : br.getEvents()) events.add(Json.map("t", ev.getTime(), "type", ev.getType().name()));

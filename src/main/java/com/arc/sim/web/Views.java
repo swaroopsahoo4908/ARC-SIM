@@ -163,7 +163,7 @@ final class Views {
         Map<String, Object> head = com.arc.sim.lib.Json.map("n", n, "lo", List.of(lo[0], lo[1], lo[2]), "hi", List.of(hi[0], hi[1], hi[2]),
                 "toMetres", s.toMetres, "cad", s.cad, "caption", s.caption, "footer", s.footer, "warning", s.warning,
                 "masses", masses, "length", s.geometry == null ? 0 : s.geometry.totalLength,
-                "maxRadius", s.geometry == null ? 0 : s.geometry.maxRadius);
+                "maxRadius", s.geometry == null ? 0 : s.geometry.maxRadius, "sections", sections(s.geometry), "fins", fins(s.geometry));
         byte[] json = com.arc.sim.lib.Json.write(head).getBytes(java.nio.charset.StandardCharsets.UTF_8);
         int pad = (4 - json.length % 4) % 4;
         java.nio.ByteBuffer bb = java.nio.ByteBuffer.allocate(8 + json.length + pad + n * 18 + n).order(java.nio.ByteOrder.LITTLE_ENDIAN);
@@ -180,6 +180,27 @@ final class Views {
         crc.update(bytes);
         hashOut[0] = crc.getValue();
         return have.contains(hashOut[0]) ? null : bytes;
+    }
+
+    /** Body sections (metres from the nose) for the 3D view's part list and exploded view. */
+    private static List<Object> sections(RocketGeometryExtractor.Geometry g) {
+        List<Object> out = new ArrayList<>();
+        if (g == null) return out;
+        for (RocketGeometryExtractor.BodyShape b : g.bodies) {
+            out.add(com.arc.sim.lib.Json.map("x0", b.xStart, "x1", b.xStart + b.length, "label", b.label == null ? b.kind.toString() : b.label,
+                    "kind", b.kind.toString(), "fore", b.foreRadius, "aft", b.aftRadius));
+        }
+        return out;
+    }
+
+    private static List<Object> fins(RocketGeometryExtractor.Geometry g) {
+        List<Object> out = new ArrayList<>();
+        if (g == null) return out;
+        for (RocketGeometryExtractor.FinShape f : g.fins) {
+            out.add(com.arc.sim.lib.Json.map("x0", f.xStart, "root", f.rootChord, "height", f.height, "count", f.finCount,
+                    "label", f.label == null ? "Fins" : f.label));
+        }
+        return out;
     }
 
     /** Paints the view as a PNG, or returns null when the picture is the one the page already has ({@code have}). */
