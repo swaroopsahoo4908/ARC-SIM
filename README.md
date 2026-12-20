@@ -267,9 +267,46 @@ The fins' shear modulus comes from the material.
 
 Prints are weaker across their layers than this isotropic estimate, so keep the 1.5 margin. Launch Day adds the rules and structure items that its own go / no-go list doesn't already cover.
 
+## Quick solver in the browser
+
+After a Launch Day check, the server sends the page a small model of the rocket (`QuickModel`, `/api/quick`, about 15 KB), and the phone flies it itself with `quick.js`. The model holds:
+
+- thrust and mass against time;
+- the drag coefficient against Mach, boosting and coasting, read off one OpenRocket flight, so the shape, finish and any flight-log calibration are in it;
+- OpenRocket's normal force and centre of pressure against angle of attack, from its Barrowman calculator, 0-90°;
+- CG and pitch inertia against time, and OpenRocket's pitch-damping terms;
+- the parachutes' Cd × area, the deployment delay and the launch rail.
+
+`quick.js` is a planar 3-DOF solver (downwind, up, pitch) that reproduces OpenRocket's force model:
+
+- Thrust and axial drag along the axis, with OpenRocket's axial-drag multiplier against angle of attack.
+- Normal force across the axis.
+- Restoring moment about the CG, plus OpenRocket's quadratic pitch damping.
+- Wind at the app's levels (0, 10, 25 … 2000 m, $(h/10)^{0.14}$, linear in between).
+- RK4 at 10 ms to deployment, then OpenRocket's landing model (parachute drag only) at 20 ms.
+
+A flight takes 2-40 ms on a laptop.
+
+The *Try changes* card under the Launch Day result uses it. Changing the ballast, the wind or the delay answers instantly with the ARC score, apogee, time, landing point and speeds, and *Ballast for the target* bisects on it. The last six models stay on the phone, and the page itself is kept by a service worker (`sw.js`, network first). At the field with no signal, *Check this flight* answers from the saved model instead, marked *Offline estimate*. The full Launch Day spread (gusts, ±10% wind) still needs the server.
+
+Validation against OpenRocket (calm models, same conditions, `node src/test/js/quick-validate.js <models>`):
+
+| Design | 0 m/s apogee / time | 3 m/s | 6 m/s |
+| --- | --- | --- | --- |
+| MOD1E | -0.02% / +0.14% | -0.27% / -0.03% | -1.44% / -1.00% |
+| MOD2A | +0.01% / +0.20% | -0.14% / 0.00% | -0.76% / -0.51% |
+| MOD2B | +0.03% / +0.19% | +0.01% / +0.25% | -0.07% / +0.09% |
+| MOD3A | +0.01% / +0.14% | -0.17% / +0.01% | -0.88% / -0.62% |
+| MOD3B | +0.02% / +0.27% | 0.00% / +0.17% | -0.09% / +0.07% |
+| MOD3C | -0.02% / +0.19% | -0.22% / +0.04% | -1.18% / -0.68% |
+
+The worst case is 1.44% in apogee and 1.00% in time: the slow F15 rockets in 6 m/s wind, where the planar model turns into the wind slightly more than OpenRocket's 6-DOF does. Ballast changes the mass but not the CG or inertia in the quick model, so large ballast changes on a marginally stable rocket are better checked on the server.
+
 ## 3D viewer in the browser
 
 Rocket previews in browser mode are drawn by the browser with WebGL. The server sends the mesh once (gzip, 16-bit coordinates, about 0.8 MB for the ARC V2 CAD model) and every drag, pan and zoom after that is local: no picture per frame, which is what used most of a tunnel's data before. The browser keeps meshes it has seen (Cache Storage) and the server answers 204 when the page already has one, so revisiting costs almost nothing. Same controls as the window, plus one-finger rotate and pinch on touch screens. Browsers without WebGL get the server-drawn picture as before.
+
+*3D View* on any WebGL preview opens a larger perspective view: the rocket standing on a ground grid with a launch rail, orbit and zoom, an *Explode* slider that pulls the body sections apart and the fins out, and a part list (body sections, fins, internals, point masses) that lights up each part on hover. In the Rocket Builder, *Fly It* then *Watch in 3D* plays the flight back: position and attitude from OpenRocket (east, north, altitude, elevation and heading), the parachute after deployment, the flown path highlighted, with cameras that follow the rocket, show the whole flight (rocket enlarged), or stand at the pad.
 
 ## CAD parts
 

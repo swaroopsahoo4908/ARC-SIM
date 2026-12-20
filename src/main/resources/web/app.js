@@ -2622,7 +2622,8 @@ function launchDayTab() {
     rocket.append(el('option', { value: '' }, 'Choose a rocket...'));
     if (orks.length) rocket.append(el('optgroup', { label: 'Your files' }, ...orks.map((f) => el('option', { value: f.path }, f.name.replace(/\.ork$/i, '') + (f.folder ? '  (' + f.folder + ')' : '')))));
     if (designs.length) rocket.append(el('optgroup', { label: 'ARC designs' }, ...designs.map((d) => el('option', { value: 'design:' + d.id }, d.id + ' - ' + d.title))));
-    if (saved.rocket && [...rocket.options].some((o) => o.value === saved.rocket)) rocket.value = saved.rocket;
+    if (saved.rocket && ![...rocket.options].some((o) => o.value === saved.rocket)) rocket.append(el('option', { value: saved.rocket }, saved.rocketLabel || saved.rocket));
+    if (saved.rocket) rocket.value = saved.rocket;
     checkCal();
   };
 
@@ -2721,7 +2722,7 @@ function launchDayTab() {
   const flights = el('select', { class: 'ld-input' }, ...[8, 12, 20].map((n) => el('option', { value: n }, `${n} flights${n === 12 ? ' (default)' : n === 8 ? ' (faster)' : ' (tighter +/-)'}`)));
   flights.value = saved.flights || 12;
 
-  const save = () => store.set('ld', { rocket: rocket.value, massG: mass.value, motor, motorDia: dia, delayS: delay.value, site, here, windAvg: wAvg.value, windGust: wGust.value, windDir: wDir.value,
+  const save = () => store.set('ld', { rocket: rocket.value, rocketLabel: rocket.selectedOptions[0] ? rocket.selectedOptions[0].textContent : '', massG: mass.value, motor, motorDia: dia, delayS: delay.value, site, here, windAvg: wAvg.value, windGust: wGust.value, windDir: wDir.value,
     tempC: temp.value, pressureMbar: press.value, rodAngleDeg: rod.value, apogeeFt: tFt.value, timeMinS: tMin.value, timeMaxS: tMax.value,
     solve: solve.checked, flights: flights.value, wx: wxStatus.textContent, useCal: useCal.checked });
   [rocket, mass, useCal, delay, wAvg, wGust, wDir, temp, press, rod, tFt, tMin, tMax, solve, flights].forEach((i) => i.addEventListener('change', save));
@@ -2735,28 +2736,47 @@ function launchDayTab() {
     if (running !== null) { await api('/api/jobs/cancel', { body: { id: running } }); return; }
     if (!rocket.value) return D.message('Pick a rocket', 'Choose the .ork file of the rocket you are flying.', 'warn');
     save();
+    const qkey = 'quick.' + [rocket.value, motor ? motor.spec : '', delay.value, useCal.checked ? 'cal' : 'raw'].join('|');
+    const weather = { site: siteSpec(), windAvg: +wAvg.value || 0, windGust: +wGust.value || 0, windDir: +wDir.value || 0, tempC: +temp.value, pressureMbar: +press.value };
+    const targets = { apogeeFt: +tFt.value || 800, timeMinS: +tMin.value || 37, timeMaxS: +tMax.value || 40 };
+    const offline = (why) => {
+      running = null; go.textContent = 'Check this flight'; prog.style.display = 'none';
+      const model = store.get(qkey, null);
+      out.innerHTML = '';
+      if (!model) { out.append(el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, 'No connection'), el('div', { class: 'ld-hint' }, why + ' Check this rocket once while online and this phone keeps a quick model of it for the field.'))); return; }
+      out.append(quickCard(model, { weather, targets, massG: mass.value.trim() ? +mass.value : null, delays: motor && motor.delays, offline: why }));
+      out.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
     let path = rocket.value;
-    if (path.startsWith('design:')) { try { path = (await api('/api/designs/' + path.slice(7))).path; } catch { return; } }
+    if (!navigator.onLine) return offline('This phone is offline.');
+    if (path.startsWith('design:')) { try { path = (await api('/api/designs/' + path.slice(7), { quiet: true })).path; } catch { return offline('The server could not be reached.'); } }
     out.innerHTML = '';
     prog.style.display = ''; prog.lastChild.textContent = 'Starting...'; prog.firstChild.style.width = '0%';
     go.textContent = 'Cancel';
     const body = {
       path, options: { ...(motor ? { motor: motor.spec } : {}), ...(delay.value !== '' ? { delayS: +delay.value } : {}) }, calibrated: useCal.checked, solveBallast: solve.checked, flights: +flights.value, rodAngleDeg: +rod.value || 0,
-      massG: mass.value.trim() ? +mass.value : undefined,
-      weather: { site: siteSpec(), windAvg: +wAvg.value || 0, windGust: +wGust.value || 0, windDir: +wDir.value || 0, tempC: +temp.value, pressureMbar: +press.value },
-      targets: { apogeeFt: +tFt.value || 800, timeMinS: +tMin.value || 37, timeMaxS: +tMax.value || 40 },
+      massG: mass.value.trim() ? +mass.value : undefined, weather, targets,
     };
     try {
       const j = await Jobs.start('/api/jobs/launchday', body, (u) => {
         if (u.state === 'queued') prog.lastChild.textContent = 'Waiting for a free core...';
         else if (u.total > 0) { const pct = 100 * u.processed / u.total; prog.firstChild.style.width = pct.toFixed(0) + '%'; prog.lastChild.textContent = `Flying it... ${pct.toFixed(0)}%`; }
-      }, (u) => {
+      }, async (u) => {
         running = null; go.textContent = 'Check this flight'; prog.style.display = 'none';
-        if (u.state === 'done' && u.result) showResult(u.result);
-        else if (u.state === 'stopped') out.append(el('div', { class: 'ld-card' }, 'Stopped.'));
+        if (u.state === 'done' && u.result) {
+          showResult(u.result);
+          // A quick model of this rocket for instant what-ifs here, and for the field with no signal.
+          try {
+            const model = await api('/api/quick', { body: { path: body.path, options: body.options, calibrated: body.calibrated, env: { ...weather, rodAngleDeg: body.rodAngleDeg } }, quiet: true });
+            const keys = store.get('quick.keys', []).filter((k) => k !== qkey); keys.push(qkey);
+            while (keys.length > 6) { try { localStorage.removeItem('arcsim.' + keys.shift()); } catch { /* */ } }
+            store.set('quick.keys', keys); store.set(qkey, model);
+            out.append(quickCard(model, { weather, targets, massG: body.massG ?? null, delays: motor && motor.delays, ballastG: u.result.withBallast ? u.result.ballastSolvedG - u.result.ballastMatchedG : 0 }));
+          } catch { /* the full answer is already on screen */ }
+        } else if (u.state === 'stopped') out.append(el('div', { class: 'ld-card' }, 'Stopped.'));
       });
       running = j.id;
-    } catch (e) { running = null; go.textContent = 'Check this flight'; prog.style.display = 'none'; }
+    } catch (e) { offline('The server could not be reached.'); }
   });
 
   const showResult = (r) => {
@@ -2806,6 +2826,46 @@ function launchDayTab() {
     go, prog, out);
 }
 
+/**
+ * Launch Day's quick card: this phone flies the rocket itself (quick.js) from a model the server sent once, so ballast,
+ * wind and delay answer instantly, and it still works at the field with no signal.
+ */
+function quickCard(model, o) {
+  const FT = 0.3048, t = o.targets;
+  const baseKg = o.massG ? o.massG / 1000 - model.launchMassKg : 0;
+  const num = (v, step) => { const i = el('input', { type: 'number', inputmode: 'decimal', step: String(step), class: 'ld-input' }); i.value = v; return i; };
+  const ballast = num(Math.round((o.ballastG || 0) * 10) / 10, 1), wind = num(o.weather.windAvg, 0.5), delaySel = el('select', { class: 'ld-input' });
+  delaySel.append(el('option', { value: '' }, model.deployAtApogee ? 'At apogee (as in the file)' : `As in the file (${model.deployDelayS === null ? '-' : model.deployDelayS.toFixed(1) + ' s'})`));
+  for (const d of o.delays || []) delaySel.append(el('option', { value: String(d) }, d + ' s'));
+  const outBox = el('div', { class: 'ld-grid' });
+  const stat = (label, val, sub) => el('div', { class: 'ld-stat' }, el('span', { class: 'ld-label' }, label), el('b', {}, val), sub ? el('span', { class: 'ld-hint' }, sub) : null);
+  const opts = () => ({ windAvg: +wind.value || 0, windDir: o.weather.windDir, tempC: o.weather.tempC, pressureMbar: o.weather.pressureMbar,
+    massDeltaKg: baseKg + (+ballast.value || 0) / 1000, ...(delaySel.value !== '' ? { delayS: +delaySel.value } : {}) });
+  const score = (r) => Math.abs(r.apogeeM / FT - t.apogeeFt) + 4 * Math.max(0, t.timeMinS - r.timeS, r.timeS - t.timeMaxS);
+  const run = () => {
+    const t0 = performance.now(), r = Quick.fly(model, opts()), ms = performance.now() - t0;
+    outBox.innerHTML = '';
+    outBox.append(stat('ARC score', score(r).toFixed(1)), stat('Apogee', `${(r.apogeeM / FT).toFixed(0)} ft`, `target ${t.apogeeFt}`),
+      stat('Flight time', `${r.timeS.toFixed(1)} s`, `${t.timeMinS}-${t.timeMaxS} s`), stat('Lands', r.driftM < 1 ? 'at the pad' : `${r.driftM.toFixed(0)} m ${compass(r.driftBearing)}`, `${r.landingSpeed.toFixed(1)} m/s`),
+      stat('Off the rail', `${r.railSpeed.toFixed(1)} m/s`), stat('Chute opens', `${r.deploySpeed.toFixed(1)} m/s`, `${r.deployS.toFixed(1)} s`));
+    note.textContent = `Flown on this ${o.offline ? 'phone (offline)' : 'device'} in ${ms.toFixed(0)} ms: one flight, no gusts. Within about 1.5% of OpenRocket on the ARC designs in calm to 6 m/s wind.`;
+  };
+  const solveB = el('button', { type: 'button', class: 'ld-btn' }, 'Ballast for the target');
+  solveB.addEventListener('click', () => {
+    const o2 = opts(); const dm = Quick.ballastFor(model, t.apogeeFt * FT, { ...o2, massDeltaKg: baseKg });
+    if (dm === null) { note.textContent = 'The target is out of reach with -150 to +300 g of ballast.'; return; }
+    ballast.value = (dm * 1000).toFixed(1); run();
+  });
+  [ballast, wind, delaySel].forEach((i) => i.addEventListener('input', run));
+  const note = el('div', { class: 'ld-hint' }, '');
+  const field = (label, input) => el('label', { class: 'ld-field' }, el('span', { class: 'ld-label' }, label), input);
+  const card = el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, o.offline ? `Offline estimate: ${o.offline}` : 'Try changes (instant)'),
+    el('div', { class: 'ld-hint' }, `${model.motor || 'Motor as in the file'}${model.calibration ? ', calibrated (' + model.calibration + ')' : ''}. Ballast is the change from the rocket as weighed.`),
+    el('div', { class: 'ld-row' }, field('Ballast change (g)', ballast), field('Wind (m/s)', wind), field('Delay', delaySel)), solveB, outBox, note);
+  run();
+  return card;
+}
+
 function compass(deg) {
   const n = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
   return n[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
@@ -2843,7 +2903,11 @@ function phoneShell() {
 
 let MainTabs = null;
 async function init() {
-  S.info = await api('/api/info');
+  // Offline at the field: the last /api/info this browser saw, so Launch Day can still open.
+  try { S.info = await api('/api/info', { quiet: true }); store.set('info.cache', S.info); }
+  catch (e) { S.info = store.get('info.cache', null); if (!S.info) throw e; S.offline = true; }
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  if (S.offline && !phoneMode()) { phoneShell(); return; }
   if (phoneMode()) { phoneShell(); return; }
   await library();
   menuBar();

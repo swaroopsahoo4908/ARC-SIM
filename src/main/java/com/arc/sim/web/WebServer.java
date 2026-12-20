@@ -684,6 +684,7 @@ public final class WebServer {
                         + (key == null ? "" : "<input type=\"hidden\" name=\"key\" value=\"" + key.replaceAll("[^A-Za-z0-9_-]", "") + "\">"),
                 "Your user ID keeps your rockets, runs and files apart from everyone else's. Use the same one next time to get them back.",
                 message, "Sign In");
+        ex.getResponseHeaders().set("X-ArcSim-Login", "1"); // the page's service worker must not keep this as the app
         send(ex, code, "text/html; charset=utf-8", html.getBytes(StandardCharsets.UTF_8), null);
     }
 
@@ -731,6 +732,8 @@ public final class WebServer {
                 "<label for=\"p\">Admin password:</label><input id=\"p\" type=\"password\" name=\"password\" autofocus autocomplete=\"current-password\" required>",
                 "This is the admin password set on the server (java -jar ArcSim.jar admin-password), not the visitors' password.",
                 message, "Sign In");
+        ex.getResponseHeaders().set("X-ArcSim-Login", "1"); // the page's service worker must not keep this as the app
+        ex.getResponseHeaders().set("X-ArcSim-Login", "1");
         send(ex, code, "text/html; charset=utf-8", html.getBytes(StandardCharsets.UTF_8), null);
     }
 
@@ -885,6 +888,13 @@ public final class WebServer {
             case "jobs" -> jobs(r);
             case "weather" -> weather(r);
             case "flightlog" -> flightLog(r);
+            case "quick" -> {
+                // The model a browser flies by itself (quick.js): one OpenRocket flight's tables.
+                Map<String, Object> b = r.json();
+                File ork = jobRocket(b, new StringBuilder());
+                SimRunner runner = new SimRunner(ork);
+                yield QuickModel.build(runner, envOf(Json.obj(b.get("env"))));
+            }
             case "config" -> config(r);
             // The page has no Log panel any more; visitors never get the app's log.
             case "log" -> {
