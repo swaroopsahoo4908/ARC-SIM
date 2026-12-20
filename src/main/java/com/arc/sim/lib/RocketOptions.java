@@ -28,6 +28,11 @@ public final class RocketOptions {
     public double delayS = Double.NaN;
     public String payloadPresetId;
     public String parachuteId;
+    /**
+     * The rocket's parachute (OpenRocket component id) that {@link #parachuteId} replaces: the one the engine holds
+     * fixed. Null means the main parachute ({@link RocketComponents#findMainParachute}). Not saved with the options.
+     */
+    public String parachuteTarget;
     public String cordId;
     public double cordLengthM = Double.NaN;
     /** Total ballast, kg, split over the ballast components in their current ratio; NaN keeps it. */
@@ -38,7 +43,7 @@ public final class RocketOptions {
 
     public boolean isEmpty() {
         return blank(motor) && Double.isNaN(delayS) && blank(payloadPresetId) && blank(parachuteId) && blank(cordId)
-                && Double.isNaN(ballastKg) && blank(printProfileId);
+                && Double.isNaN(cordLengthM) && Double.isNaN(ballastKg) && blank(printProfileId);
     }
 
     private static boolean blank(String s) {
@@ -51,7 +56,8 @@ public final class RocketOptions {
         else if (!Double.isNaN(delayS)) p.add("delay " + fmt(delayS) + " s");
         if (!blank(payloadPresetId)) p.add("payload " + payloadPresetId);
         if (!blank(parachuteId)) p.add("parachute " + parachuteId);
-        if (!blank(cordId)) p.add("cord " + cordId);
+        if (!blank(cordId)) p.add("cord " + cordId + (Double.isNaN(cordLengthM) ? "" : " " + fmt(cordLengthM) + " m"));
+        else if (!Double.isNaN(cordLengthM)) p.add("cord length " + fmt(cordLengthM) + " m");
         if (!Double.isNaN(ballastKg)) p.add(String.format(Locale.ROOT, "ballast %.1f g", ballastKg * 1000));
         if (!blank(printProfileId)) p.add("print " + printProfileId);
         return p.isEmpty() ? "as saved" : String.join(", ", p);
@@ -74,6 +80,7 @@ public final class RocketOptions {
         o.ballastKg = Double.isNaN(bg) ? Double.NaN : bg / 1000.0;
         o.printProfileId = emptyToNull(Json.str(m, "printProfile", null));
         o.printReplacesOverrides = Json.bool(m, "printReplacesOverrides", false);
+        o.parachuteTarget = emptyToNull(Json.str(m, "parachuteTarget", null));
         return o;
     }
 
@@ -142,27 +149,34 @@ public final class RocketOptions {
                     parent == null ? "?" : parent.getName()));
         }
 
+        Parachute target = targetParachute(rocket);
         if (!blank(parachuteId)) {
             ParachuteSpec spec = Library.get().parachute(parachuteId);
             if (spec == null) throw new IllegalArgumentException("No parachute '" + parachuteId + "' in the library.");
-            Parachute chute = RocketComponents.findMainParachute(rocket);
-            spec.applyTo(chute);
-            rep.add(String.format(Locale.ROOT, "Parachute: %s, Cd %s, %s", spec.label(),
-                    Double.isNaN(spec.cd) ? "auto" : spec.cd,
+            if (target == null) throw new IllegalArgumentException("The rocket has no parachute to replace.");
+            String was = target.getName();
+            spec.applyTo(target);
+            rep.add(String.format(Locale.ROOT, "Parachute: %s replaces %s, %.0f mm, Cd %s, %s", spec.label(), was,
+                    target.getDiameter() * 1000, Double.isNaN(spec.cd) ? "auto" : spec.cd,
                     spec.hasPublishedMass() ? String.format(Locale.ROOT, "%.1f g (published)", spec.massKg * 1000) : "mass computed"));
         }
 
-        if (!blank(cordId)) {
-            ShockCordSpec spec = Library.get().cord(cordId);
-            if (spec == null) throw new IllegalArgumentException("No shock cord '" + cordId + "' in the library.");
-            ShockCord cord = findFirst(rocket, ShockCord.class);
+        if (!blank(cordId) || !Double.isNaN(cordLengthM)) {
+            ShockCordSpec spec = blank(cordId) ? null : Library.get().cord(cordId);
+            if (!blank(cordId) && spec == null) throw new IllegalArgumentException("No shock cord '" + cordId + "' in the library.");
+            ShockCord cord = RocketComponents.findShockCordFor(rocket, target);
             if (cord == null) {
+                if (target == null) throw new IllegalArgumentException("The rocket has no parachute to tie a shock cord to.");
                 cord = new ShockCord();
-                RocketComponent host = RocketComponents.findMainParachute(rocket).getParent();
-                host.addChild(cord);
+                target.getParent().addChild(cord);
             }
-            spec.applyTo(cord, cordLengthM);
-            rep.add(String.format(Locale.ROOT, "Shock cord: %s, %.2f m", spec.name, cord.getCordLength()));
+            if (spec != null) {
+                spec.applyTo(cord, cordLengthM);
+            } else if (cordLengthM > 0) {
+                cord.setCordLength(cordLengthM); // a length on its own: the file's cord, longer or shorter
+            }
+            rep.add(String.format(Locale.ROOT, "Shock cord: %s, %.2f m%s", spec != null ? spec.name : cord.getName(), cord.getCordLength(),
+                    target != null && cord.getParent() == target.getParent() ? "" : " (not beside the parachute)"));
         }
 
         if (!Double.isNaN(ballastKg)) {
@@ -177,6 +191,39 @@ public final class RocketOptions {
             rep.lines.addAll(applyPrintProfile(rocket, prof, printReplacesOverrides));
         }
         return rep;
+    }
+
+    /**
+     * One line on the recovery the rocket flies with, after any options: the main (or target) parachute and its
+     * shock cord. Inspect Rocket shows it so what's set and what's simulated can be compared at a glance.
+     */
+    public static String recoverySummary(Rocket rocket, Parachute chute) {
+        if (chute == null) {
+            try {
+                chute = RocketComponents.findMainParachute(rocket);
+            } catch (IllegalStateException e) {
+                return "No parachute in this rocket.";
+            }
+        }
+        ShockCord cord = RocketComponents.findShockCordFor(rocket, chute);
+        double cd = chute.getCD();
+        return String.format(Locale.ROOT, "Flies with: %s, %.0f mm (%.1f in), Cd %.2f%s, %.1f g; %s", chute.getName(),
+                chute.getDiameter() * 1000, chute.getDiameter() / 0.0254, cd, chute.isCDAutomatic() ? " auto" : "",
+                chute.getComponentMass() * 1000,
+                cord == null ? "no shock cord" : String.format(Locale.ROOT, "%s, %.2f m, %.1f g", cord.getName(), cord.getCordLength(),
+                        cord.getComponentMass() * 1000));
+    }
+
+    /** The parachute the options act on: {@link #parachuteTarget} if it's in the rocket, else the main one. */
+    Parachute targetParachute(Rocket rocket) {
+        if (!blank(parachuteTarget)) {
+            for (RocketComponent c : rocket) if (c instanceof Parachute p && p.getID().toString().equals(parachuteTarget)) return p;
+        }
+        try {
+            return RocketComponents.findMainParachute(rocket);
+        } catch (IllegalStateException e) {
+            return null;
+        }
     }
 
     /**

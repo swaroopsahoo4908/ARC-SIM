@@ -1136,29 +1136,41 @@ function multiSiteSelector() {
   return box;
 }
 
-/** Inspect Rocket: fills the ballast / parachute / fin set combos and the preview. */
-function inspector(field, preview, engineName) {
+/**
+ * Inspect Rocket: fills the ballast / parachute / fin set combos and the preview, with the rocket options applied,
+ * so the parachute and shock cord listed are the ones the engine will fly. Changing an option re-inspects.
+ */
+function inspector(field, preview, engineName, opts) {
   const ballast = W.combo([], ''), chute = W.combo([], ''), fins = W.combo([], '');
   [ballast, chute, fins].forEach((c) => { c.setEnabled(false); c.style.width = '100%'; });
+  const recovery = el('div', { class: 'hintline' }, '');
   const state = { inspected: null };
-  const button = W.button('Inspect Rocket', async () => {
+  const inspect = async (quietly) => {
     const path = field.value.trim();
-    if (!path) return D.message('Missing input', 'Please choose a rocket .ork file.', 'warn');
+    if (!path) { if (!quietly) D.message('Missing input', 'Please choose a rocket .ork file.', 'warn'); return; }
+    const keep = state.inspected === path ? { b: ballast.value, c: chute.value, f: fins.value } : null;
     let r;
-    try { r = await api('/api/inspect', { body: { path, view: preview.id }, quiet: true }); } catch (e) { return D.message('Error', 'Could not inspect rocket: ' + e.message, 'err'); }
+    try { r = await api('/api/inspect', { body: { path, view: preview.id, options: opts ? opts.read() : {} }, quiet: true }); } catch (e) { if (!quietly) D.message('Error', 'Could not inspect rocket: ' + e.message, 'err'); return; }
     preview.refresh();
-    ballast.setItems(r.masses.map((x) => ({ value: x.id, label: x.label })), r.ballast);
-    chute.setItems(r.parachutes.map((x) => ({ value: x.id, label: x.label })), r.parachute);
-    fins.setItems(r.fins.map((x) => ({ value: x.id, label: x.label })), r.finSet);
+    ballast.setItems(r.masses.map((x) => ({ value: x.id, label: x.label })), keep ? keep.b : r.ballast);
+    chute.setItems(r.parachutes.map((x) => ({ value: x.id, label: x.label })), keep ? keep.c : r.parachute);
+    fins.setItems(r.fins.map((x) => ({ value: x.id, label: x.label })), keep ? keep.f : r.finSet);
     ballast.setEnabled(r.masses.length > 0); chute.setEnabled(r.parachutes.length > 0); fins.setEnabled(r.fins.length > 0);
+    recovery.textContent = (r.optionsError ? 'Rocket options: ' + r.optionsError + ' ' : '') + (r.recovery || '');
+    recovery.style.color = r.optionsError ? '#b01c2e' : '';
+    const again = state.inspected === path;
     state.inspected = path;
+    if (quietly && again) return;
     logLine(engineName === 2
       ? `Inspected ${r.file}: found ${r.masses.length} mass component(s), ${r.parachutes.length} parachute(s), ${r.fins.length} trapezoidal fin set(s). Defaults pre-selected -- override any of them below if the guess is wrong.`
       : `Inspected ${r.file}: found ${r.masses.length} mass component(s), ${r.parachutes.length} parachute(s), ${r.fins.length} trapezoidal fin set(s).`);
     if (!r.fins.length) logLine(engineName === 2 ? "WARNING: no trapezoidal fin sets found -- Engine 2 needs one to drive fin height/sweep. If your fins are a different shape (freeform/elliptical), this engine can't solve fin geometry for this rocket."
       : 'WARNING: no trapezoidal fin sets found -- Engine 3 needs one, same as Engine 2.');
-  });
-  return { button, ballast, chute, fins, state,
+  };
+  const button = W.button('Inspect Rocket', () => inspect(false));
+  // A rocket option changed after inspecting: list the components again as they'll now fly.
+  if (opts) { let t = null; opts.addEventListener('change', () => { if (!state.inspected) return; clearTimeout(t); t = setTimeout(() => inspect(true), 300); }); }
+  return { button, ballast, chute, fins, state, recovery,
     selection: () => ({ ballast: ballast.value || null, parachute: chute.value || null, finSet: fins.value || null }) };
 }
 
@@ -1183,7 +1195,7 @@ function engine2Tab() {
   const outDir = P.text('engine2.outDir', W.tf(0, ''));
   const big = W.button('Big rocket? Use larger bounds', () => { maxBallast.setValue(25); maxFin.setValue(1.2); });
   const opts = rocketOptions('engine2');
-  const ins = inspector(ork, preview, 2);
+  const ins = inspector(ork, preview, 2, opts);
 
   const rf = W.form();
   rf.row('Rocket (.ork) file:', fileRow(ork, 'ork'));
@@ -1192,6 +1204,7 @@ function engine2Tab() {
   rf.row('Ballast component:', ins.ballast);
   rf.row('Parachute (held fixed):', ins.chute);
   rf.row('Fin set to solve:', ins.fins);
+  rf.row('', ins.recovery);
   const tf = W.form();
   tf.row('Target apogee (m):', targetApogee); tf.row('Target flight time min (s):', tMin); tf.row('Target flight time max (s):', tMax); tf.row('Launch site:', site);
   const ef = W.form();
@@ -1297,12 +1310,13 @@ function engine3Tab() {
 
   const ork = P.text('engine4.orkFile', W.tf(0, ''));
   const preview = Previews.make(160, false);
-  const ins = inspector(ork, preview, 3);
+  const ins = inspector(ork, preview, 3, opts);
   const rf = W.form();
   rf.row('Rocket (.ork) file:', fileRow(ork, 'ork'));
   rf.row('', opts);
   rf.row('', el('div', {}, ins.button));
   rf.row('Ballast component:', ins.ballast); rf.row('Parachute (held fixed):', ins.chute); rf.row('Fin set to solve:', ins.fins);
+  rf.row('', ins.recovery);
   const sp = (key, v, mn, mx, st, dec) => { const s = P.spin('engine4.' + key, W.spin(v, mn, mx, st, { decimals: dec })); s.style.width = '100%'; return s; };
   const targetApogee = sp('targetApogee', 243.84, 0, 100000, 1), tMin = sp('targetTimeMin', 37.5, 0, 600, 0.5), tMax = sp('targetTimeMax', 39.5, 0, 600, 0.5);
   const tf = W.form();

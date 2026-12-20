@@ -55,18 +55,11 @@ public class RocketInspector {
         }
     }
 
+    /** Same rule as {@link RocketComponents#findMainParachute}: the largest, the first of equals. */
     public static Parachute suggestMainParachuteDefault(List<Item<Parachute>> parachutes) {
         Parachute best = null;
-        double bestDia = -1;
         for (Item<Parachute> p : parachutes) {
-            try {
-                double dia = p.component.getDiameter();
-                if (dia > bestDia) {
-                    bestDia = dia;
-                    best = p.component;
-                }
-            } catch (Exception ignored) {
-            }
+            if (best == null || p.component.getDiameter() > best.getDiameter() + 1e-9) best = p.component;
         }
         return best;
     }

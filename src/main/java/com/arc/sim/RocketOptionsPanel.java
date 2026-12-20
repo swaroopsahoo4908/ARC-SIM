@@ -169,9 +169,25 @@ public class RocketOptionsPanel extends JPanel {
         return d == Math.rint(d) ? String.valueOf((long) d) : String.format(Locale.ROOT, "%.2f", d);
     }
 
+    private final List<Runnable> changeListeners = new ArrayList<>();
+    private javax.swing.Timer changeTimer;
+
+    /** Called (on the event thread, after typing pauses) whenever an option changes, e.g. to inspect again. */
+    public void addChangeListener(Runnable r) {
+        changeListeners.add(r);
+    }
+
     private void persist() {
         AppConfig cfg = AppConfig.get();
         cfg.setField(prefix + ".options", com.arc.sim.lib.Json.write(options().toJson()));
+        if (changeListeners.isEmpty()) return;
+        if (changeTimer == null) {
+            changeTimer = new javax.swing.Timer(400, e -> {
+                for (Runnable r : changeListeners) r.run();
+            });
+            changeTimer.setRepeats(false);
+        }
+        changeTimer.restart();
     }
 
     private void restore() {

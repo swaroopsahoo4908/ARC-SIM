@@ -3,6 +3,7 @@ package com.arc.sim;
 import info.openrocket.core.rocketcomponent.BodyTube;
 import info.openrocket.core.rocketcomponent.MassComponent;
 import info.openrocket.core.rocketcomponent.Parachute;
+import info.openrocket.core.rocketcomponent.ShockCord;
 import info.openrocket.core.rocketcomponent.Rocket;
 import info.openrocket.core.rocketcomponent.RocketComponent;
 
@@ -43,9 +44,25 @@ public class RocketComponents {
         return ballast;
     }
 
+    /**
+     * The main parachute: the largest by diameter (the first of equals). Rocket options, the engines and Inspect
+     * Rocket all use this same rule, so the parachute an option replaces is the one the solver holds fixed.
+     */
     public static Parachute findMainParachute(Rocket rocket) {
-        return findFirst(rocket, Parachute.class)
-                .orElseThrow(() -> new IllegalStateException("No Parachute component found anywhere in the rocket."));
+        Parachute best = null;
+        for (RocketComponent c : rocket) {
+            if (c instanceof Parachute p && (best == null || p.getDiameter() > best.getDiameter() + 1e-9)) best = p;
+        }
+        if (best == null) throw new IllegalStateException("No Parachute component found anywhere in the rocket.");
+        return best;
+    }
+
+    /** The shock cord that goes with {@code chute}: one beside it (same parent) if any, else the first in the rocket. */
+    public static ShockCord findShockCordFor(Rocket rocket, Parachute chute) {
+        if (chute != null && chute.getParent() != null) {
+            for (RocketComponent c : chute.getParent().getChildren()) if (c instanceof ShockCord sc) return sc;
+        }
+        return findFirst(rocket, ShockCord.class).orElse(null);
     }
 
     public static info.openrocket.core.rocketcomponent.TrapezoidFinSet findFinSet(Rocket rocket) {

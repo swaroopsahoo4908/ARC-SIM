@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+- The parachute and shock cord set in Rocket options are now the ones shown and the ones held fixed. Inspect Rocket (window and browser) applies the options first, so the "Parachute (held fixed)" list shows the options' chute (e.g. Estes Rip Stop Nylon 18, 0.457 m) instead of the file's, and a new "Flies with" line gives the parachute, Cd, mass and shock cord the run will use. Changing an option re-inspects and keeps your picks.
+- A parachute option replaces the parachute picked as held fixed, or the main one (largest), everywhere. Before, it replaced the first parachute in the file, which could be a drogue while the engines held the main.
+- A shock cord option changes the cord beside that parachute, and a cord length on its own (no cord picked) now takes effect; before it was ignored.
+- `RecoveryOptionsTest` (5), `WebInspectOptionsTest` (2).
+
 ### Changed
 - Engine 1 is off the website for everyone, the host included (tab, `/api/jobs/sweep`, `/api/jobs/preview`, `/api/gridconfig`, sweep reports): it runs in the Arc-Sim app only.
 - The Compare Motors job is its own kind (`motors`) instead of borrowing Engine 2's.

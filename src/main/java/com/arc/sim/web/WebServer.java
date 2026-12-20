@@ -1700,7 +1700,11 @@ public final class WebServer {
                 ork = copy;
             }
         }
-        File out = RocketOptions.fromJson(Json.obj(b.get("options"))).prepare(ork, null, log);
+        RocketOptions opts = RocketOptions.fromJson(Json.obj(b.get("options")));
+        // The parachute picked as "held fixed" is the one a parachute option replaces.
+        String held = Json.str(Json.obj(b.get("selection")), "parachute", "");
+        if (!held.isBlank()) opts.parachuteTarget = held;
+        File out = opts.prepare(ork, null, log);
         if (!Json.bool(b, "calibrated", true) && FlightCal.find(out) != null) {
             // Fly it as drawn: a copy without the calibration beside it.
             File dir = REMOTE.get() ? new File(userRoot(), "Browser") : new File(new File(appDir, "OpenRocket"), "Prepared");
@@ -2444,6 +2448,17 @@ public final class WebServer {
         if (!ork.isFile()) throw new HttpError(404, "File not found: " + Json.str(b, "path", ""));
         SimRunner runner = new SimRunner(ork);
         Rocket rocket = runner.getDocument().getRocket();
+        // Show the rocket as it will fly: the rocket options applied (in memory; the file isn't touched). Component
+        // ids don't change, so what's picked here is found again in the prepared copy a job runs on.
+        RocketOptions opts = RocketOptions.fromJson(Json.obj(b.get("options")));
+        List<String> applied;
+        String optionsError = null;
+        try {
+            applied = opts.isEmpty() ? List.of() : opts.applyTo(runner.getDocument()).lines;
+        } catch (IllegalArgumentException e) {
+            applied = List.of();
+            optionsError = e.getMessage();
+        }
         String view = Json.str(b, "view", "");
         if (!view.isEmpty()) Views.setGeometry(view, false, RocketGeometryExtractor.extract(rocket), ork.getName());
         List<RocketInspector.Item<MassComponent>> masses = RocketInspector.listMassComponents(rocket);
@@ -2452,7 +2467,8 @@ public final class WebServer {
         return Json.map("file", ork.getName(), "masses", items(masses), "parachutes", items(chutes), "fins", items(fins),
                 "ballast", idOf(RocketInspector.suggestBallastDefault(rocket)),
                 "parachute", idOf(RocketInspector.suggestMainParachuteDefault(chutes)),
-                "finSet", idOf(RocketInspector.suggestFinSetDefault(fins)));
+                "finSet", idOf(RocketInspector.suggestFinSetDefault(fins)), "applied", applied, "optionsError", optionsError,
+                "recovery", RocketOptions.recoverySummary(rocket, RocketInspector.suggestMainParachuteDefault(chutes)));
     }
 
     private static <T extends RocketComponent> List<Object> items(List<RocketInspector.Item<T>> list) {

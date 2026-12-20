@@ -513,52 +513,37 @@ public class ArcSimGui extends JFrame {
 
         final SimRunner[] inspectedRunner = new SimRunner[1];
 
-        inspectButton.addActionListener(e -> {
-            File ork = requireFile(orkField, "rocket .ork file");
-            if (ork == null) return;
+        final RocketOptionsPanel[] e2opts = new RocketOptionsPanel[1];
+        final boolean[] inspectedPlain = new boolean[1];
+        final JLabel recoveryLabel = new JLabel(" ");
+        Runnable[] reinspect = new Runnable[1];
+        java.util.function.Consumer<Boolean> doInspect = quiet -> {
+            File ork = quiet ? new File(orkField.getText().trim()) : requireFile(orkField, "rocket .ork file");
+            if (ork == null || !ork.isFile()) return;
             try {
-                SimRunner runner = new SimRunner(ork);
-                inspectedRunner[0] = runner;
-                info.openrocket.core.rocketcomponent.Rocket rocket = runner.getDocument().getRocket();
-
-                previewPanel.setGeometry(RocketGeometryExtractor.extract(rocket), ork.getName());
-
-                List<RocketInspector.Item<MassComponent>> masses = RocketInspector.listMassComponents(rocket);
-                List<RocketInspector.Item<Parachute>> chutes = RocketInspector.listParachutes(rocket);
-                List<RocketInspector.Item<TrapezoidFinSet>> fins = RocketInspector.listTrapezoidFinSets(rocket);
-
-                ballastCombo.setModel(new DefaultComboBoxModel<>(masses.toArray(new RocketInspector.Item[0])));
-                parachuteCombo.setModel(new DefaultComboBoxModel<>(chutes.toArray(new RocketInspector.Item[0])));
-                finSetCombo.setModel(new DefaultComboBoxModel<>(fins.toArray(new RocketInspector.Item[0])));
-
-                selectMatching(ballastCombo, RocketInspector.suggestBallastDefault(rocket));
-                selectMatching(parachuteCombo, RocketInspector.suggestMainParachuteDefault(chutes));
-                selectMatching(finSetCombo, RocketInspector.suggestFinSetDefault(fins));
-
-                ballastCombo.setEnabled(!masses.isEmpty());
-                parachuteCombo.setEnabled(!chutes.isEmpty());
-                finSetCombo.setEnabled(!fins.isEmpty());
-
-                appendLog(String.format("Inspected %s: found %d mass component(s), %d parachute(s), %d trapezoidal fin set(s). " +
-                        "Defaults pre-selected -- override any of them below if the guess is wrong.%n",
-                        ork.getName(), masses.size(), chutes.size(), fins.size()));
-                if (fins.isEmpty()) {
-                    appendLog("WARNING: no trapezoidal fin sets found -- Engine 2 needs one to drive fin height/sweep. " +
-                            "If your fins are a different shape (freeform/elliptical), this engine can't solve fin geometry for this rocket.\n");
-                }
+                RocketOptionsPanel opts = e2opts[0];
+                inspectedPlain[0] = opts == null || opts.options().isEmpty();
+                inspectedRunner[0] = inspectInto(ork, opts, previewPanel, ballastCombo, parachuteCombo, finSetCombo, recoveryLabel, quiet, 2);
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, "Could not inspect rocket: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+                if (!quiet) JOptionPane.showMessageDialog(this, "Could not inspect rocket: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
             }
-        });
+        };
+        reinspect[0] = () -> {
+            if (inspectedRunner[0] != null) doInspect.accept(true);
+        };
+        inspectButton.addActionListener(e -> doInspect.accept(false));
 
         FormBuilder rocketForm = new FormBuilder();
         rocketForm.addFileRow("Rocket (.ork) file:", orkField, true, "OpenRocket files (*.ork)", "ork");
         RocketOptionsPanel rocketOptions = newOptionsPanel("engine2");
+        e2opts[0] = rocketOptions;
+        rocketOptions.addChangeListener(() -> reinspect[0].run());
         rocketForm.addRow("", rocketOptions);
         rocketForm.addRow("", inspectButton);
         rocketForm.addRow("Ballast component:", ballastCombo);
         rocketForm.addRow("Parachute (held fixed):", parachuteCombo);
         rocketForm.addRow("Fin set to solve:", finSetCombo);
+        rocketForm.addRow("", recoveryLabel);
 
         FormBuilder targetForm = new FormBuilder();
         targetForm.addRow("Target apogee (m):", targetApogee);
@@ -621,9 +606,11 @@ public class ArcSimGui extends JFrame {
 
             leaderboardPanel.clear();
             runJob("Engine 2: Design Solver", listener -> {
-                File runOrk = prepareRocket(rocketOptions, ork);
-                SimRunner runRunner = runOrk.equals(ork) ? runner : new SimRunner(runOrk);
-                DesignSolver.ComponentSelection runSel = runOrk.equals(ork) ? selection
+                File runOrk = prepareRocket(rocketOptions, ork, selection.parachute);
+                // The inspected rocket has the options applied in memory; reuse it only when it's exactly the file.
+                boolean reuse = runOrk.equals(ork) && inspectedPlain[0];
+                SimRunner runRunner = reuse ? runner : new SimRunner(runOrk);
+                DesignSolver.ComponentSelection runSel = reuse ? selection
                         : RocketOptionsPanel.remap(selection, runRunner.getDocument().getRocket());
                 boolean useCad = MeshSource.useCad();
                 DesignSolver.Result solved = DesignSolver.run(
@@ -916,41 +903,24 @@ public class ArcSimGui extends JFrame {
 
         final SimRunner[] inspectedRunner = new SimRunner[1];
 
-        inspectButton.addActionListener(e -> {
-            File ork = requireFile(orkField, "rocket .ork file");
-            if (ork == null) return;
+        final boolean[] inspectedPlain = new boolean[1];
+        final JLabel recoveryLabel = new JLabel(" ");
+        Runnable[] reinspect = new Runnable[1];
+        java.util.function.Consumer<Boolean> doInspect = quiet -> {
+            File ork = quiet ? new File(orkField.getText().trim()) : requireFile(orkField, "rocket .ork file");
+            if (ork == null || !ork.isFile()) return;
             try {
-                SimRunner runner = new SimRunner(ork);
-                inspectedRunner[0] = runner;
-                info.openrocket.core.rocketcomponent.Rocket rocket = runner.getDocument().getRocket();
-
-                previewPanel.setGeometry(RocketGeometryExtractor.extract(rocket), ork.getName());
-
-                List<RocketInspector.Item<MassComponent>> masses = RocketInspector.listMassComponents(rocket);
-                List<RocketInspector.Item<Parachute>> chutes = RocketInspector.listParachutes(rocket);
-                List<RocketInspector.Item<TrapezoidFinSet>> fins = RocketInspector.listTrapezoidFinSets(rocket);
-
-                ballastCombo.setModel(new DefaultComboBoxModel<>(masses.toArray(new RocketInspector.Item[0])));
-                parachuteCombo.setModel(new DefaultComboBoxModel<>(chutes.toArray(new RocketInspector.Item[0])));
-                finSetCombo.setModel(new DefaultComboBoxModel<>(fins.toArray(new RocketInspector.Item[0])));
-
-                selectMatching(ballastCombo, RocketInspector.suggestBallastDefault(rocket));
-                selectMatching(parachuteCombo, RocketInspector.suggestMainParachuteDefault(chutes));
-                selectMatching(finSetCombo, RocketInspector.suggestFinSetDefault(fins));
-
-                ballastCombo.setEnabled(!masses.isEmpty());
-                parachuteCombo.setEnabled(!chutes.isEmpty());
-                finSetCombo.setEnabled(!fins.isEmpty());
-
-                appendLog(String.format("Inspected %s: found %d mass component(s), %d parachute(s), %d trapezoidal fin set(s).%n",
-                        ork.getName(), masses.size(), chutes.size(), fins.size()));
-                if (fins.isEmpty()) {
-                    appendLog("WARNING: no trapezoidal fin sets found -- Engine 3 needs one, same as Engine 2.\n");
-                }
+                RocketOptionsPanel opts = rocketOptions3;
+                inspectedPlain[0] = opts == null || opts.options().isEmpty();
+                inspectedRunner[0] = inspectInto(ork, opts, previewPanel, ballastCombo, parachuteCombo, finSetCombo, recoveryLabel, quiet, 3);
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, "Could not inspect rocket: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+                if (!quiet) JOptionPane.showMessageDialog(this, "Could not inspect rocket: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
             }
-        });
+        };
+        reinspect[0] = () -> {
+            if (inspectedRunner[0] != null) doInspect.accept(true);
+        };
+        inspectButton.addActionListener(e -> doInspect.accept(false));
 
         FormBuilder rocketForm = new FormBuilder();
         rocketForm.addFileRow("Rocket (.ork) file:", orkField, true, "OpenRocket files (*.ork)", "ork");
@@ -959,6 +929,8 @@ public class ArcSimGui extends JFrame {
         rocketForm.addRow("Ballast component:", ballastCombo);
         rocketForm.addRow("Parachute (held fixed):", parachuteCombo);
         rocketForm.addRow("Fin set to solve:", finSetCombo);
+        rocketForm.addRow("", recoveryLabel);
+        rocketOptions3.addChangeListener(() -> reinspect[0].run());
 
         JSpinner targetApogee = new JSpinner(new SpinnerNumberModel(243.84, 0.0, 100000.0, 1.0));
         JSpinner targetTimeMin = new JSpinner(new SpinnerNumberModel(37.5, 0.0, 600.0, 0.5));
@@ -1092,9 +1064,11 @@ public class ArcSimGui extends JFrame {
                     });
                 };
                 try {
-                    File runOrk = prepareRocket(rocketOptions3, ork);
-                    SimRunner runRunner = runOrk.equals(ork) ? runner : new SimRunner(runOrk);
-                    DesignSolver.ComponentSelection runSel = runOrk.equals(ork) ? selection
+                    File runOrk = prepareRocket(rocketOptions3, ork, selection.parachute);
+                    // The inspected rocket has the options applied in memory; reuse it only when it's exactly the file.
+                    boolean reuse = runOrk.equals(ork) && inspectedPlain[0];
+                    SimRunner runRunner = reuse ? runner : new SimRunner(runOrk);
+                    DesignSolver.ComponentSelection runSel = reuse ? selection
                             : RocketOptionsPanel.remap(selection, runRunner.getDocument().getRocket());
                     WeatherDrivenDesign.Result result = WeatherDrivenDesign.run(
                             runRunner, runOrk, effective, windStdDevMs, turbulencePct,
@@ -1142,6 +1116,81 @@ public class ArcSimGui extends JFrame {
         bottomRow.add(buttonRow(runButton, reportButton), BorderLayout.SOUTH);
         panel.add(bottomRow, BorderLayout.SOUTH);
         return withPadding(panel);
+    }
+
+    /**
+     * Inspect Rocket for Engines 2 and 3: loads the rocket, applies the tab's rocket options in memory (the file isn't
+     * touched) so the components listed are the ones that will fly, fills the combos and the "Flies with" line. When
+     * re-inspecting after an option changed ({@code quiet}), the picks are kept by component id, which the options
+     * don't change.
+     */
+    @SuppressWarnings("unchecked")
+    private SimRunner inspectInto(File ork, RocketOptionsPanel opts, RocketPreviewPanel previewPanel,
+                                  JComboBox<RocketInspector.Item<MassComponent>> ballastCombo,
+                                  JComboBox<RocketInspector.Item<Parachute>> parachuteCombo,
+                                  JComboBox<RocketInspector.Item<TrapezoidFinSet>> finSetCombo,
+                                  JLabel recovery, boolean quiet, int engine) throws Exception {
+        java.util.UUID keepB = quiet ? idOfItem(ballastCombo) : null, keepC = quiet ? idOfItem(parachuteCombo) : null,
+                keepF = quiet ? idOfItem(finSetCombo) : null;
+        SimRunner runner = new SimRunner(ork);
+        info.openrocket.core.rocketcomponent.Rocket rocket = runner.getDocument().getRocket();
+        com.arc.sim.lib.RocketOptions o = opts == null ? new com.arc.sim.lib.RocketOptions() : opts.options();
+        if (keepC != null) o.parachuteTarget = keepC.toString();
+        String optionsError = null;
+        if (!o.isEmpty()) {
+            try {
+                o.applyTo(runner.getDocument());
+            } catch (IllegalArgumentException ex) {
+                optionsError = ex.getMessage();
+            }
+        }
+        previewPanel.setGeometry(RocketGeometryExtractor.extract(rocket), ork.getName());
+
+        List<RocketInspector.Item<MassComponent>> masses = RocketInspector.listMassComponents(rocket);
+        List<RocketInspector.Item<Parachute>> chutes = RocketInspector.listParachutes(rocket);
+        List<RocketInspector.Item<TrapezoidFinSet>> fins = RocketInspector.listTrapezoidFinSets(rocket);
+        ballastCombo.setModel(new DefaultComboBoxModel<>(masses.toArray(new RocketInspector.Item[0])));
+        parachuteCombo.setModel(new DefaultComboBoxModel<>(chutes.toArray(new RocketInspector.Item[0])));
+        finSetCombo.setModel(new DefaultComboBoxModel<>(fins.toArray(new RocketInspector.Item[0])));
+        if (!selectById(ballastCombo, keepB)) selectMatching(ballastCombo, RocketInspector.suggestBallastDefault(rocket));
+        if (!selectById(parachuteCombo, keepC)) selectMatching(parachuteCombo, RocketInspector.suggestMainParachuteDefault(chutes));
+        if (!selectById(finSetCombo, keepF)) selectMatching(finSetCombo, RocketInspector.suggestFinSetDefault(fins));
+        ballastCombo.setEnabled(!masses.isEmpty());
+        parachuteCombo.setEnabled(!chutes.isEmpty());
+        finSetCombo.setEnabled(!fins.isEmpty());
+
+        RocketInspector.Item<Parachute> held = (RocketInspector.Item<Parachute>) parachuteCombo.getSelectedItem();
+        String line = com.arc.sim.lib.RocketOptions.recoverySummary(rocket, held == null ? null : held.component);
+        recovery.setText("<html><small>" + (optionsError == null ? "" : "<font color='#b01c2e'>Rocket options: "
+                + optionsError.replace("<", "&lt;") + "</font><br>") + line.replace("<", "&lt;") + "</small></html>");
+        if (!quiet) {
+            appendLog(String.format("Inspected %s: found %d mass component(s), %d parachute(s), %d trapezoidal fin set(s).%s%n",
+                    ork.getName(), masses.size(), chutes.size(), fins.size(),
+                    engine == 2 ? " Defaults pre-selected -- override any of them below if the guess is wrong." : ""));
+            if (!o.isEmpty()) appendLog("  With the rocket options (" + o.describe() + "). " + line + "\n");
+            if (fins.isEmpty()) {
+                appendLog(engine == 2 ? "WARNING: no trapezoidal fin sets found -- Engine 2 needs one to drive fin height/sweep. "
+                        + "If your fins are a different shape (freeform/elliptical), this engine can't solve fin geometry for this rocket.\n"
+                        : "WARNING: no trapezoidal fin sets found -- Engine 3 needs one, same as Engine 2.\n");
+            }
+        }
+        return runner;
+    }
+
+    private static <T extends info.openrocket.core.rocketcomponent.RocketComponent> java.util.UUID idOfItem(JComboBox<RocketInspector.Item<T>> combo) {
+        Object o = combo.getSelectedItem();
+        return o instanceof RocketInspector.Item<?> it && it.component instanceof info.openrocket.core.rocketcomponent.RocketComponent c ? c.getID() : null;
+    }
+
+    private static <T extends info.openrocket.core.rocketcomponent.RocketComponent> boolean selectById(JComboBox<RocketInspector.Item<T>> combo, java.util.UUID id) {
+        if (id == null) return false;
+        for (int i = 0; i < combo.getModel().getSize(); i++) {
+            if (combo.getModel().getElementAt(i).component.getID().equals(id)) {
+                combo.setSelectedIndex(i);
+                return true;
+            }
+        }
+        return false;
     }
 
     @SuppressWarnings("unchecked")
@@ -1663,8 +1712,15 @@ public class ArcSimGui extends JFrame {
 
     /** Applies the tab's rocket options to a copy of {@code ork} (or returns {@code ork} if none are set). */
     private File prepareRocket(RocketOptionsPanel panel, File ork) throws Exception {
+        return prepareRocket(panel, ork, null);
+    }
+
+    /** As above; a parachute option replaces {@code heldChute} (the one picked as held fixed), else the main one. */
+    private File prepareRocket(RocketOptionsPanel panel, File ork, Parachute heldChute) throws Exception {
         StringBuilder sb = new StringBuilder();
-        File f = panel.options().prepare(ork, null, sb);
+        com.arc.sim.lib.RocketOptions o = panel.options();
+        if (heldChute != null) o.parachuteTarget = heldChute.getID().toString();
+        File f = o.prepare(ork, null, sb);
         if (sb.length() > 0) appendLog(sb.toString());
         return f;
     }
