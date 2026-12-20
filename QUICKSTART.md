@@ -104,6 +104,8 @@ To keep the site up with the Mac off, run it on a server instead: `java -jar Arc
 
 Open the site on your phone: it shows *Launch Day*. Pick the rocket and motor, type its weighed mass, tap *Here (use GPS)* and *Pull weather here*, then *Check this flight*. It tells you how much ballast to add or take out for 800 ft, the ARC score to expect (+/-), where it will land, and a go / no-go list.
 
+After a flight, open *Flight Logs*, pick the rocket, motor and weighed mass, that day's weather and your altimeter's CSV, and press *Fit Drag + Parachute*. Saving it calibrates the rocket for every engine and for Launch Day.
+
 ## 8. Settings
 
 Want to add or change the weather API key later? Use *File > Preferences* at any time — no restart needed.

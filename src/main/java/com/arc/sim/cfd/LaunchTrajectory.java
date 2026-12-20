@@ -158,6 +158,7 @@ public final class LaunchTrajectory {
     /** Runs OpenRocket's first simulation of the design at the given conditions. */
     public static LaunchTrajectory simulate(File ork, EnvironmentPoint env) throws Exception {
         SimRunner r = new SimRunner(ork);
+        r.setCalibration(null); // CFD checks OpenRocket's own drag
         SimRunner.FlightResult fr = r.run(env);
         if (!fr.ok) throw new IllegalStateException("OpenRocket simulation failed: " + fr.error);
         Simulation sim = r.getDocument().getSimulation(0);

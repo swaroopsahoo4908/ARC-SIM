@@ -812,7 +812,7 @@ public final class WebServer {
     private static final List<String> REMOTE_ROOTS = List.of("OpenRocket", "motors");
 
     /** File types a remote visitor may upload. No programs, scripts, launchers or settings. */
-    private static final Set<String> REMOTE_UPLOAD_TYPES = Set.of("ork", "eng", "rse", "csv", "parquet", "xlsx", "rkt");
+    private static final Set<String> REMOTE_UPLOAD_TYPES = Set.of("ork", "eng", "rse", "csv", "txt", "parquet", "xlsx", "rkt");
 
     /**
      * Resolves a path relative to the app folder and refuses anything outside it. For remote visitors the reachable
@@ -883,6 +883,7 @@ public final class WebServer {
             case "library" -> library(r);
             case "jobs" -> jobs(r);
             case "weather" -> weather(r);
+            case "flightlog" -> flightLog(r);
             case "config" -> config(r);
             // The page has no Log panel any more; visitors never get the app's log.
             case "log" -> {
@@ -973,7 +974,7 @@ public final class WebServer {
         return Json.map("path", rel(f), "design", d.toJson());
     }
 
-    private static final Set<String> LISTED = Set.of("ork", "parquet", "csv", "xlsx", "pdf", "stl", "obj", "properties", "eng", "rse");
+    private static final Set<String> LISTED = Set.of("ork", "parquet", "csv", "txt", "xlsx", "pdf", "stl", "obj", "properties", "eng", "rse");
 
     private Object files(Req r) throws Exception {
         String sub = r.part(2);
@@ -1649,6 +1650,7 @@ public final class WebServer {
             case "design" -> startDesign(b);
             case "weather" -> startWeather(b);
             case "launchday" -> startLaunchDay(b);
+            case "calibrate" -> startCalibrate(b);
             case "report" -> startReport(b);
             case "sweep" -> startSweep(b);
             case "preview" -> startPreview(b);
@@ -1676,11 +1678,35 @@ public final class WebServer {
             synchronized (s) {
                 s.model.saveToOrk(ork);
             }
+            if (s.file != null) FlightCal.copy(s.file, ork);
         } else {
             ork = appFile(Json.str(b, "path", ""));
         }
         if (!ork.isFile()) throw new HttpError(404, "No rocket file " + ork);
-        return RocketOptions.fromJson(Json.obj(b.get("options"))).prepare(ork, null, log);
+        // A web user's calibration of a shared design lives in their own folder.
+        if (FlightCal.find(ork) == null && REMOTE.get()) {
+            File mine = new File(new File(userRoot(), "Flight Logs"), ork.getName());
+            if (FlightCal.find(mine) != null) {
+                File copy = new File(new File(userRoot(), "Browser"), ork.getName());
+                copy.getParentFile().mkdirs();
+                Files.copy(ork.toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                FlightCal.copy(mine, copy);
+                ork = copy;
+            }
+        }
+        File out = RocketOptions.fromJson(Json.obj(b.get("options"))).prepare(ork, null, log);
+        if (!Json.bool(b, "calibrated", true) && FlightCal.find(out) != null) {
+            // Fly it as drawn: a copy without the calibration beside it.
+            File dir = REMOTE.get() ? new File(userRoot(), "Browser") : new File(new File(appDir, "OpenRocket"), "Prepared");
+            dir.mkdirs();
+            File bare = new File(dir, out.getName().replaceFirst("(?i)\\.ork$", "") + "__as_drawn.ork");
+            Files.copy(out.toPath(), bare.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Files.deleteIfExists(FlightCal.sidecar(bare).toPath());
+            out = bare;
+        } else if (FlightCal.find(out) != null) {
+            log.append("Flying with the flight-log calibration: ").append(FlightCal.find(out).describe()).append('\n');
+        }
+        return out;
     }
 
     private File outDir(Map<String, Object> b, File ork, String folder) throws IOException {
@@ -1915,7 +1941,237 @@ public final class WebServer {
                     "hasBallast", r.hasBallast, "ballastFileG", r.ballastFileKg * 1000, "ballastMatchedG", r.ballastMatchedKg * 1000,
                     "ballastSolvedG", r.ballastSolvedKg * 1000, "solved", r.solved, "cannotReach", r.cannotReach,
                     "asWeighed", predictionJson(r.asWeighed), "withBallast", r.withBallast == null ? null : predictionJson(r.withBallast),
-                    "checks", checks, "flights", flights);
+                    "checks", checks, "flights", flights,
+                    "calibration", runner.calibration() == null || runner.calibration().isIdentity() ? null : runner.calibration().describe());
+        });
+    }
+
+    // =================================================================================================== flight logs
+
+    /** Where this user's flight logs, notebook and calibrations of shared designs go. */
+    private File flightLogDir() throws IOException {
+        File d = REMOTE.get() ? new File(userRoot(), "Flight Logs") : new File(new File(appDir, "OpenRocket"), "Flight Logs");
+        d.mkdirs();
+        return d.getCanonicalFile();
+    }
+
+    private static FlightLog.Mapping mapping(Map<String, Object> m, FlightLog log) {
+        FlightLog.Mapping x = log.detected.copy();
+        if (m == null || m.isEmpty()) return x;
+        x.timeCol = (int) Json.num(m, "timeCol", x.timeCol);
+        x.altCol = (int) Json.num(m, "altCol", x.altCol);
+        x.pressureCol = (int) Json.num(m, "pressureCol", x.pressureCol);
+        x.velocityCol = (int) Json.num(m, "velocityCol", x.velocityCol);
+        x.timeUnit = Json.str(m, "timeUnit", x.timeUnit);
+        x.altUnit = Json.str(m, "altUnit", x.altUnit);
+        x.pressureUnit = Json.str(m, "pressureUnit", x.pressureUnit);
+        if (x.timeCol < 0 || x.timeCol >= log.headers.size()) throw new HttpError(400, "Pick the time column.");
+        if ((x.altCol < 0 || x.altCol >= log.headers.size()) && (x.pressureCol < 0 || x.pressureCol >= log.headers.size()))
+            throw new HttpError(400, "Pick an altitude or a pressure column.");
+        return x;
+    }
+
+    private static Map<String, Object> mappingJson(FlightLog.Mapping m) {
+        return Json.map("timeCol", m.timeCol, "altCol", m.altCol, "pressureCol", m.pressureCol, "velocityCol", m.velocityCol,
+                "timeUnit", m.timeUnit, "altUnit", m.altUnit, "pressureUnit", m.pressureUnit);
+    }
+
+    /** At most {@code max} points of a curve, in feet, for drawing. */
+    private static Map<String, Object> curve(double[] t, double[] alt, int max) {
+        int n = t.length, step = Math.max(1, (int) Math.ceil(n / (double) max));
+        List<Object> ts = new ArrayList<>(), as = new ArrayList<>();
+        for (int i = 0; i < n; i += step) {
+            ts.add(Math.round(t[i] * 1000) / 1000.0);
+            as.add(Math.round(alt[i] / ArcScore.FT * 10) / 10.0);
+        }
+        if ((n - 1) % step != 0) {
+            ts.add(Math.round(t[n - 1] * 1000) / 1000.0);
+            as.add(Math.round(alt[n - 1] / ArcScore.FT * 10) / 10.0);
+        }
+        return Json.map("t", ts, "ft", as);
+    }
+
+    private FlightLog readLog(String path) throws IOException {
+        File f = appFile(path);
+        if (!f.isFile()) throw new HttpError(404, "No log file " + path);
+        if (f.length() > 50L * 1024 * 1024) throw new HttpError(400, "That log is over 50 MB.");
+        try {
+            return FlightLog.parse(f.getName(), Files.readString(f.toPath(), StandardCharsets.ISO_8859_1));
+        } catch (IllegalArgumentException e) {
+            throw new HttpError(400, e.getMessage());
+        }
+    }
+
+    private Object flightLog(Req r) throws Exception {
+        String sub = r.part(2);
+        switch (sub) {
+            case "parse" -> {
+                Map<String, Object> b = r.json();
+                FlightLog log = readLog(Json.str(b, "path", ""));
+                FlightLog.Mapping m = mapping(Json.obj(b.get("mapping")), log);
+                List<Object> preview = new ArrayList<>();
+                for (int i = 0; i < Math.min(6, log.rows.size()); i++) {
+                    List<Object> row = new ArrayList<>();
+                    for (double v : log.rows.get(i)) row.add(nan(v));
+                    preview.add(row);
+                }
+                Map<String, Object> out = Json.map("name", log.name, "headers", log.headers, "rows", log.rows.size(), "preview", preview,
+                        "detected", mappingJson(log.detected), "mapping", mappingJson(m));
+                try {
+                    log.analyse(m, null);
+                    out.put("apogeeFt", nan(log.apogeeM / ArcScore.FT));
+                    out.put("apogeeTimeS", nan(log.apogeeTimeS));
+                    out.put("descentFps", nan(log.descentRateMs / ArcScore.FT));
+                    out.put("flightTimeS", nan(log.flightTimeS));
+                    out.put("flightTimeEstimatedS", nan(log.flightTimeEstimatedS));
+                    out.put("maxVelocityFps", nan(log.maxVelocityMs / ArcScore.FT));
+                    out.put("notes", log.notes);
+                    out.put("curve", curve(log.t, log.alt, 800));
+                } catch (IllegalArgumentException e) {
+                    out.put("error", e.getMessage());
+                }
+                return out;
+            }
+            case "calibration" -> {
+                File ork = appFile(r.q("path", ""));
+                FlightCal c = FlightCal.find(ork);
+                File where = FlightCal.sidecar(ork);
+                if (c == null && REMOTE.get()) {
+                    File mine = new File(flightLogDir(), ork.getName());
+                    c = FlightCal.find(mine);
+                    where = FlightCal.sidecar(mine);
+                }
+                return c == null ? Json.map("calibration", null)
+                        : Json.map("calibration", c.toJson(), "text", c.describe(), "file", rel(where));
+            }
+            case "clear" -> {
+                File ork = appFile(Json.str(r.json(), "path", ""));
+                File f = FlightCal.sidecar(ork);
+                if (!f.isFile() && REMOTE.get()) f = FlightCal.sidecar(new File(flightLogDir(), ork.getName()));
+                if (f.isFile()) Files.delete(writable(f).toPath());
+                return Json.map("cleared", true);
+            }
+            case "save" -> {
+                Map<String, Object> b = r.json();
+                Object[] fit = pendingFits.get(Json.str(b, "key", ""));
+                if (fit == null) throw new HttpError(404, "That fit is gone (Arc-Sim restarted?). Run the fit again.");
+                FlightCal.Fit f = (FlightCal.Fit) fit[0];
+                File rocket = (File) fit[1];
+                Map<String, Object> entry = new LinkedHashMap<>(Json.obj(fit[2]));
+                // Beside the rocket if this user may write there; otherwise a copy of the rocket in their Flight Logs.
+                File target = rocket;
+                boolean copied = false;
+                if (REMOTE.get() && !rocket.getCanonicalFile().toPath().startsWith(userRoot().toPath())) {
+                    target = new File(flightLogDir(), rocket.getName());
+                    Files.copy(rocket.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    copied = true;
+                }
+                if (Json.bool(b, "apply", true)) f.cal.save(target);
+                entry.put("notes", Json.str(b, "notes", ""));
+                entry.put("flightDate", Json.str(b, "flightDate", ""));
+                entry.put("applied", Json.bool(b, "apply", true));
+                addNotebook(entry);
+                return Json.map("saved", rel(FlightCal.sidecar(target)), "rocket", rel(target), "copied", copied, "applied", Json.bool(b, "apply", true));
+            }
+            case "notebook" -> {
+                if ("POST".equals(r.method)) {
+                    Map<String, Object> b = r.json();
+                    String id = Json.str(b, "id", "");
+                    synchronized (WebServer.class) {
+                        List<Object> list = notebook();
+                        list.removeIf(e -> id.equals(Json.str(Json.obj(e), "id", "")) && Json.bool(b, "delete", false));
+                        for (Object e : list) if (id.equals(Json.str(Json.obj(e), "id", "")) && b.containsKey("notes")) Json.obj(e).put("notes", Json.str(b, "notes", ""));
+                        writeNotebook(list);
+                    }
+                }
+                return notebook();
+            }
+            default -> throw new HttpError(404, "Unknown flight log call " + sub);
+        }
+    }
+
+    private final Map<String, Object[]> pendingFits = java.util.Collections.synchronizedMap(new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Object[]> e) {
+            return size() > 40;
+        }
+    });
+
+    private List<Object> notebook() throws IOException {
+        File f = new File(flightLogDir(), "notebook.json");
+        if (!f.isFile()) return new ArrayList<>();
+        try {
+            return new ArrayList<>(Json.arr(Json.parse(Files.readString(f.toPath(), StandardCharsets.UTF_8))));
+        } catch (RuntimeException e) {
+            return new ArrayList<>();
+        }
+    }
+
+    private void writeNotebook(List<Object> list) throws IOException {
+        Files.writeString(new File(flightLogDir(), "notebook.json").toPath(), Json.write(list), StandardCharsets.UTF_8);
+    }
+
+    private void addNotebook(Map<String, Object> entry) throws IOException {
+        synchronized (WebServer.class) {
+            List<Object> list = notebook();
+            list.add(0, entry);
+            writeNotebook(list);
+        }
+    }
+
+    /** Flight log calibration: fit OpenRocket's drag and the parachute's Cd to a logged flight. */
+    private Object startCalibrate(Map<String, Object> b) throws Exception {
+        StringBuilder log = new StringBuilder();
+        Map<String, Object> bb = new LinkedHashMap<>(b);
+        bb.put("calibrated", false); // fit from the drawing, not from an earlier fit
+        File ork = jobRocket(bb, log);
+        String picked = Json.str(b, "path", "");
+        File rocket = picked.isBlank() ? ork : appFile(picked);
+        String name = rocket.getName().replaceFirst("(?i)\\.ork$", "");
+        String logPath = Json.str(b, "logPath", "");
+        FlightLog flog = readLog(logPath);
+        FlightLog.Mapping m = mapping(Json.obj(b.get("mapping")), flog);
+        Map<String, Object> w = Json.obj(b.get("weather"));
+        LaunchSite site = parseSite(w.getOrDefault("site", "MDRA_SOD_FARM"));
+        double avg = Json.num(w, "windAvg", 0), gust = Math.max(avg, Json.num(w, "windGust", avg));
+        double turb = avg < 0.5 ? 10 : Math.max(5, Math.min(40, 100 * (gust - avg) / (2.5 * avg)));
+        EnvironmentPoint env = new EnvironmentPoint(avg, Math.max(0, (gust - avg) / 2.5), turb / 100.0, Json.num(w, "windDir", 0),
+                Json.num(w, "tempC", 15), Json.num(w, "pressureMbar", 1013.25), Json.num(b, "rodAngleDeg", 0), site);
+        double massG = Json.num(b, "massG", Double.NaN);
+        // Keep a copy of the log with the notebook.
+        File keep = new File(flightLogDir(), java.time.LocalDate.now() + "_" + new File(logPath).getName());
+        File logFile = appFile(logPath);
+        if (!logFile.getCanonicalFile().equals(keep.getCanonicalFile())) Files.copy(logFile.toPath(), keep.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        String keepRel = rel(keep);
+        Map<String, Object> opts = Json.obj(b.get("options"));
+        return Jobs.start("Flight log fit: " + name, "calibrate", l -> {
+            System.out.print(log);
+            SimRunner runner = new SimRunner(ork);
+            FlightCal.Fit f = FlightCal.fit(runner, env, flog, m, Double.isNaN(massG) ? Double.NaN : massG / 1000, l);
+            String key = UUID.randomUUID().toString().substring(0, 8);
+            ArcScore.Targets t = ArcScore.Targets.arc2027();
+            double logTime = f.logFlightTimeS;
+            Map<String, Object> entry = Json.map("id", key, "saved", java.time.LocalDateTime.now().withNano(0).toString(), "rocket", name,
+                    "rocketPath", rel(rocket), "motor", runner.motorLabel(), "massG", Double.isNaN(massG) ? null : massG,
+                    "site", site.label, "windAvg", avg, "windDir", env.windDirectionDeg, "tempC", env.temperatureC, "log", keepRel,
+                    "logApogeeFt", nan(f.logApogeeM / ArcScore.FT), "logTimeS", nan(logTime), "logDescentFps", nan(f.logDescentMs / ArcScore.FT),
+                    "arcScore", Double.isNaN(logTime) ? null : nan(t.score(f.logApogeeM, logTime)),
+                    "simApogeeBeforeFt", nan(f.simApogeeBeforeM / ArcScore.FT), "simTimeBeforeS", nan(f.simTimeBeforeS),
+                    "dragFactor", f.cal.dragFactor, "chuteFactor", f.cal.chuteFactor, "options", opts);
+            pendingFits.put(key, new Object[]{f, rocket, entry});
+            return Json.map("key", key, "rocket", name, "motor", runner.motorLabel(), "dragFactor", f.cal.dragFactor, "chuteFactor", f.cal.chuteFactor,
+                    "dragPlusMinusPct", nan(f.dragPlusMinus * 100), "dragAtLimit", f.dragAtLimit, "chuteAtLimit", f.chuteAtLimit,
+                    "altUnit", f.altUnitUsed, "modelMassG", f.modelMassKg * 1000, "flownMassG", f.flownMassKg * 1000,
+                    "log", Json.map("apogeeFt", nan(f.logApogeeM / ArcScore.FT), "descentFps", nan(f.logDescentMs / ArcScore.FT),
+                            "timeS", nan(f.logFlightTimeS), "timeMeasured", !Double.isNaN(flog.flightTimeS), "maxVelocityFps", nan(f.logMaxVelocityMs / ArcScore.FT),
+                            "arcScore", entry.get("arcScore")),
+                    "before", Json.map("apogeeFt", nan(f.simApogeeBeforeM / ArcScore.FT), "descentFps", nan(f.simDescentBeforeMs / ArcScore.FT),
+                            "timeS", nan(f.simTimeBeforeS), "rmsFt", nan(f.rmsBeforeM / ArcScore.FT)),
+                    "after", Json.map("apogeeFt", nan(f.simApogeeAfterM / ArcScore.FT), "descentFps", nan(f.simDescentAfterMs / ArcScore.FT),
+                            "timeS", nan(f.simTimeAfterS), "rmsFt", nan(f.rmsAfterM / ArcScore.FT)),
+                    "curves", Json.map("log", curve(flog.t, flog.alt, 800), "before", curve(f.before.t, f.before.alt, 800),
+                            "after", curve(f.after.t, f.after.alt, 800)),
+                    "notes", f.notes);
         });
     }
 

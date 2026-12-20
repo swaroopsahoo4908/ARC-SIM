@@ -241,6 +241,7 @@ public final class RocketOptions {
         if (tag.length() > 60) tag = tag.substring(0, 60);
         File out = new File(outDir, base + "__" + tag + "__" + com.arc.sim.OutputNaming.timestamp() + ".ork");
         new GeneralRocketSaver().save(out, doc);
+        com.arc.sim.FlightCal.copy(ork, out);
         if (log != null) {
             log.append("Rocket options (").append(describe()).append("):\n");
             for (String l : rep.lines) log.append("  ").append(l).append('\n');

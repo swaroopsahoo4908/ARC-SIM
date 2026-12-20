@@ -47,6 +47,7 @@ public final class CfdStudy {
     public CfdStudy(File ork) throws Exception {
         orkFile = ork;
         SimRunner runner = new SimRunner(ork);
+        runner.setCalibration(null); // CFD checks OpenRocket's own drag
         doc = runner.getDocument();
         rocket = doc.getRocket();
         geometry = RocketGeometryExtractor.extract(rocket);
@@ -602,6 +603,7 @@ public final class CfdStudy {
     public double openRocketApogee(double temperatureC, double pressureMbar) {
         try {
             SimRunner r = new SimRunner(orkFile);
+            r.setCalibration(null); // CFD checks OpenRocket's own drag
             SimRunner.FlightResult fr = r.run(new EnvironmentPoint(0, 0, 0, 0, temperatureC, pressureMbar, 0, LaunchSite.MDRA_SOD_FARM));
             return fr.ok ? fr.apogeeM : Double.NaN;
         } catch (Exception e) {
@@ -664,6 +666,7 @@ public final class CfdStudy {
     /** Saves a copy of the rocket with the first trapezoidal fin set changed to the design. */
     public File saveWithFins(FinSpec f, File out) throws Exception {
         SimRunner r = new SimRunner(orkFile);
+        r.setCalibration(null); // CFD checks OpenRocket's own drag
         OpenRocketDocument d = r.getDocument();
         for (RocketComponent c : d.getRocket()) {
             if (c instanceof TrapezoidFinSet) {

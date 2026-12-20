@@ -139,7 +139,7 @@ public final class Jobs {
     static int estimateMb(String kind) {
         return switch (kind) {
             case "weather" -> 700;
-            case "launchday" -> 450;
+            case "launchday", "calibrate" -> 450;
             case "design" -> 450;
             case "cfd" -> 600;
             case "geometry", "report" -> 300;

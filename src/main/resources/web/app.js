@@ -2034,6 +2034,206 @@ function fmtDuration(s) { s = Math.round(s); return s < 60 ? `${s} s` : s < 3600
  * and get the ballast for the altitude target, the ARC score to expect (+/-) and the go/no-go checks.
  * Phones open straight into this (phone mode); on a computer it's the Launch Day tab.
  */
+// ================================================================== Flight Logs (calibrate against a real flight)
+/**
+ * Reads an altimeter log, flies the rocket in the same conditions, and fits two factors: OpenRocket's drag during
+ * boost and coast (to the logged apogee) and the parachute's Cd (to the logged descent rate). Saved beside the rocket
+ * as <name>.flightcal.json, every engine and Launch Day then flies it calibrated. Each fit goes in the flight notebook.
+ */
+function flightLogTab() {
+  const ork = P.text('flightlog.orkFile', W.tf(0, ''));
+  const opts = rocketOptions('flightlog');
+  const mass = P.spin('flightlog.massG', W.spin(0, 0, 100000, 0.1, { decimals: 1, width: 100 }));
+  const calLine = el('span', { class: 'hintline' }, '');
+  const clearCal = W.button('Remove Calibration', async () => {
+    if (!ork.value.trim()) return;
+    if ((await D.confirm('Remove calibration', 'Delete this rocket\'s flight-log calibration? Engines and Launch Day then fly it as drawn.', ['Cancel', 'Remove'])) !== 1) return;
+    await api('/api/flightlog/clear', { body: { path: ork.value.trim() } }); showCal();
+  }, { disabled: true });
+  const showCal = async () => {
+    clearCal.disabled = true;
+    const p = ork.value.trim();
+    if (!p) { calLine.textContent = ''; return; }
+    try {
+      const c = await api('/api/flightlog/calibration?' + q({ path: p }), { quiet: true });
+      if (c.calibration) { calLine.textContent = `Calibrated: ${c.text} (${c.file}${c.calibration.info && c.calibration.info.fitted ? ', fitted ' + c.calibration.info.fitted : ''})`; clearCal.disabled = false; }
+      else calLine.textContent = 'Not calibrated: engines fly it as drawn.';
+    } catch { calLine.textContent = ''; }
+  };
+  ork.addEventListener('change', showCal);
+
+  const site = siteSelector('flightlog');
+  const sp = (key, v, mn, mx, st, w) => P.spin('flightlog.' + key, W.spin(v, mn, mx, st, { width: w || 90 }));
+  const wAvg = sp('windAvg', 2, 0, 30, 0.1), wGust = sp('windGust', 3, 0, 40, 0.1), wDir = sp('windDir', 270, 0, 360, 1),
+    tempC = sp('tempC', 15, -40, 50, 0.5), press = sp('pressureMbar', 1013.25, 800, 1100, 0.5), rod = sp('rodAngleDeg', 0, 0, 30, 1);
+  const pull = W.button('Pull Weather Now', async () => {
+    const c = site.coords(); if (!c) return;
+    try { const r = await api('/api/weather?' + q({ lat: c.lat, lon: c.lon })); wAvg.setValue(+r.windAvg.toFixed(1)); wGust.setValue(+r.windGust.toFixed(1)); wDir.setValue(Math.round(r.windDir)); tempC.setValue(+r.tempC.toFixed(1)); press.setValue(+r.pressureMbar.toFixed(1)); } catch { /* shown */ }
+  }, { tip: 'Fills in the weather at the site right now. For an older flight, type in what it was that day.' });
+
+  // The log and how to read its columns.
+  const logPath = P.text('flightlog.logPath', W.tf(0, ''));
+  const logRow = el('div', { class: 'row' }, el('span', { class: 'grow' }, logPath),
+    el('div', { class: 'flow g4 nowrap' }, W.button('Browse...', async () => {
+      const f = await chooseFile('Open a flight log', ['csv', 'txt'], { current: logPath.value, uploadFolder: 'OpenRocket/Flight Logs' });
+      if (f) { logPath.value = f; logPath.dispatchEvent(new Event('change')); }
+    })));
+  logPath.style.width = '100%';
+  const colCombo = () => { const c = W.combo([], ''); c.style.width = '210px'; return c; };
+  const tCol = colCombo(), aCol = colCombo(), pCol = colCombo(), vCol = colCombo();
+  const tUnit = W.combo([{ value: 'auto', label: 'auto' }, 's', 'ms', 'us'], 'auto', { width: 70 });
+  const aUnit = W.combo([{ value: 'auto', label: 'auto (fit decides)' }, { value: 'ft', label: 'ft' }, { value: 'm', label: 'm' }], 'auto', { width: 140 });
+  const pUnit = W.combo([{ value: 'auto', label: 'auto' }, 'Pa', 'mbar', 'kPa', 'inHg', 'psi'], 'auto', { width: 70 });
+  const logInfo = el('div', { class: 'hint wide' }, 'Pick a log: CSV or text from any altimeter (Jolly Logic, Eggtimer, PerfectFlite, Featherweight, Altus Metrum, your own logger). Altitude or pressure against time.');
+  let parsed = null;
+  const mappingNow = () => ({ timeCol: +tCol.value, altCol: +aCol.value, pressureCol: +pCol.value, velocityCol: +vCol.value, timeUnit: tUnit.value, altUnit: aUnit.value, pressureUnit: pUnit.value });
+  const parse = async (useMapping) => {
+    const p = logPath.value.trim();
+    if (!p) return;
+    try {
+      parsed = await api('/api/flightlog/parse', { body: { path: p, mapping: useMapping ? mappingNow() : undefined } });
+    } catch { parsed = null; return; }
+    const cols = (none) => [{ value: -1, label: none }, ...parsed.headers.map((h, i) => ({ value: i, label: `${i + 1}: ${h}` }))];
+    const m = parsed.mapping;
+    tCol.setItems(cols('(pick one)'), m.timeCol); aCol.setItems(cols('(none: use pressure)'), m.altCol); pCol.setItems(cols('(none)'), m.pressureCol); vCol.setItems(cols('(none)'), m.velocityCol);
+    tUnit.value = m.timeUnit; aUnit.value = m.altUnit; pUnit.value = m.pressureUnit;
+    if (parsed.error) { logInfo.textContent = `${parsed.rows} rows. ${parsed.error}`; chart.draw({ log: null }); return; }
+    const ft = (v, d = 0) => v === null || v === undefined ? '-' : v.toFixed(d);
+    logInfo.textContent = `${parsed.rows} rows. Apogee ${ft(parsed.apogeeFt)} ft at ${ft(parsed.apogeeTimeS, 1)} s, descent ${ft(parsed.descentFps, 1)} ft/s, `
+      + (parsed.flightTimeS !== null ? `flight time ${ft(parsed.flightTimeS, 1)} s` : `flight time about ${ft(parsed.flightTimeEstimatedS, 1)} s (extrapolated)`)
+      + (parsed.maxVelocityFps !== null ? `, top speed ${ft(parsed.maxVelocityFps)} ft/s` : '') + '. ' + (parsed.notes || []).join(' ');
+    chart.draw({ log: parsed.curve });
+  };
+  logPath.addEventListener('change', () => parse(false));
+  [tCol, aCol, pCol, vCol, tUnit, aUnit, pUnit].forEach((c) => c.addEventListener('change', () => parse(true)));
+
+  // Chart: the log, the simulation as drawn, and calibrated.
+  const chart = flightChart();
+
+  // Results
+  const res = W.table([{ name: '', w: 150 }, { name: 'Logged' }, { name: 'As drawn' }, { name: 'Calibrated' }], { sortable: false });
+  res.style.height = '112px'; res.style.flex = 'none';
+  const fitLine = el('div', { class: 'hint wide' }, '');
+  const notes = W.tf(0, ''); notes.style.width = '100%'; notes.placeholder = 'Notes: field, launch conditions, what went right or wrong...';
+  const flightDate = W.tf(10, new Date().toISOString().slice(0, 10));
+  const apply = W.cb('Use it for this rocket (engines and Launch Day fly it calibrated)', true);
+  let fitKey = null;
+  const save = W.button('Save to Notebook', async () => {
+    if (!fitKey) return;
+    const r = await api('/api/flightlog/save', { body: { key: fitKey, notes: notes.value, flightDate: flightDate.value, apply: apply.checked } });
+    D.message('Saved', r.applied ? `Calibration saved as ${r.saved}.` + (r.copied ? ` The rocket is a shared design, so a copy of it went to your folder (${r.rocket}) with the calibration; use that copy, or the original, which picks the calibration up from there.` : '') : 'Saved to the notebook (not applied to the rocket).');
+    fitKey = null; save.disabled = true; showCal(); loadBook();
+  }, { primary: true, disabled: true });
+
+  const run = W.button('Fit Drag + Parachute', async () => {
+    if (!ork.value.trim()) return D.message('No rocket', 'Pick the .ork of the rocket that flew.', 'warn');
+    if (!logPath.value.trim()) return D.message('No log', 'Pick the flight log.', 'warn');
+    fitKey = null; save.disabled = true; res.setRows([]); fitLine.textContent = 'Fitting...';
+    Jobs.start('/api/jobs/calibrate', {
+      path: ork.value.trim(), options: opts.read(), massG: mass.value > 0 ? mass.value : undefined, logPath: logPath.value.trim(), mapping: parsed ? mappingNow() : undefined,
+      rodAngleDeg: rod.value, weather: { site: site.site(), windAvg: wAvg.value, windGust: wGust.value, windDir: wDir.value, tempC: tempC.value, pressureMbar: press.value },
+    }, (j) => { if (j.total > 0) fitLine.textContent = `Fitting... ${Math.round(100 * j.processed / j.total)}%`; }, (j) => {
+      if (j.state !== 'done' || !j.result) { fitLine.textContent = j.state === 'stopped' ? 'Stopped.' : 'The fit failed.'; return; }
+      const r = j.result, f = (v, d = 0) => v === null || v === undefined ? '-' : v.toFixed(d);
+      res.setRows([
+        { cells: ['Apogee (ft)', f(r.log.apogeeFt), f(r.before.apogeeFt), f(r.after.apogeeFt)] },
+        { cells: ['Descent (ft/s)', f(r.log.descentFps, 1), f(r.before.descentFps, 1), f(r.after.descentFps, 1)] },
+        { cells: ['Flight time (s)', f(r.log.timeS, 1) + (r.log.timeMeasured ? '' : ' (est.)'), f(r.before.timeS, 1), f(r.after.timeS, 1)] },
+        { cells: ['RMS altitude error (ft)', '', f(r.before.rmsFt, 1), f(r.after.rmsFt, 1)] },
+        { cells: ['ARC score', f(r.log.arcScore, 1), '', ''] },
+      ]);
+      fitLine.textContent = `Drag x${r.dragFactor.toFixed(3)}${r.dragPlusMinusPct !== null ? ` (+/- ${r.dragPlusMinusPct.toFixed(1)}% per 1% of altimeter error)` : ''}, parachute Cd x${r.chuteFactor.toFixed(3)}. `
+        + `Motor ${r.motor || 'as in the file'}, launch mass ${r.flownMassG.toFixed(1)} g (file ${r.modelMassG.toFixed(1)} g), altitude read as ${r.altUnit === 'ft' ? 'feet' : 'metres'}. ` + (r.notes || []).join(' ');
+      chart.draw({ log: r.curves.log, before: r.curves.before, after: r.curves.after });
+      fitKey = r.key; save.disabled = false;
+    });
+  }, { primary: true });
+
+  // Notebook
+  const book = W.table([{ name: 'Saved', w: 130 }, { name: 'Flight', w: 85 }, { name: 'Rocket', w: 130 }, { name: 'Motor', w: 130 }, { name: 'Mass (g)', w: 70 }, { name: 'Apogee (ft)', w: 75 },
+    { name: 'Time (s)', w: 60 }, { name: 'ARC score', w: 70 }, { name: 'Sim before (ft)', w: 95 }, { name: 'Drag x', w: 60 }, { name: 'Chute x', w: 60 }, { name: 'Used', w: 40, bool: true }, { name: 'Notes' }]);
+  const loadBook = async () => {
+    let list = [];
+    try { list = await api('/api/flightlog/notebook', { quiet: true }); } catch { return; }
+    book.setRows(list.map((e) => ({ key: e.id, item: e, cells: [(e.saved || '').replace('T', ' '), e.flightDate || '', e.rocket, e.motor || '', e.massG ?? null,
+      e.logApogeeFt === null ? null : Math.round(e.logApogeeFt), e.logTimeS === null ? null : +e.logTimeS.toFixed(1), e.arcScore === null || e.arcScore === undefined ? null : +e.arcScore.toFixed(1),
+      e.simApogeeBeforeFt === null ? null : Math.round(e.simApogeeBeforeFt), +e.dragFactor.toFixed(3), +e.chuteFactor.toFixed(3), !!e.applied, e.notes || ''] })));
+  };
+  const bookButtons = el('div', { class: 'buttonrow left' },
+    W.button('Edit Notes...', async () => { const e = book.selected(); if (!e) return; const t = await D.input('Notes', 'Notes for this flight:', e.notes || ''); if (t !== null) { await api('/api/flightlog/notebook', { body: { id: e.id, notes: t } }); loadBook(); } }),
+    W.button('Download Log', () => { const e = book.selected(); if (e && e.log) download('/api/files/download?' + q({ path: e.log })); }),
+    W.button('Use This Log', () => { const e = book.selected(); if (!e) return; if (e.log) { logPath.value = e.log; parse(false); } if (e.rocketPath) { ork.value = e.rocketPath; showCal(); } }),
+    W.button('Delete', async () => { const e = book.selected(); if (!e) return; if ((await D.confirm('Delete', `Delete the ${e.rocket} flight from the notebook? The calibration file stays.`, ['Cancel', 'Delete'])) === 1) { await api('/api/flightlog/notebook', { body: { id: e.id, delete: true } }); loadBook(); } }),
+    W.button('Refresh', loadBook));
+
+  const rf = W.form();
+  rf.row('Rocket (.ork) file:', fileRow(ork, 'ork'));
+  rf.row('', opts);
+  rf.row('Weighed launch mass (g):', el('div', { class: 'flow g4' }, mass, W.label('0 = trust the file; the difference goes into the ballast')));
+  rf.row('', el('div', { class: 'flow g4' }, calLine, clearCal));
+  const cf = W.form();
+  cf.row('Launch site:', site);
+  cf.row('Wind (m/s):', el('div', { class: 'flow g4' }, wAvg, 'gusts:', wGust, 'from (deg):', wDir, pull));
+  cf.row('Temperature (C):', el('div', { class: 'flow g4' }, tempC, 'pressure (mbar):', press, 'rail tilt (deg):', rod));
+  const lf = W.form();
+  lf.row('Flight log:', logRow);
+  lf.row('Time column:', el('div', { class: 'flow g4' }, tCol, 'unit:', tUnit));
+  lf.row('Altitude column:', el('div', { class: 'flow g4' }, aCol, 'unit:', aUnit));
+  lf.row('Pressure column:', el('div', { class: 'flow g4' }, pCol, 'unit:', pUnit));
+  lf.row('Velocity column:', vCol);
+  lf.full(logInfo);
+  const left = el('div', { class: 'scroll fill' }, W.group('Rocket as flown', rf), W.group('Conditions that day', cf), W.group('Altimeter log', lf),
+    el('div', { class: 'buttonrow left' }, run));
+  const sf = W.form();
+  sf.row('Flight date:', flightDate);
+  sf.row('Notes:', notes);
+  sf.row('', apply);
+  const right = el('div', { class: 'fill' }, W.titled('Log against simulation', chart), res, fitLine, W.titled('Save', sf, el('div', { class: 'buttonrow left' }, save)));
+  const top = el('div', { class: 'flgrid fill' }, left, right);
+  const bottom = el('div', { class: 'fill' }, el('div', { class: 'tblhead' }, 'Flight notebook'), book, bookButtons);
+  showCal(); loadBook();
+  if (logPath.value.trim()) parse(false);
+  return el('div', { class: 'pad fill' }, W.split(top, bottom, { weight: 0.68, key: 'fl' }));
+}
+
+/** Altitude (ft) against time (s): the log as dots, the simulation as drawn (grey) and calibrated (red). */
+function flightChart() {
+  const cv = el('canvas', { class: 'flchart' });
+  let data = {};
+  const draw = (d) => {
+    if (d) data = d;
+    const dpr = window.devicePixelRatio || 1, w = cv.clientWidth || 600, h = cv.clientHeight || 260;
+    cv.width = w * dpr; cv.height = h * dpr;
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+    const series = [data.log, data.before, data.after].filter(Boolean);
+    const L = 52, R = 10, T = 22, B = 30;
+    g.strokeStyle = '#7a8a99'; g.strokeRect(L, T, w - L - R, h - T - B);
+    if (!series.length) { g.fillStyle = '#666'; g.font = '12px sans-serif'; g.fillText('Pick a log to see it here.', L + 12, T + 22); return; }
+    let tMax = 1, aMax = 10;
+    for (const s of series) { tMax = Math.max(tMax, s.t[s.t.length - 1]); aMax = Math.max(aMax, ...s.ft); }
+    const nice = (v) => { const p = Math.pow(10, Math.floor(Math.log10(v))); const m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; };
+    tMax = Math.ceil(tMax / nice(tMax / 8)) * nice(tMax / 8); aMax = Math.ceil(aMax * 1.05 / nice(aMax / 6)) * nice(aMax / 6);
+    const X = (t) => L + (w - L - R) * t / tMax, Y = (a) => T + (h - T - B) * (1 - a / aMax);
+    g.font = '11px sans-serif'; g.fillStyle = '#333'; g.strokeStyle = '#e3e8ee';
+    for (let t = 0, s = nice(tMax / 8); t <= tMax + 1e-9; t += s) { g.beginPath(); g.moveTo(X(t), T); g.lineTo(X(t), h - B); g.stroke(); g.fillText(String(+t.toFixed(1)), X(t) - 6, h - B + 14); }
+    for (let a = 0, s = nice(aMax / 6); a <= aMax + 1e-9; a += s) { g.beginPath(); g.moveTo(L, Y(a)); g.lineTo(w - R, Y(a)); g.stroke(); g.fillText(String(Math.round(a)), 6, Y(a) + 4); }
+    g.fillText('ft', 6, 13); g.fillText('s', w - R - 8, h - 6);
+    const line = (s, color, dash) => { if (!s) return; g.strokeStyle = color; g.lineWidth = 2; g.setLineDash(dash || []); g.beginPath(); s.t.forEach((t, i) => { const x = X(t), y = Y(Math.max(0, s.ft[i])); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.stroke(); g.setLineDash([]); g.lineWidth = 1; };
+    // Log first, so the calibrated line, which should sit right on it, stays visible.
+    if (data.log) { g.fillStyle = 'rgba(31,95,168,0.55)'; data.log.t.forEach((t, i) => { g.fillRect(X(t) - 1.5, Y(Math.max(0, data.log.ft[i])) - 1.5, 3, 3); }); }
+    line(data.before, '#9aa5b1', [6, 4]);
+    line(data.after, '#d0342c');
+    let lx = w - R - 300; const key = (c, label, dots) => { g.fillStyle = c; g.strokeStyle = c; if (dots) g.fillRect(lx, 6, 6, 6); else { g.lineWidth = 2; g.beginPath(); g.moveTo(lx - 4, 9); g.lineTo(lx + 10, 9); g.stroke(); g.lineWidth = 1; } g.fillStyle = '#222'; g.fillText(label, lx + 14, 13); lx += 100; };
+    if (data.log) key('#1f5fa8', 'Altimeter', true);
+    if (data.before) key('#9aa5b1', 'As drawn');
+    if (data.after) key('#d0342c', 'Calibrated');
+  };
+  cv.draw = draw;
+  new ResizeObserver(() => draw()).observe(cv);
+  return cv;
+}
+
 function launchDayTab() {
   const saved = store.get('ld', {});
   const field = (label, input, hint) => el('label', { class: 'ld-field' }, el('span', { class: 'ld-label' }, label), input, hint ? el('span', { class: 'ld-hint' }, hint) : null);
@@ -2043,6 +2243,20 @@ function launchDayTab() {
   // Rocket
   const rocket = el('select', { class: 'ld-input' }, el('option', { value: '' }, 'Loading rockets...'));
   const mass = num(saved.massG, 0.1, 'e.g. 612.4');
+  const useCal = el('input', { type: 'checkbox' }); useCal.checked = saved.useCal !== false;
+  const calHint = el('span', { class: 'ld-hint' }, '');
+  const calRow = el('label', { class: 'ld-checkrow', style: { display: 'none' } }, useCal, ' Use the flight-log calibration ', calHint);
+  const checkCal = async () => {
+    calRow.style.display = 'none';
+    let path = rocket.value;
+    if (!path) return;
+    try {
+      if (path.startsWith('design:')) path = (await api('/api/designs/' + path.slice(7), { quiet: true })).path;
+      const c = await api('/api/flightlog/calibration?' + q({ path }), { quiet: true });
+      if (c.calibration) { calHint.textContent = '(' + c.text + ')'; calRow.style.display = ''; }
+    } catch { /* none */ }
+  };
+  rocket.addEventListener('change', checkCal);
   const loadRockets = async () => {
     let files = [];
     try { files = await api('/api/files?' + q({ dir: '.' }), { quiet: true }); } catch { /* offline */ }
@@ -2054,6 +2268,7 @@ function launchDayTab() {
     if (orks.length) rocket.append(el('optgroup', { label: 'Your files' }, ...orks.map((f) => el('option', { value: f.path }, f.name.replace(/\.ork$/i, '') + (f.folder ? '  (' + f.folder + ')' : '')))));
     if (designs.length) rocket.append(el('optgroup', { label: 'ARC designs' }, ...designs.map((d) => el('option', { value: 'design:' + d.id }, d.id + ' - ' + d.title))));
     if (saved.rocket && [...rocket.options].some((o) => o.value === saved.rocket)) rocket.value = saved.rocket;
+    checkCal();
   };
 
   // Motor: search the library (tap a row), or keep the file's motor; delay from that motor's standard delays.
@@ -2153,8 +2368,8 @@ function launchDayTab() {
 
   const save = () => store.set('ld', { rocket: rocket.value, massG: mass.value, motor, motorDia: dia, delayS: delay.value, site, here, windAvg: wAvg.value, windGust: wGust.value, windDir: wDir.value,
     tempC: temp.value, pressureMbar: press.value, rodAngleDeg: rod.value, apogeeFt: tFt.value, timeMinS: tMin.value, timeMaxS: tMax.value,
-    solve: solve.checked, flights: flights.value, wx: wxStatus.textContent });
-  [rocket, mass, delay, wAvg, wGust, wDir, temp, press, rod, tFt, tMin, tMax, solve, flights].forEach((i) => i.addEventListener('change', save));
+    solve: solve.checked, flights: flights.value, wx: wxStatus.textContent, useCal: useCal.checked });
+  [rocket, mass, useCal, delay, wAvg, wGust, wDir, temp, press, rod, tFt, tMin, tMax, solve, flights].forEach((i) => i.addEventListener('change', save));
 
   // Run
   const out = el('div', { class: 'ld-out' });
@@ -2171,7 +2386,7 @@ function launchDayTab() {
     prog.style.display = ''; prog.lastChild.textContent = 'Starting...'; prog.firstChild.style.width = '0%';
     go.textContent = 'Cancel';
     const body = {
-      path, options: { ...(motor ? { motor: motor.spec } : {}), ...(delay.value !== '' ? { delayS: +delay.value } : {}) }, solveBallast: solve.checked, flights: +flights.value, rodAngleDeg: +rod.value || 0,
+      path, options: { ...(motor ? { motor: motor.spec } : {}), ...(delay.value !== '' ? { delayS: +delay.value } : {}) }, calibrated: useCal.checked, solveBallast: solve.checked, flights: +flights.value, rodAngleDeg: +rod.value || 0,
       massG: mass.value.trim() ? +mass.value : undefined,
       weather: { site: siteSpec(), windAvg: +wAvg.value || 0, windGust: +wGust.value || 0, windDir: +wDir.value || 0, tempC: +temp.value, pressureMbar: +press.value },
       targets: { apogeeFt: +tFt.value || 800, timeMinS: +tMin.value || 37, timeMaxS: +tMax.value || 40 },
@@ -2207,7 +2422,8 @@ function launchDayTab() {
       stat('Off the rail', `${fx(p.railSpeed)} m/s`, `${p.railSpeed === null ? '' : (p.railSpeed / 0.3048).toFixed(0) + ' ft/s'}`),
       stat('Stability', `${fx(p.stability, 2)} cal`, 'at rail exit'));
     const card = el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, `${r.rocket} at ${r.site}`),
-      r.motor ? el('div', { class: 'ld-hint' }, 'Motor: ' + r.motor) : null, ...big, grid, driftArrow(p.driftBearing, r.windDir));
+      r.motor ? el('div', { class: 'ld-hint' }, 'Motor: ' + r.motor) : null,
+      el('div', { class: 'ld-hint' }, r.calibration ? 'Calibrated from a flight log: ' + r.calibration : 'Flown as drawn (no flight-log calibration).'), ...big, grid, driftArrow(p.driftBearing, r.windDir));
     const checks = el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, 'Go / no-go'),
       ...r.checks.map((c) => el('div', { class: 'ld-check ' + c.level }, el('i'), el('span', {}, c.text))));
     const a = r.asWeighed;
@@ -2223,7 +2439,7 @@ function launchDayTab() {
   return el('div', { class: 'ld' },
     card('Rocket', field('Rocket file', rocket),
       field('Motor', motorBtn), motorPanel, field('Ejection delay', delay),
-      field('Weighed mass (g)', mass, 'Ready to fly with this motor, eggs, wadding, everything. Leave blank to trust the file.')),
+      field('Weighed mass (g)', mass, 'Ready to fly with this motor, eggs, wadding, everything. Leave blank to trust the file.'), calRow),
     card('Conditions', siteBtns, el('button', { type: 'button', class: 'ld-btn', onclick: pullWeather }, 'Pull weather here'), wxStatus,
       el('div', { class: 'ld-row' }, field('Wind (m/s)', wAvg), field('Gust (m/s)', wGust), field('From (deg)', wDir)), windLine,
       el('div', { class: 'ld-row' }, field('Temp (C)', temp), field('Pressure (mbar)', press), field('Rail tilt (deg)', rod))),
@@ -2286,6 +2502,7 @@ async function init() {
     ['Data Viewer', dataViewerTab()],
     ['CFD', cfdTab()],
     ['Fin Lab', finLabTab()],
+    ['Flight Logs', flightLogTab()],
     ['Launch Day', launchDayTab()],
     ...(S.info.host ? [['Hosting', hostingTab()]] : []),
   ], { key: S.info.remote ? 'maintab.remote' : 'maintab', id: 'maintabs' });

@@ -409,6 +409,10 @@ public class DesignSolver {
         File resolvedOutDir = outDir != null ? outDir : OutputNaming.namedSubfolder(orkFile, OutputNaming.OPENROCKET_SOLVES_FOLDER);
         File outFile = OutputNaming.uniqueFile(orkFile, resolvedOutDir, "solved", "ork");
         new GeneralRocketSaver().save(outFile, runner.getDocument());
+        if (runner.calibration() != null) {
+            runner.calibration().save(outFile);
+            System.out.println("Solved with the flight-log calibration (" + runner.calibration().describe() + "); it is saved beside the design.");
+        }
         System.out.println("Saved solved design to: " + outFile.getAbsolutePath() + " (original input file left untouched)");
 
         Result res = new Result(ballastKg, finHeightM, holeRadiusM, fixedSweepM, check, apogeeOk, timeOk, outFile);

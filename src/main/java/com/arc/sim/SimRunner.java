@@ -34,6 +34,23 @@ public class SimRunner {
         OpenRocketCore.initialize();
         GeneralRocketLoader loader = new GeneralRocketLoader(orkFile);
         this.document = loader.load();
+        this.calibration = FlightCal.find(orkFile);
+        if (calibration != null && !calibration.isIdentity()) {
+            System.out.println("Flight-log calibration for " + orkFile.getName() + ": " + calibration.describe()
+                    + " (" + FlightCal.sidecar(orkFile).getName() + "; delete it to fly the file as drawn).");
+        }
+    }
+
+    private FlightCal calibration;
+
+    /** The flight-log calibration this runner flies with (from {@code <name>.flightcal.json} beside the file), or null. */
+    public FlightCal calibration() {
+        return calibration;
+    }
+
+    /** Null flies the rocket as drawn. CFD comparisons do that, since they are checking OpenRocket's own drag. */
+    public void setCalibration(FlightCal c) {
+        this.calibration = c;
     }
 
     /** Runs on an already-loaded document (browser mode edits rockets in memory). */
@@ -181,6 +198,41 @@ public class SimRunner {
         return d;
     }
 
+    /** One flight as altitude against time (main branch), for overlaying on a flight log. */
+    public static final class Series {
+        public double[] t, alt;
+        public double apogeeM, flightTimeS, descentRateMs, maxSpeed;
+    }
+
+    /** One flight's trajectory, or null if it didn't simulate. */
+    public Series series(EnvironmentPoint env, long seed) {
+        setSeed(seed);
+        FlightData data;
+        try {
+            data = simulate(0, env);
+        } catch (Exception e) {
+            return null;
+        }
+        FlightDataBranch b = data.getBranch(0);
+        java.util.List<Double> time = b.get(FlightDataType.TYPE_TIME), alt = b.get(FlightDataType.TYPE_ALTITUDE);
+        if (time == null || alt == null || time.isEmpty()) return null;
+        int n = Math.min(time.size(), alt.size());
+        Series s = new Series();
+        s.t = new double[n];
+        s.alt = new double[n];
+        int ap = 0;
+        for (int i = 0; i < n; i++) {
+            s.t[i] = nz(time.get(i));
+            s.alt[i] = nz(alt.get(i));
+            if (s.alt[i] > s.alt[ap]) ap = i;
+        }
+        s.apogeeM = data.getMaxAltitude();
+        s.flightTimeS = data.getFlightTime();
+        s.maxSpeed = data.getMaxVelocity();
+        s.descentRateMs = FlightLog.descentRate(s.t, s.alt, ap, s.alt[ap]);
+        return s;
+    }
+
     private static double nz(Double d) {
         return d == null ? Double.NaN : d;
     }
@@ -213,7 +265,18 @@ public class SimRunner {
         }
         applyWindShearProfile(opt, env, seed);
 
-        sim.simulate();
+        FlightCal cal = calibration;
+        if (cal == null || cal.isIdentity()) {
+            sim.simulate();
+            return sim.getSimulatedData();
+        }
+        FlightCal.Restore undo = FlightCal.scaleChutes(document.getRocket(), cal.chuteFactor);
+        try {
+            if (Math.abs(cal.dragFactor - 1) > 1e-12) sim.simulate(new FlightCal.DragScale(cal.dragFactor));
+            else sim.simulate();
+        } finally {
+            undo.run();
+        }
         return sim.getSimulatedData();
     }
 
