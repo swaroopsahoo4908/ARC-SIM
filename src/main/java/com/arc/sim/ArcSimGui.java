@@ -2054,6 +2054,7 @@ public class ArcSimGui extends JFrame {
 
     /** Stops hosting (signing visitors out) and exits. */
     void quit() {
+        Hosting.markQuit(true); // quit on purpose: "Keep Arc-Sim running" leaves it closed
         AppConfig.get().save();
         if (Hosting.isOn()) Hosting.stop();
         System.exit(0);
@@ -2061,6 +2062,13 @@ public class ArcSimGui extends JFrame {
 
     /** macOS: clicking the Dock icon (or opening the app again) brings the hidden window back. */
     private void installReopenHandler() {
+        try {
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.APP_QUIT_HANDLER)) {
+                // Cmd+Q and the app menu's Quit go through quit() too, so they count as quitting on purpose.
+                Desktop.getDesktop().setQuitHandler((e, response) -> SwingUtilities.invokeLater(this::quit));
+            }
+        } catch (UnsupportedOperationException | SecurityException ignored) {
+        }
         try {
             if (Desktop.isDesktopSupported()) {
                 Desktop.getDesktop().addAppEventListener((java.awt.desktop.AppReopenedListener) e -> SwingUtilities.invokeLater(this::showWindow));
@@ -2264,6 +2272,7 @@ public class ArcSimGui extends JFrame {
             return;
         }
         background = java.util.Arrays.asList(args).contains("--background");
+        Hosting.markQuit(false); // running again: "Keep Arc-Sim running" may reopen it if it closes unexpectedly
         installDockIcon(loadAppIcon());
         if (!AppConfig.get().firstRunComplete) {
             SwingUtilities.invokeLater(() -> {

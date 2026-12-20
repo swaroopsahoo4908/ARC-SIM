@@ -44,6 +44,7 @@ public final class HostingPanel extends JPanel {
     private final JCheckBox menuBarOnly = new JCheckBox("Hide the Dock icon (menu bar only, from the next launch)");
     private final JCheckBox keepAwake = new JCheckBox("Keep the Mac awake while hosting");
     private final JCheckBox atLogin = new JCheckBox("Open Arc-Sim in the background at login");
+    private final JCheckBox keepRunning = new JCheckBox("Keep Arc-Sim running (reopen it within a minute if it closes)");
     private final UsersModel users = new UsersModel();
     private final JobsModel jobs = new JobsModel();
     private final JTable usersTable = new JTable(users);
@@ -289,7 +290,18 @@ public final class HostingPanel extends JPanel {
                 JOptionPane.showMessageDialog(this, ex.getMessage(), "Open at login", JOptionPane.ERROR_MESSAGE);
             }
         });
-        for (JCheckBox b : new JCheckBox[]{autoStart, keepInMenuBar, menuBarOnly, keepAwake, atLogin}) p.add(row(b));
+        keepRunning.setSelected(Hosting.keepsRunning());
+        keepRunning.setEnabled(CpuLimit.os() == CpuLimit.Os.MAC);
+        keepRunning.setToolTipText("Reopens Arc-Sim in the background after a crash, a force quit or a restart of the Mac. Quitting it yourself leaves it closed.");
+        keepRunning.addActionListener(e -> {
+            try {
+                Hosting.setKeepRunning(keepRunning.isSelected());
+            } catch (Exception ex) {
+                keepRunning.setSelected(Hosting.keepsRunning());
+                JOptionPane.showMessageDialog(this, ex.getMessage(), "Keep Arc-Sim running", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+        for (JCheckBox b : new JCheckBox[]{autoStart, keepInMenuBar, menuBarOnly, keepAwake, atLogin, keepRunning}) p.add(row(b));
         p.add(row(note("<html>With the window closed, Arc-Sim stays in the menu bar and keeps hosting. Quit from the "
                 + "menu bar icon. Keeping awake stops idle sleep only; closing the lid on battery still sleeps the Mac.</html>")));
         return p;

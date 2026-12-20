@@ -346,6 +346,98 @@ public final class Hosting {
         changed();
     }
 
+    // ---- Keep Arc-Sim running (macOS LaunchAgent that reopens it) and restart ----
+
+    private static File keepAliveAgent() {
+        return new File(System.getProperty("user.home"), "Library/LaunchAgents/org.arcsim.keepalive.plist");
+    }
+
+    /** Written when you quit Arc-Sim yourself, so the keep-running agent leaves it closed; removed at every launch. */
+    private static File quitMarker() {
+        return new File(System.getProperty("user.home"), "Library/Application Support/Arc-Sim/quit-on-purpose");
+    }
+
+    public static void markQuit(boolean onPurpose) {
+        File f = quitMarker();
+        try {
+            if (onPurpose) {
+                f.getParentFile().mkdirs();
+                if (!f.isFile()) java.nio.file.Files.writeString(f.toPath(), java.time.LocalDateTime.now() + "\n");
+            } else {
+                java.nio.file.Files.deleteIfExists(f.toPath());
+            }
+        } catch (Exception e) {
+            System.out.println("Couldn't " + (onPurpose ? "write " : "remove ") + f + ": " + e.getMessage());
+        }
+    }
+
+    public static boolean keepsRunning() {
+        return keepAliveAgent().isFile();
+    }
+
+    /**
+     * Adds or removes a LaunchAgent that checks every minute and reopens Arc-Sim in the background (hosting starts
+     * if a password is set) when it isn't running: after a crash, a force quit, or the Mac restarting and logging in.
+     * Quitting it yourself (Quit in the menu bar or window, Cmd+Q) leaves it closed until you open it again.
+     */
+    public static void setKeepRunning(boolean on) throws Exception {
+        setKeepRunning(on, appBundle());
+    }
+
+    static void setKeepRunning(boolean on, File app) throws Exception {
+        File plist = keepAliveAgent();
+        runQuiet("launchctl", "unload", plist.getPath());
+        if (!on) {
+            if (plist.isFile() && !plist.delete()) throw new IllegalStateException("Could not remove " + plist);
+            changed();
+            return;
+        }
+        if (app == null) throw new IllegalStateException("ArcSim.app was not found next to ArcSim.jar.");
+        plist.getParentFile().mkdirs();
+        // Paths go in as arguments ($1, $2), not into the script, so a folder name with a quote in it stays safe.
+        String script = "[ -f \"$1\" ] || /usr/bin/pgrep -f 'java .*ArcSim\\.jar' >/dev/null || /usr/bin/open -g -a \"$2\" --args --background";
+        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                + "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                + "<plist version=\"1.0\">\n<dict>\n"
+                + "    <key>Label</key><string>org.arcsim.keepalive</string>\n"
+                + "    <key>ProgramArguments</key>\n    <array>\n"
+                + "        <string>/bin/sh</string>\n        <string>-c</string>\n"
+                + "        <string>" + escape(script) + "</string>\n"
+                + "        <string>arcsim-keepalive</string>\n"
+                + "        <string>" + escape(quitMarker().getAbsolutePath()) + "</string>\n"
+                + "        <string>" + escape(app.getAbsolutePath()) + "</string>\n"
+                + "    </array>\n"
+                + "    <key>StartInterval</key><integer>60</integer>\n"
+                + "</dict>\n</plist>\n";
+        try (FileWriter w = new FileWriter(plist, StandardCharsets.UTF_8)) {
+            w.write(xml);
+        }
+        runQuiet("launchctl", "load", plist.getPath());
+        changed();
+    }
+
+    /** True when {@link #restart()} can bring Arc-Sim back by itself (macOS, ArcSim.app next to the jar). */
+    public static boolean canRestart() {
+        return CpuLimit.os() == CpuLimit.Os.MAC && appBundle() != null;
+    }
+
+    /**
+     * Quits and reopens Arc-Sim in the background (hosting comes back if a password is set), e.g. from /admin after
+     * putting a new ArcSim.jar on the Mac. Everyone is signed out, the host included; sign in on /admin again.
+     */
+    public static void restart() throws Exception {
+        if (!canRestart()) throw new IllegalStateException("Restart works on the Mac with ArcSim.app next to ArcSim.jar.");
+        File app = appBundle();
+        // A separate process that outlives this one: wait for it to exit, then open the app again.
+        new ProcessBuilder("/bin/sh", "-c", "sleep 6; /usr/bin/open -g -a \"$1\" --args --background", "arcsim-restart", app.getAbsolutePath())
+                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        System.out.println("Restarting Arc-Sim...");
+        markQuit(false);
+        AppConfig.get().save();
+        if (isOn()) stop();
+        System.exit(0);
+    }
+
     private static String escape(String s) {
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }

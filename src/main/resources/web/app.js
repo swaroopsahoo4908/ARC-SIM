@@ -2222,6 +2222,13 @@ function hostingTab() {
   const copy = W.button('Copy Link', () => { if (H && H.address) navigator.clipboard.writeText(H.address).catch(() => {}); });
   const openB = W.button('Open', () => { if (H && H.address) window.open(H.address, '_blank'); });
   const addrNote = W.hint('');
+  const restart = W.button('Restart Arc-Sim', async () => {
+    if ((await D.confirm('Restart Arc-Sim', 'Quit Arc-Sim on the Mac and open it again? Everyone is signed out, you included, and the site is down for about half a minute. Then sign in on /admin again.', ['Cancel', 'Restart'])) !== 1) return;
+    try {
+      await api('/api/hosting/restart', { body: {} });
+      D.message('Restarting', 'Arc-Sim is restarting on the Mac. Reload this page in about 30 seconds and sign in on /admin again.', 'info');
+    } catch { /* shown */ }
+  }, { tip: 'Quits and reopens Arc-Sim on the Mac, e.g. after putting a new ArcSim.jar there. Hosting comes back by itself.' });
   const cores = W.spin(1, 1, 64, 1, { width: 60 }), mem = W.spin(4, 0.5, 64, 0.5, { width: 70, decimals: 1 });
   cores.addEventListener('change', () => post('cores', { n: cores.value }));
   mem.addEventListener('change', () => post('memory', { gb: mem.value }));
@@ -2249,6 +2256,7 @@ function hostingTab() {
     H = h;
     status.textContent = h.starting ? `Starting ${h.provider}...` : h.hosting ? `Hosting through ${h.provider}. ${h.connected} connected.` : (h.error ? 'Not hosting. ' + h.error : 'Not hosting.');
     link.value = h.address || '';
+    restart.style.display = h.canRestart ? '' : 'none';
     link2.value = h.address2 || ''; link2.style.display = h.address2 ? '' : 'none';
     startStop.textContent = h.hosting ? 'Stop Hosting' : 'Start Hosting';
     startStop.disabled = !!h.starting || (!h.hosting && !h.ready);
@@ -2268,7 +2276,7 @@ function hostingTab() {
     jobsTitle.textContent = `Web jobs: ${grp(h.memoryInUseMb)} MB of the ${grp(h.memoryMb)} MB memory budget in use, ${h.cores} ${h.cores === 1 ? 'core' : 'cores'}`;
   }
   const top = el('div', { class: 'hostgrid' },
-    W.titled('Public Address', el('div', { class: 'pad6 col' }, status, link, link2, el('div', { class: 'flow' }, startStop, copy, openB), addrNote)),
+    W.titled('Public Address', el('div', { class: 'pad6 col' }, status, link, link2, el('div', { class: 'flow' }, startStop, copy, openB, restart), addrNote)),
     W.titled('Web Limits', el('div', { class: 'pad6 col' }, el('div', { class: 'flow' }, 'CPU cores for the web:', cores, coresOf), el('div', { class: 'flow' }, 'Memory for the web (GB):', mem), memNote)));
   const box = el('div', { class: 'pad fill col hosting' }, top,
     W.split(el('div', { class: 'fill col' }, usersTitle, users, ub), el('div', { class: 'fill col' }, jobsTitle, jobs, jb), { weight: 0.4, key: 'hosting' }));

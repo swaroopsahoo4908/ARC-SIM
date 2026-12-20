@@ -1821,6 +1821,25 @@ public final class WebServer {
                 }
                 case "start" -> com.arc.sim.Hosting.start();
                 case "stop" -> com.arc.sim.Hosting.stop();
+                case "restart" -> {
+                    if (!com.arc.sim.Hosting.canRestart()) throw new HttpError(400, "Restart works on the Mac with ArcSim.app next to ArcSim.jar.");
+                    // Answer first, then go: the page shows that it's restarting.
+                    Thread t = new Thread(() -> {
+                        try {
+                            Thread.sleep(1500);
+                            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                                try {
+                                    com.arc.sim.Hosting.restart();
+                                } catch (Exception e) {
+                                    System.out.println("Restart failed: " + e.getMessage());
+                                }
+                            });
+                        } catch (Exception ignored) {
+                        }
+                    }, "arcsim-restart");
+                    t.start();
+                    return Json.map("restarting", true);
+                }
                 default -> throw new HttpError(404, "No hosting action " + act);
             }
         }
@@ -1828,6 +1847,7 @@ public final class WebServer {
         for (Map<String, Object> j : Jobs.all()) if (j.get("owner") != null) jobs.add(j);
         Runtime rt = Runtime.getRuntime();
         return Json.map("address", com.arc.sim.Hosting.link(), "address2", com.arc.sim.Hosting.secondLink(),
+                "canRestart", com.arc.sim.Hosting.canRestart(), "keepRunning", com.arc.sim.Hosting.keepsRunning(),
                 "hosting", com.arc.sim.Hosting.isOn(), "starting", com.arc.sim.Hosting.isStarting(),
                 "provider", com.arc.sim.Hosting.providerName(com.arc.sim.Hosting.provider()),
                 "error", com.arc.sim.Hosting.lastError(), "ready", com.arc.sim.Hosting.providerReady(),
