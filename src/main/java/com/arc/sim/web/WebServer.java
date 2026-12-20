@@ -459,6 +459,20 @@ public final class WebServer {
      * This computer, reached directly: loopback address, a localhost Host header and no proxy headers. A tunnel or
      * reverse proxy running here connects from loopback too, so its forwarding headers or public Host mark it remote.
      */
+    /**
+     * Which public link a request came through. Both tunnels end at this one server, so every user, kick and block
+     * applies whichever link the host and the visitor use; this only labels the Users table.
+     */
+    static String via(HttpExchange ex) {
+        var h = ex.getRequestHeaders();
+        String host = (h.getFirst("Host") + " " + h.getFirst("X-Forwarded-Host")).toLowerCase(Locale.ROOT);
+        if (h.getFirst("CF-Connecting-IP") != null || h.getFirst("CF-Ray") != null) return "Cloudflare";
+        if (host.contains("ngrok")) return "ngrok";
+        if (host.contains(".ts.net")) return "Tailscale";
+        if (!ex.getRemoteAddress().getAddress().isLoopbackAddress()) return "network";
+        return "";
+    }
+
     private static boolean isLocal(HttpExchange ex) {
         if (!ex.getRemoteAddress().getAddress().isLoopbackAddress()) return false;
         var h = ex.getRequestHeaders();
@@ -525,6 +539,7 @@ public final class WebServer {
         if (u != null && !Users.blocked(u.id, address)) {
             u.lastSeen = System.currentTimeMillis();
             u.address = address;
+            u.via = via(ex);
             String tab = ex.getRequestHeaders().getFirst("X-ArcSim-Tab");
             if (tab != null) u.tab = tab.length() > 60 ? tab.substring(0, 60) : tab;
             USER.set(u);
@@ -624,6 +639,7 @@ public final class WebServer {
             Access.recordSuccess(address);
         }
         Users.User u = Users.signIn(id, address, ex.getRequestHeaders().getFirst("User-Agent"));
+        u.via = via(ex);
         ex.getResponseHeaders().add("Set-Cookie", "arcsim_session=" + u.token + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000"
                 + (byName(ex) ? "; Secure" : ""));
         if (keyOk) setKeyCookie(ex, key);
@@ -675,6 +691,7 @@ public final class WebServer {
         }
         Access.recordSuccess(address);
         Users.User u = Users.signInAdmin(address, ex.getRequestHeaders().getFirst("User-Agent"));
+        u.via = via(ex);
         ex.getResponseHeaders().add("Set-Cookie", "arcsim_session=" + u.token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800"
                 + (byName(ex) ? "; Secure" : ""));
         ex.getResponseHeaders().set("Location", "/");

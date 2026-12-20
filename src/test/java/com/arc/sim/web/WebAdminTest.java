@@ -38,6 +38,7 @@ class WebAdminTest {
         Access.setAdminPassword(null);
         Users.kick("admin");
         Users.kick("visitor1");
+        Users.kick("ngrokuser");
     }
 
     private static HttpResponse<String> req(String method, String path, String form, String cookie) throws Exception {
@@ -66,6 +67,47 @@ class WebAdminTest {
         HttpResponse<String> h = req("GET", "api/hosting", null, c);
         assertEquals(200, h.statusCode(), h.body());
         assertTrue(h.body().contains("\"address2\""), h.body());
+    }
+
+    /** A request as a tunnel delivers it: the public host name, the visitor's address in a forwarding header. */
+    private static HttpResponse<String> via(String host, boolean cloudflare, String method, String path, String form, String cookie) throws Exception {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path)).header("X-Forwarded-For", cloudflare ? "198.51.100.7" : "192.0.2.44")
+                .method(method, form == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(form));
+        b.setHeader("X-Forwarded-Host", host);
+        if (cloudflare) b.header("CF-Connecting-IP", "198.51.100.7").header("CF-Ray", "8f1e2d3c4b5a6978-IAD");
+        if (form != null) b.header("Content-Type", "application/x-www-form-urlencoded");
+        if (cookie != null) b.header("Cookie", cookie);
+        return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void adminOnCloudflareManagesUsersOnNgrok() throws Exception {
+        // A visitor signs in on the ngrok link...
+        HttpResponse<String> v = via("abc123.ngrok-free.dev", false, "POST", "login", "user=ngrokuser&password=site+password+1", null);
+        assertEquals(303, v.statusCode(), v.body());
+        String vc = cookie(v);
+        assertEquals(200, via("abc123.ngrok-free.dev", false, "GET", "api/info", null, vc).statusCode());
+        // ...and the host signs in on /admin through Cloudflare.
+        HttpResponse<String> a = via("arcsim.dpdns.org", true, "POST", "admin", "password=admin+password+12", null);
+        assertEquals(303, a.statusCode(), a.body());
+        String ac = cookie(a);
+        String hosting = via("arcsim.dpdns.org", true, "GET", "api/hosting", null, ac).body();
+        assertTrue(hosting.contains("\"id\":\"ngrokuser\""), "the ngrok visitor is in the admin's Users table: " + hosting);
+        java.util.Map<String, Object> row = Users.list().stream().filter(u -> "ngrokuser".equals(u.get("id"))).findFirst().orElseThrow();
+        assertEquals("ngrok", row.get("via"));
+        java.util.Map<String, Object> me = Users.list().stream().filter(u -> "admin".equals(u.get("id"))).findFirst().orElseThrow();
+        assertEquals("Cloudflare", me.get("via"));
+        // Kick from the Cloudflare admin page reaches the ngrok visitor.
+        HttpResponse<String> k = via("arcsim.dpdns.org", true, "POST", "api/hosting/kick", "{\"id\":\"ngrokuser\"}", ac);
+        assertEquals(200, k.statusCode(), k.body());
+        assertEquals(401, via("abc123.ngrok-free.dev", false, "GET", "api/info", null, vc).statusCode(), "signed out on ngrok too");
+        // Block keeps them out on either link.
+        HttpResponse<String> v2 = via("abc123.ngrok-free.dev", false, "POST", "login", "user=ngrokuser&password=site+password+1", null);
+        assertEquals(303, v2.statusCode());
+        assertEquals(200, via("arcsim.dpdns.org", true, "POST", "api/hosting/block", "{\"id\":\"ngrokuser\"}", ac).statusCode());
+        assertNotEquals(303, via("arcsim.dpdns.org", true, "POST", "login", "user=ngrokuser&password=site+password+1", null).statusCode(),
+                "blocked on the Cloudflare link as well");
+        Users.unblockAll();
     }
 
     @Test

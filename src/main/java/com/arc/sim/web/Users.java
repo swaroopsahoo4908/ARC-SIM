@@ -33,6 +33,8 @@ public final class Users {
         public volatile String tab = "";
         /** Signed in on /admin: treated as the host. */
         public volatile boolean admin;
+        /** Which link this browser came in through: Cloudflare, ngrok, Tailscale, network (LAN), or blank. */
+        public volatile String via = "";
 
         User(String id, String token, String address, String agent) {
             this.id = id;
@@ -170,10 +172,13 @@ public final class Users {
             Map<String, Object> r = rows.get(u.id.toLowerCase(Locale.ROOT));
             if (r == null) {
                 rows.put(u.id.toLowerCase(Locale.ROOT), Json.map("id", u.id, "address", u.address, "agent", u.agent,
-                        "signedIn", u.signedIn, "lastSeen", u.lastSeen, "connected", u.connected(), "tab", u.tab, "sessions", 1, "admin", u.admin));
+                        "signedIn", u.signedIn, "lastSeen", u.lastSeen, "connected", u.connected(), "tab", u.tab, "sessions", 1, "admin", u.admin, "via", u.via));
             } else {
                 r.put("sessions", ((Number) r.get("sessions")).intValue() + 1);
                 r.put("connected", (Boolean) r.get("connected") || u.connected());
+                // One ID on both links (e.g. phone on ngrok, laptop on Cloudflare): show both.
+                String v = String.valueOf(r.get("via"));
+                if (!u.via.isEmpty() && !v.contains(u.via)) r.put("via", v.isEmpty() ? u.via : v + " + " + u.via);
             }
         }
         return new ArrayList<>(rows.values());

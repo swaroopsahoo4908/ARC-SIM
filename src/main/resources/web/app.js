@@ -2227,7 +2227,7 @@ function hostingTab() {
   mem.addEventListener('change', () => post('memory', { gb: mem.value }));
   const memNote = W.hint(''), coresOf = el('span', {}, '');
   const usersTitle = el('div', { class: 'tblhead' }, 'Users');
-  const users = W.table([{ name: 'User ID', w: 130 }, { name: 'Status', w: 80 }, { name: 'Looking at', w: 170 }, { name: 'Address', w: 120 }, { name: 'Signed in', w: 80 }, { name: 'Last seen', w: 80 }, { name: 'Browsers', w: 60 }, { name: 'Jobs' }], { sortable: false });
+  const users = W.table([{ name: 'User ID', w: 130 }, { name: 'Status', w: 80 }, { name: 'Looking at', w: 170 }, { name: 'Address', w: 120 }, { name: 'Via', w: 90 }, { name: 'Signed in', w: 80 }, { name: 'Last seen', w: 80 }, { name: 'Browsers', w: 60 }, { name: 'Jobs' }], { sortable: false });
   const jobsTitle = el('div', { class: 'tblhead' }, 'Web jobs');
   const jobs = W.table([{ name: '#', w: 40 }, { name: 'User', w: 100 }, { name: 'Job', w: 240 }, { name: 'Priority', w: 60 }, { name: 'State', w: 80 }, { name: 'Progress', w: 140 }, { name: 'Threads', w: 60 }, { name: 'Memory (MB)', w: 90 }, { name: 'Time' }], { sortable: false });
   const selUser = () => users.selected(), selJob = () => jobs.selected();
@@ -2258,7 +2258,7 @@ function hostingTab() {
     mem.value = Math.round(h.memoryMb / 512) / 2;
     memNote.innerHTML = `Java can use ${(h.heapMb / 1024).toFixed(1)} GB in all (${(h.heapUsedMb / 1024).toFixed(1)} GB in use). Web jobs together use at most this many threads, so this many cores at full load. Jobs wait in the queue (highest priority first) until cores and memory free up; each user may have 3 going.`;
     const jobsOf = (id) => { let r = 0, q = 0; for (const j of h.jobs) if (String(j.owner).toLowerCase() === String(id).toLowerCase()) { if (j.state === 'running') r++; else if (j.state === 'queued') q++; } return r + q === 0 ? '' : r === 0 ? `${q} queued` : `${r} running${q ? `, ${q} queued` : ''}`; };
-    users.setRows(h.users.map((u) => ({ key: u.id, item: u, cells: [u.id + (u.admin ? ' (host)' : ''), u.connected ? 'Connected' : 'Away', u.tab || '', u.address || '', time(u.signedIn), ago(u.lastSeen), u.sessions, jobsOf(u.id)] })));
+    users.setRows(h.users.map((u) => ({ key: u.id, item: u, cells: [u.id + (u.admin ? ' (host)' : ''), u.connected ? 'Connected' : 'Away', u.tab || '', u.address || '', u.via || (u.admin ? '' : 'this Mac'), time(u.signedIn), ago(u.lastSeen), u.sessions, jobsOf(u.id)] })));
     usersTitle.textContent = `Users: ${h.users.length} signed in, ${h.connected} connected${h.blocked.length ? ', blocked: ' + h.blocked.join(', ') : ''}`;
     const rank = (j) => j.state === 'running' ? 0 : j.state === 'queued' ? 1 : 2;
     const js = h.jobs.slice().sort((a, b) => rank(a) - rank(b) || b.priority - a.priority || a.id - b.id);

@@ -307,7 +307,7 @@ public final class HostingPanel extends JPanel {
         p.add(usersTitle, BorderLayout.NORTH);
         usersTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         usersTable.setRowHeight(22);
-        widths(usersTable, 140, 90, 200, 130, 90, 90, 70, 160);
+        widths(usersTable, 140, 90, 200, 130, 90, 90, 90, 70, 160);
         p.add(new JScrollPane(usersTable), BorderLayout.CENTER);
         JButton kick = new JButton("Kick");
         kick.setToolTipText("Signs the user out and stops their jobs. They can sign back in with the password.");
@@ -503,7 +503,7 @@ public final class HostingPanel extends JPanel {
 
     private static final class UsersModel extends AbstractTableModel {
         final List<Map<String, Object>> rows = new ArrayList<>();
-        final String[] cols = {"User ID", "Status", "Looking at", "Address", "Signed in", "Last seen", "Browsers", "Jobs"};
+        final String[] cols = {"User ID", "Status", "Looking at", "Address", "Via", "Signed in", "Last seen", "Browsers", "Jobs"};
 
         void set(List<Map<String, Object>> r) {
             rows.clear();
@@ -519,13 +519,14 @@ public final class HostingPanel extends JPanel {
         public Object getValueAt(int r, int c) {
             Map<String, Object> u = rows.get(r);
             return switch (c) {
-                case 0 -> u.get("id");
+                case 0 -> u.get("id") + (Boolean.TRUE.equals(u.get("admin")) ? " (you, /admin)" : "");
                 case 1 -> Boolean.TRUE.equals(u.get("connected")) ? "Connected" : "Away";
                 case 2 -> u.get("tab");
                 case 3 -> u.get("address");
-                case 4 -> time(u.get("signedIn"));
-                case 5 -> ago(u.get("lastSeen"));
-                case 6 -> u.get("sessions");
+                case 4 -> u.get("via");
+                case 5 -> time(u.get("signedIn"));
+                case 6 -> ago(u.get("lastSeen"));
+                case 7 -> u.get("sessions");
                 default -> jobsOf(String.valueOf(u.get("id")));
             };
         }
