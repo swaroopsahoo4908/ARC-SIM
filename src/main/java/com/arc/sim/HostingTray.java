@@ -90,7 +90,7 @@ final class HostingTray {
             if ("running".equals(j.get("state"))) running++;
             else if ("queued".equals(j.get("state"))) queued++;
         }
-        sig.append('#').append(running).append('/').append(queued).append(com.arc.sim.web.WorkerClient.appStatus());
+        sig.append('#').append(running).append('/').append(queued);
         if (sig.toString().equals(shown)) return;
         shown = sig.toString();
 
@@ -102,6 +102,7 @@ final class HostingTray {
         PopupMenu m = new PopupMenu();
         m.add(disabled(summary));
         if (on) m.add(disabled(Hosting.link()));
+        if (on && Hosting.secondLink() != null) m.add(disabled(Hosting.secondLink()));
         m.addSeparator();
         if (on) {
             m.add(item("Copy Link", () -> Toolkit.getDefaultToolkit().getSystemClipboard()
@@ -120,7 +121,7 @@ final class HostingTray {
             Menu via = new Menu("Host Through");
             for (Hosting.Provider p : Hosting.Provider.values()) {
                 CheckboxMenuItem c = new CheckboxMenuItem(Hosting.providerName(p)
-                        + (p == Hosting.Provider.CLOUDFLARE && !Hosting.cloudflareReady() ? " (not set up)" : ""), p == Hosting.provider());
+                        + (p != Hosting.Provider.NGROK && !Hosting.cloudflareReady() ? " (not set up)" : ""), p == Hosting.provider());
                 c.addItemListener(e -> SwingUtilities.invokeLater(() -> Hosting.setProvider(p)));
                 via.add(c);
             }
@@ -148,12 +149,6 @@ final class HostingTray {
         }
         m.add(who);
         m.add(disabled("Web jobs: " + running + " running, " + queued + " queued"));
-        m.addSeparator();
-        CheckboxMenuItem help = new CheckboxMenuItem("Help the Server", com.arc.sim.web.WorkerClient.appRunning());
-        help.setEnabled(com.arc.sim.web.WorkerClient.appHasToken() && !com.arc.sim.web.WorkerClient.appServer().isBlank());
-        help.addItemListener(e -> SwingUtilities.invokeLater(() -> com.arc.sim.web.WorkerClient.appConfigure(null, null, help.getState())));
-        m.add(help);
-        m.add(disabled(com.arc.sim.web.WorkerClient.appStatus()));
         m.addSeparator();
         m.add(item("Show Arc-Sim", showWindow));
         m.add(item("Hosting Tab...", showHosting));

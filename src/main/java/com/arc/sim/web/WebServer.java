@@ -103,7 +103,7 @@ public final class WebServer {
         return start(port, share, share);
     }
 
-    private static synchronized String start(int port, boolean lan, boolean keyed) throws IOException {
+    static synchronized String start(int port, boolean lan, boolean keyed) throws IOException {
         if (running != null && (running.lan != lan || (running.shareKey != null) != keyed)) stop();
         if (running == null) {
             LogBuffer.install();
@@ -146,18 +146,6 @@ public final class WebServer {
         } catch (Exception ignored) {
         }
         return out;
-    }
-
-    /**
-     * Server mode ({@code server} command): Arc-Sim runs on a machine of its own behind a tunnel, with no window and
-     * no trusted "this computer". Every request is a visitor's, and the host signs in on /admin.
-     */
-    static volatile boolean serverMode;
-    /** Server mode: the public address as configured (e.g. https://arcsim.dpdns.org), shown on the Hosting tab. */
-    static volatile String serverAddress;
-
-    public static boolean serverMode() {
-        return serverMode;
     }
 
     /** The share key, kept in .arc-sim-access.properties so a link sent once keeps working; new key with {@link #newShareKey()}. */
@@ -270,6 +258,10 @@ public final class WebServer {
         Users.clear();
     }
 
+    public static boolean hasAdminPassword() {
+        return Access.hasAdminPassword();
+    }
+
     public static boolean hasPassword() {
         return Access.hasPassword();
     }
@@ -326,40 +318,6 @@ public final class WebServer {
         }
         if (!a.contains("--no-browser")) openBrowser(url);
         System.out.println("Press Ctrl+C to stop.");
-        Thread.currentThread().join();
-    }
-
-    /**
-     * {@code server [port] [--bind-all] [--address URL]}: the full web app on a machine of its own. No window, every
-     * request is a visitor's (signed in with a user ID and the site password), and the host signs in on /admin for
-     * the Hosting tab and every engine. Put a tunnel or reverse proxy in front (cloudflared to 127.0.0.1:port).
-     */
-    public static void server(String[] args) throws Exception {
-        List<String> a = Arrays.asList(args);
-        System.setProperty("java.awt.headless", "true");
-        System.setProperty("arcsim.server", "true");
-        serverMode = true;
-        try {
-            javax.swing.SwingUtilities.invokeAndWait(Theme::installClassic);
-        } catch (Throwable ignored) {
-        }
-        int port = DEFAULT_PORT;
-        for (String s : args) if (s.matches("\\d+")) port = Integer.parseInt(s);
-        String addr = arg(a, "--address");
-        if (addr == null) addr = System.getenv("ARCSIM_ADDRESS");
-        serverAddress = addr == null ? null : addr.replaceAll("/+$", "");
-        start(port, a.contains("--bind-all"), true);
-        System.out.println("Arc-Sim server on port " + port + (a.contains("--bind-all") ? " (all interfaces)" : " (127.0.0.1)")
-                + ", data in " + AppConfig.appDir());
-        Jobs.atOnce(); // loads the job settings (server defaults) before they are printed
-        System.out.printf("Web: %d of %d cores, %d MB memory budget, Java heap %d MB.%n", CpuLimit.webCores(), CpuLimit.TOTAL,
-                Jobs.memoryBudgetMb(), Runtime.getRuntime().maxMemory() / 1048576);
-        if (!Access.hasPassword()) System.out.println("No site password yet: visitors need the key link. Set one: java -jar ArcSim.jar password");
-        if (!Access.hasAdminPassword()) System.out.println("No admin password yet, so /admin is closed. Set one: java -jar ArcSim.jar admin-password");
-        if (serverAddress != null) System.out.println("Visitors: " + serverAddress + "/   Host: " + serverAddress + "/admin");
-        System.out.println(Workers.hasToken() ? "Workers can connect (Engine 2/3 and CFD finite volume go to the Mac while it is connected)."
-                : "No worker token yet. To let the Mac help: java -jar ArcSim.jar worker-token");
-        Burst.watch();
         Thread.currentThread().join();
     }
 
@@ -440,10 +398,6 @@ public final class WebServer {
     private void handle(HttpExchange ex) throws IOException {
         Req r = new Req(ex);
         try {
-            if ("api".equals(r.part(0)) && "worker".equals(r.part(1))) {
-                workerApi(ex, r);
-                return;
-            }
             r.local = isLocal(ex);
             REMOTE.set(!r.local);
             // The sign-in page shows the app icon before anyone has signed in.
@@ -451,7 +405,7 @@ public final class WebServer {
                 admitRemote(ex, r);
                 Users.User u = USER.get();
                 if (u != null && u.admin) {
-                    // The host signed in on the admin page (server mode): same rights as a browser on the host itself.
+                    // The host signed in on /admin from another computer: same rights as a browser on the Mac itself.
                     r.local = true;
                     REMOTE.set(false);
                 } else if (u != null) {
@@ -506,9 +460,6 @@ public final class WebServer {
      * reverse proxy running here connects from loopback too, so its forwarding headers or public Host mark it remote.
      */
     private static boolean isLocal(HttpExchange ex) {
-        // On a server nothing is "this computer": the tunnel connects from loopback, and so could anything else on the
-        // machine. The host signs in on /admin instead.
-        if (serverMode) return false;
         if (!ex.getRemoteAddress().getAddress().isLoopbackAddress()) return false;
         var h = ex.getRequestHeaders();
         for (String k : List.of("X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "X-Real-IP", "CF-Connecting-IP")) {
@@ -545,50 +496,6 @@ public final class WebServer {
     private static boolean keyMatches(String given, String key) {
         return given != null && key != null && java.security.MessageDigest.isEqual(given.getBytes(StandardCharsets.UTF_8),
                 key.getBytes(StandardCharsets.UTF_8));
-    }
-
-    /**
-     * Lets a remote browser in. Everyone signs in with a user ID of their own; the credential is the key from the link
-     * (query, cookie or X-ArcSim-Key header) or, when one is set, the access password. Signing in sets a session
-     * cookie, which is what every later request carries. Programs may send X-ArcSim-Key and X-ArcSim-User instead.
-     */
-    /**
-     * A computer lending its cores (see Workers): no session, a worker token instead. poll is a long poll; input sends
-     * one of a job's files; done takes the zipped output. Each call names the worker by its id.
-     */
-    private void workerApi(HttpExchange ex, Req r) throws IOException {
-        String auth = ex.getRequestHeaders().getFirst("Authorization");
-        String token = auth != null && auth.startsWith("Bearer ") ? auth.substring(7) : null;
-        if (!Workers.checkToken(token)) {
-            String client = Access.clientId(ex);
-            if (Access.lockedForSeconds(client) > 0) throw new HttpError(429, "Too many wrong tokens; wait.");
-            Access.recordFailure(client);
-            throw new HttpError(401, Workers.hasToken() ? "Wrong worker token." : "This server has no worker token yet. On the server run: java -jar ArcSim.jar worker-token");
-        }
-        String worker = ex.getRequestHeaders().getFirst("X-Worker-Id");
-        switch (r.part(2)) {
-            case "poll" -> {
-                try {
-                    sendJson(ex, 200, Workers.poll(r.json()));
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw new HttpError(503, "Server stopping");
-                }
-            }
-            case "input" -> {
-                File f = Workers.input(worker, Integer.parseInt(r.q("job", "-1")), r.q("name", ""));
-                send(ex, 200, "application/octet-stream", Files.readAllBytes(f.toPath()), null);
-            }
-            case "part" -> {
-                Workers.part(worker, Integer.parseInt(r.q("job", "-1")), ex.getRequestBody());
-                sendJson(ex, 200, Json.map("ok", true));
-            }
-            case "done" -> {
-                Workers.doneFromParts(worker, Integer.parseInt(r.q("job", "-1")), r.q("state", "failed"), r.q.get("error"));
-                sendJson(ex, 200, Json.map("ok", true));
-            }
-            default -> throw new HttpError(404, "No worker call " + r.part(2));
-        }
     }
 
     private void admitRemote(HttpExchange ex, Req r) throws IOException {
@@ -774,11 +681,11 @@ public final class WebServer {
         ex.sendResponseHeaders(303, -1);
     }
 
-    /** The host's sign-in (server mode): the admin password only. */
+    /** The host's sign-in from anywhere: the admin password only. */
     private static void sendAdminPage(HttpExchange ex, int code, String message) throws IOException {
         String html = page("/admin", "Host sign-in: the Hosting tab and every engine.",
                 "<label for=\"p\">Admin password:</label><input id=\"p\" type=\"password\" name=\"password\" autofocus autocomplete=\"current-password\" required>",
-                "This is the admin password set on the server (java -jar ArcSim.jar admin-password), not the visitors' password.",
+                "This is the host's admin password (java -jar ArcSim.jar admin-password on the hosting Mac), not the visitors' password.",
                 message, "Sign In");
         ex.getResponseHeaders().set("X-ArcSim-Login", "1"); // the page's service worker must not keep this as the app
         ex.getResponseHeaders().set("X-ArcSim-Login", "1");
@@ -974,7 +881,7 @@ public final class WebServer {
                 "weatherKeySet", !AppConfig.get().weatherApiKey.isBlank(), "sites", sites,
                 "busy", Jobs.busy(), "meshUsesCad", MeshSource.useCad(), "shared", lan, "publicUrl", Tunnel.url() != null ? Tunnel.url() : Ngrok.url() != null ? Ngrok.url() : Funnel.url(), "remote", remote,
                 "passwordSet", Access.hasPassword(), "user", user(), "userFolder", remote && user() != null ? "OpenRocket/Web Users/" + user() : null,
-                "admin", USER.get() != null && USER.get().admin, "server", serverMode, "host", !remote,
+                "admin", USER.get() != null && USER.get().admin, "host", !remote,
                 "cpu", cpuText(), "atOnce", Jobs.atOnce(), "maxAtOnce", Jobs.maxAtOnce(),
                 "printMaterial", PrintMaterial.current().name(), "printMaterials", printMaterials(),
                 "folders", Json.map("fullFactorial", OutputNaming.FULL_FACTORIAL_FOLDER, "solves", OutputNaming.OPENROCKET_SOLVES_FOLDER,
@@ -1821,38 +1728,6 @@ public final class WebServer {
         };
     }
 
-    /** The same job for a worker: the prepared rocket (and its flight-log calibration) plus the request. */
-    private static Jobs.Remote remote(String kind, Map<String, Object> b, File ork, File out, StringBuilder log, Jobs.Remote.Finish finish) {
-        Map<String, Object> spec = new LinkedHashMap<>(b);
-        spec.put("orkName", ork.getName());
-        spec.put("prepLog", log.toString());
-        Map<String, File> inputs = new LinkedHashMap<>();
-        inputs.put("rocket", ork);
-        File cal = FlightCal.sidecar(ork);
-        if (cal.isFile()) inputs.put("calibration", cal);
-        return new Jobs.Remote(kind, spec, inputs, out, finish);
-    }
-
-    /** A worker's result with its "@out/..." paths turned into paths under this server's output folder. */
-    @SuppressWarnings("unchecked")
-    private <T> T remap(T json, File out) {
-        if (json instanceof Map<?, ?> m) {
-            Map<String, Object> r = new LinkedHashMap<>();
-            for (var e : m.entrySet()) r.put(String.valueOf(e.getKey()), remap(e.getValue(), out));
-            return (T) r;
-        }
-        if (json instanceof List<?> l) {
-            List<Object> r = new ArrayList<>();
-            for (Object o : l) r.add(remap(o, out));
-            return (T) r;
-        }
-        if (json instanceof String str && str.startsWith("@out/")) {
-            if (out == null) return null;
-            return (T) rel(new File(out, str.substring(5)));
-        }
-        return json;
-    }
-
     private Object startDesign(Map<String, Object> b) throws Exception {
         StringBuilder log = new StringBuilder();
         File ork = jobRocket(b, log);
@@ -1863,7 +1738,7 @@ public final class WebServer {
         return Jobs.start("Engine 2: Design Solver", "design", l -> {
             System.out.print(log);
             return EngineRuns.design(ork, spec, out, l, here);
-        }, remote("design", spec, ork, out, log, (v, bin) -> remap(v, out)));
+        });
     }
 
     static Map<String, Object> designJson(DesignSolver.Result res, java.util.function.Function<File, String> rel) {
@@ -1892,21 +1767,13 @@ public final class WebServer {
             lastWeatherRuns.put(key, new Object[]{w.res, w.reading, w.apogeeM, w.timeMinS, w.timeMaxS});
             w.json.put("runKey", key);
             return w.json;
-        }, remote("weather", spec, ork, out, log, (v, bin) -> {
-            if (!(remap(v, out) instanceof Map<?, ?> m)) return null;
-            Map<String, Object> j = Json.obj(m);
-            // The worker wrote the PDF report with the run; the report button just hands it over.
-            String key = UUID.randomUUID().toString().substring(0, 8);
-            lastWeatherRuns.put(key, new Object[]{"pdf", j.remove("report")});
-            j.put("runKey", key);
-            return j;
-        }));
+        });
     }
 
     // =================================================================================================== hosting (host only)
 
     /**
-     * The Hosting tab in the browser, for the host only: on the Mac (local) or signed in on /admin (server). The
+     * The Hosting tab in the browser, for the host only (the Mac's own browser). The
      * same as the window's Hosting tab: address, web cores and memory, users with kick/block, every web job.
      */
     private Object hosting(Req r) throws Exception {
@@ -1935,33 +1802,22 @@ public final class WebServer {
                         default -> throw new HttpError(400, "do: up, down, top or cancel");
                     }
                 }
-                case "workerToken" -> {
-                    return Json.map("token", Workers.newToken());
-                }
-                case "burstStop" -> Burst.stopNow();
-                case "start" -> {
-                    if (serverMode) throw new HttpError(400, "On a server the tunnel runs as its own service.");
-                    com.arc.sim.Hosting.start();
-                }
-                case "stop" -> {
-                    if (serverMode) throw new HttpError(400, "On a server the tunnel runs as its own service.");
-                    com.arc.sim.Hosting.stop();
-                }
+                case "start" -> com.arc.sim.Hosting.start();
+                case "stop" -> com.arc.sim.Hosting.stop();
                 default -> throw new HttpError(404, "No hosting action " + act);
             }
         }
         List<Object> jobs = new ArrayList<>();
         for (Map<String, Object> j : Jobs.all()) if (j.get("owner") != null) jobs.add(j);
         Runtime rt = Runtime.getRuntime();
-        return Json.map("server", serverMode, "address", serverMode ? serverAddress : com.arc.sim.Hosting.link(),
-                "hosting", serverMode || com.arc.sim.Hosting.isOn(), "starting", !serverMode && com.arc.sim.Hosting.isStarting(),
-                "provider", serverMode ? "server" : com.arc.sim.Hosting.providerName(com.arc.sim.Hosting.provider()),
-                "error", serverMode ? null : com.arc.sim.Hosting.lastError(), "ready", serverMode || com.arc.sim.Hosting.providerReady(),
+        return Json.map("address", com.arc.sim.Hosting.link(), "address2", com.arc.sim.Hosting.secondLink(),
+                "hosting", com.arc.sim.Hosting.isOn(), "starting", com.arc.sim.Hosting.isStarting(),
+                "provider", com.arc.sim.Hosting.providerName(com.arc.sim.Hosting.provider()),
+                "error", com.arc.sim.Hosting.lastError(), "ready", com.arc.sim.Hosting.providerReady(),
                 "passwordSet", Access.hasPassword(), "cores", CpuLimit.webCores(), "maxCores", CpuLimit.TOTAL,
                 "memoryMb", Jobs.memoryBudgetMb(), "memoryInUseMb", Jobs.memoryInUseMb(), "heapMb", rt.maxMemory() / 1048576,
                 "heapUsedMb", (rt.totalMemory() - rt.freeMemory()) / 1048576, "users", Users.list(), "blocked", Users.blockedIds(),
-                "connected", Users.connectedCount(), "jobs", jobs, "workers", Workers.list(), "workerToken", Workers.hasToken(),
-                "burst", serverMode ? Burst.status() : null);
+                "connected", Users.connectedCount(), "jobs", jobs);
     }
 
     /** Launch Day (phone tab): ballast for the target in today's weather, ARC score +/-, go/no-go checks. */
@@ -1973,7 +1829,7 @@ public final class WebServer {
         return Jobs.start("Launch Day: " + name, "launchday", l -> {
             System.out.print(log);
             return EngineRuns.launchDay(ork, b, l);
-        }, remote("launchday", b, ork, null, log, (v, bin) -> v));
+        });
     }
 
     // =================================================================================================== flight logs
@@ -2156,7 +2012,7 @@ public final class WebServer {
         return Jobs.start("Compare motors: " + ork.getName().replaceFirst("(?i)\\.ork$", ""), "motors", l -> {
             System.out.print(log);
             return EngineRuns.motors(ork, b, l);
-        }, remote("motors", b, ork, null, log, (v, bin) -> v));
+        });
     }
 
     /** Flight log calibration: fit OpenRocket's drag and the parachute's Cd to a logged flight. */
@@ -2276,10 +2132,6 @@ public final class WebServer {
     private Object startReport(Map<String, Object> b) throws Exception {
         Object[] run = lastWeatherRuns.get(Json.str(b, "runKey", ""));
         if (run == null) throw new HttpError(404, "Run that weather design again; its result is no longer in memory.");
-        if ("pdf".equals(run[0])) {
-            if (run[1] == null) throw new HttpError(404, "That run's report wasn't written; run it again.");
-            return Jobs.start("Engine 3: PDF Report", "report", l -> Json.map("pdf", run[1]));
-        }
         return Jobs.start("Engine 3: Generate PDF Report", "report", l -> {
             WeatherDrivenDesign.Result res = (WeatherDrivenDesign.Result) run[0];
             File pdf = new File(res.runDir != null ? res.runDir : appDir, "weather_design_report.pdf");
@@ -2439,15 +2291,11 @@ public final class WebServer {
         return null;
     }
 
-    /** Drops the 3D fin model from a panel served to a browser (finite volume goes to the host's Mac instead). */
+    /** Greys out the long-run buttons and drops the 3D fin model from a panel served to a browser. */
     private static void leaveOutHeavyWork(java.awt.Component c) {
         if (c instanceof javax.swing.JButton b && "Run Finite Volume".equals(b.getText())) {
-            if (serverMode) {
-                b.setToolTipText("Runs on the host's Mac while it is connected.");
-            } else {
-                b.setEnabled(false);
-                b.setToolTipText("Runs for a long time, so shared links leave it out. Use the Arc-Sim app.");
-            }
+            b.setEnabled(false);
+            b.setToolTipText("Runs for a long time, so browser mode leaves it out. Use the Arc-Sim app.");
         }
         if (c instanceof javax.swing.JComboBox<?> box) {
             for (int i = box.getItemCount() - 1; i >= 0; i--) {
@@ -2481,38 +2329,6 @@ public final class WebServer {
                         task.run(l);
                         return null;
                     });
-                } catch (IllegalStateException e) {
-                    if (holder[0] != null) holder[0].event(Json.map("type", "message", "title", "Browser mode", "kind", "warn", "text", e.getMessage()));
-                }
-            }
-
-            @Override
-            public void runFv(com.arc.sim.cfd.FvJob job, com.arc.sim.cfd.CfdStudy study, java.util.function.Consumer<com.arc.sim.cfd.FvJob.Answer> apply) {
-                // A visitor's finite-volume run goes to the host's Mac only; the host's own runs go there too when
-                // it is connected, otherwise they run on this computer.
-                if (remote && !Workers.heavyConnected()) {
-                    if (holder[0] != null) holder[0].event(Json.map("type", "message", "title", "Browser mode", "kind", "info",
-                            "text", serverMode ? "The finite-volume solver runs on the host's Mac, and it isn't connected right now. Try again when it is."
-                                    : "The finite-volume solver runs for a long time, so shared links leave it out. Run it in the Arc-Sim app."));
-                    return;
-                }
-                if (remote) job.caseDir = null; // the OpenFOAM case export stays in the app
-                File cd = job.caseDir;
-                Map<String, Object> spec = job.toMap();
-                spec.put("orkName", study.orkFile.getName());
-                Jobs.Remote r = new Jobs.Remote("cfd-heavy", spec, Map.of("rocket", study.orkFile), cd, (v, bin) -> {
-                    if (bin == null) throw new IOException("the worker sent no CFD result");
-                    com.arc.sim.cfd.FvJob.Answer a = com.arc.sim.cfd.FvJob.unpack(bin);
-                    if (a.fv != null) a.fv.caseDir = cd;
-                    apply.accept(a);
-                    return Json.map("done", true);
-                });
-                Jobs.Work local = remote ? null : l -> {
-                    apply.accept(job.run(study, this::log, l));
-                    return null;
-                };
-                try {
-                    Jobs.start(job.name(), "cfd-heavy", owner, local, r);
                 } catch (IllegalStateException e) {
                     if (holder[0] != null) holder[0].event(Json.map("type", "message", "title", "Browser mode", "kind", "warn", "text", e.getMessage()));
                 }

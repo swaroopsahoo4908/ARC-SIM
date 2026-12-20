@@ -104,7 +104,6 @@ public class ArcSimGui extends JFrame {
         tabs.addTab("Hosting", hostingPanel);
         mainTabs = tabs;
         tray = HostingTray.install(loadAppIcon(), this::showWindow, this::showHostingTab, this::quit, this::showPasswordDialog);
-        com.arc.sim.web.WorkerClient.appStart(); // "Help the server", if it was on
         installReopenHandler();
 
         log.setEditable(false);
@@ -1471,6 +1470,33 @@ public class ArcSimGui extends JFrame {
         }
     }
 
+    /** The host's own password for /admin, to manage hosting from another computer. */
+    private void showAdminPasswordDialog() {
+        JPasswordField p1 = new JPasswordField(20), p2 = new JPasswordField(20);
+        FormBuilder f = new FormBuilder();
+        f.addRow("New admin password:", p1);
+        f.addRow("Again:", p2);
+        f.addRow("", new JLabel("<html><small>At least 10 characters, and not the visitors' password. Sign in with it at<br>"
+                + "&lt;your address&gt;/admin (the ngrok or Cloudflare link) to get the Hosting tab and every engine.<br>"
+                + "Leave both blank to turn /admin off." + (com.arc.sim.web.WebServer.hasAdminPassword() ? " One is set now." : "") + "</small></html>"));
+        while (true) {
+            int ok = JOptionPane.showConfirmDialog(this, f.panel(), "Arc-Sim admin password", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+            if (ok != JOptionPane.OK_OPTION) return;
+            String a = new String(p1.getPassword()), b = new String(p2.getPassword());
+            if (!a.equals(b)) {
+                JOptionPane.showMessageDialog(this, "The two entries differ.", "Arc-Sim admin password", JOptionPane.WARNING_MESSAGE);
+                continue;
+            }
+            try {
+                com.arc.sim.web.WebServer.setAdminPassword(a);
+                appendLog(a.isBlank() ? "Admin password removed; /admin is closed.\n" : "Admin password set. Sign in at <your address>/admin.\n");
+                return;
+            } catch (IllegalArgumentException ex) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(), "Arc-Sim admin password", JOptionPane.WARNING_MESSAGE);
+            }
+        }
+    }
+
     /** Fixed public address through ngrok's free dev domain or Tailscale Funnel, behind the access password. */
     private void showFixedAddressDialog() {
         int port = com.arc.sim.web.WebServer.DEFAULT_PORT;
@@ -2051,7 +2077,7 @@ public class ArcSimGui extends JFrame {
             Hosting.startAsync();
         } else if (background) {
             appendLog("Hosting did not start at login: " + (Hosting.providerReady() ? "no access password set."
-                    : Hosting.provider() == Hosting.Provider.CLOUDFLARE ? "Cloudflare isn't set up." : "ngrok is not installed.") + "\n");
+                    : Hosting.provider() != Hosting.Provider.NGROK && !Hosting.cloudflareReady() ? "Cloudflare isn't set up." : "ngrok is not installed.") + "\n");
         }
     }
 
@@ -2082,6 +2108,9 @@ public class ArcSimGui extends JFrame {
         fixedItem.addActionListener(e -> showFixedAddressDialog());
         JMenuItem passwordItem = new JMenuItem("Set Access Password...");
         passwordItem.addActionListener(e -> showPasswordDialog());
+        JMenuItem adminItem = new JMenuItem("Set Admin Password...");
+        adminItem.setToolTipText("Your own password for <address>/admin: the Hosting tab and every engine from another computer");
+        adminItem.addActionListener(e -> showAdminPasswordDialog());
         JMenuItem publicItem = new JMenuItem("Share Publicly with Cloudflare...");
         publicItem.setToolTipText("A public https link through a Cloudflare tunnel; needs cloudflared (brew install cloudflared)");
         publicItem.addActionListener(e -> showPublicDialog());
@@ -2097,6 +2126,7 @@ public class ArcSimGui extends JFrame {
         fileMenu.add(fixedItem);
         fileMenu.add(publicItem);
         fileMenu.add(passwordItem);
+        fileMenu.add(adminItem);
         fileMenu.addSeparator();
         fileMenu.add(exitItem);
 
@@ -2215,7 +2245,7 @@ public class ArcSimGui extends JFrame {
     public static void main(String[] args) {
         System.setProperty("log4j2.loggerContextFactory", "org.apache.logging.log4j.simple.SimpleLoggerContextFactory");
         // `java -jar ArcSim.jar <command> ...` runs the command-line tool instead of the window.
-        if (args.length > 0 && java.util.Set.of("fullsweep", "design", "web", "server", "admin-password", "motors", "motorsync", "prepare", "password").contains(args[0])) {
+        if (args.length > 0 && java.util.Set.of("fullsweep", "design", "web", "admin-password", "motors", "motorsync", "prepare", "password").contains(args[0])) {
             try {
                 Main.main(args);
             } catch (Exception e) {

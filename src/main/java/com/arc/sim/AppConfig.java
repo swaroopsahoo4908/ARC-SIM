@@ -44,12 +44,6 @@ public class AppConfig {
     }
 
     private static File resolveAppDir() {
-        // A server keeps its data apart from the program: -Darcsim.home=/srv/arcsim or ARCSIM_HOME.
-        String home = System.getProperty("arcsim.home", System.getenv("ARCSIM_HOME"));
-        if (home != null && !home.isBlank()) {
-            File d = new File(home.trim());
-            if (d.isDirectory() || d.mkdirs()) return d.getAbsoluteFile();
-        }
         try {
             File jarLocation = new File(AppConfig.class.getProtectionDomain().getCodeSource().getLocation().toURI());
             File dir = jarLocation.isFile() ? jarLocation.getParentFile() : jarLocation;

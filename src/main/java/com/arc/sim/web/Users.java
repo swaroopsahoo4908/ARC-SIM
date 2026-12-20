@@ -31,7 +31,7 @@ public final class Users {
         public final long signedIn = System.currentTimeMillis();
         public volatile long lastSeen = System.currentTimeMillis();
         public volatile String tab = "";
-        /** Signed in on the admin page (server mode): treated as the host. */
+        /** Signed in on /admin: treated as the host. */
         public volatile boolean admin;
 
         User(String id, String token, String address, String agent) {

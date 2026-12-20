@@ -37,11 +37,8 @@ public class Main {
             case "web":
                 com.arc.sim.web.WebServer.main(rest);
                 break;
-            case "server":
-                com.arc.sim.web.WebServer.server(rest);
-                break;
             case "admin-password": {
-                // Server mode: the host's password for /admin. Read without echo; ARCSIM_ADMIN_PASSWORD for scripts.
+                // The host's password for /admin (manage hosting from another computer). Read without echo; ARCSIM_ADMIN_PASSWORD for scripts.
                 String pw = System.getenv("ARCSIM_ADMIN_PASSWORD");
                 java.io.Console con = System.console();
                 if (pw == null && con != null) {
@@ -57,49 +54,6 @@ public class Main {
                 }
                 com.arc.sim.web.WebServer.setAdminPassword(pw);
                 System.out.println(pw == null || pw.isBlank() ? "Admin password removed." : "Admin password set. Sign in at <your address>/admin.");
-                break;
-            }
-            case "worker-token": {
-                // On the server: a new token for workers (the old one stops working). Shown once; only a hash is kept.
-                String token = com.arc.sim.web.Workers.newToken();
-                System.out.println("Worker token (shown once; running this again replaces it):");
-                System.out.println("  " + token);
-                System.out.println("On the Mac: Arc-Sim > Hosting > Help the server. Elsewhere: java -jar ArcSim.jar worker --server <address> --token-file <file>");
-                break;
-            }
-            case "worker": {
-                String server = null, token = System.getenv("ARCSIM_WORKER_TOKEN"), name = null, takes = "heavy";
-                int slots = 1, cores = 0;
-                boolean burst = false;
-                for (int i = 0; i < rest.length; i++) {
-                    switch (rest[i]) {
-                        case "--server" -> server = rest[++i];
-                        case "--token" -> token = rest[++i];
-                        case "--token-file" -> token = java.nio.file.Files.readString(java.nio.file.Path.of(rest[++i])).trim();
-                        case "--name" -> name = rest[++i];
-                        case "--takes" -> takes = rest[++i];
-                        case "--slots" -> slots = Integer.parseInt(rest[++i]);
-                        case "--cores" -> cores = Integer.parseInt(rest[++i]);
-                        case "--burst" -> {
-                            burst = true;
-                            takes = "all";
-                        }
-                        default -> {
-                            System.err.println("Unknown option " + rest[i]);
-                            printUsage();
-                            System.exit(2);
-                        }
-                    }
-                }
-                if (server == null || token == null || token.isBlank()) {
-                    System.err.println("worker needs --server <address> and --token <token> (or --token-file, or ARCSIM_WORKER_TOKEN).");
-                    System.exit(2);
-                }
-                CpuLimit.setWebCores(cores > 0 ? Math.min(cores, CpuLimit.TOTAL) : CpuLimit.TOTAL);
-                com.arc.sim.web.WorkerClient w = new com.arc.sim.web.WorkerClient(server, token, name, takes, burst, slots);
-                Runtime.getRuntime().addShutdownHook(new Thread(w::stop));
-                w.start();
-                Thread.currentThread().join();
                 break;
             }
             case "motors":
@@ -153,17 +107,7 @@ public class Main {
                 + "                                                           --keyed needs the key but stays on 127.0.0.1 (for your own tunnel)");
         System.out.println("           [--public [--allow EMAILS] [--tunnel NAME --hostname HOST]]  public https link via cloudflared");
         System.out.println();
-        System.out.println("  Server (the web app on a machine of its own, behind a tunnel; no window, no trusted local browser):");
-        System.out.println("    java -jar arc-sim.jar server [port] [--bind-all] [--address https://arcsim.example.org]");
-        System.out.println("    java -jar arc-sim.jar admin-password                   the host's password for <address>/admin");
-        System.out.println("    data folder: -Darcsim.home=/srv/arcsim or ARCSIM_HOME (default: next to the jar)");
-        System.out.println("    java -jar arc-sim.jar worker-token                     make the token computers use to help this server");
-        System.out.println();
-        System.out.println("  Worker (lend this computer's cores to a server; connects out, no open port needed):");
-        System.out.println("    java -jar arc-sim.jar worker --server https://arcsim.example.org --token-file token.txt");
-        System.out.println("        [--name NAME] [--cores N] [--slots N] [--takes heavy|all] [--burst]");
-        System.out.println("        heavy (default): Engine 2, Engine 3, CFD finite volume. --burst: takes anything (an extra");
-        System.out.println("        machine the server starts when its queue backs up). Token also from ARCSIM_WORKER_TOKEN.");
+        System.out.println("    java -jar arc-sim.jar admin-password                   the host's password for <address>/admin (manage hosting from anywhere)");
         System.out.println();
         System.out.println("  Motor library:");
         System.out.println("    java -jar arc-sim.jar motors [search text]             list matching motors");

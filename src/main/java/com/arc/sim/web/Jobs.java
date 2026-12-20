@@ -37,37 +37,6 @@ public final class Jobs {
         Object run(ProgressListener listener) throws Exception;
     }
 
-    /**
-     * The same job in a form a worker (Workers) can run: what kind of work, its settings, the files it reads, the
-     * folder its output goes to here, and how to turn the worker's answer into this job's result. A job that has one
-     * may run on a connected worker instead of on this machine.
-     */
-    public static final class Remote {
-        public final String kind;
-        public final Map<String, Object> spec;
-        public final Map<String, java.io.File> inputs;
-        public final java.io.File outDir;
-        public final Finish finish;
-
-        public interface Finish {
-            /** {@code value}: the result the worker sent (JSON); {@code object}: its result.bin (or null); output is already in outDir. */
-            Object finish(Object value, byte[] object) throws Exception;
-        }
-
-        public Remote(String kind, Map<String, Object> spec, Map<String, java.io.File> inputs, java.io.File outDir, Finish finish) {
-            this.kind = kind;
-            this.spec = spec;
-            this.inputs = inputs;
-            this.outDir = outDir;
-            this.finish = finish;
-        }
-    }
-
-    /** Engine 2, Engine 3 and the CFD finite-volume runs: these go to a heavy worker (the Mac) whenever one is connected. */
-    static boolean heavy(String kind) {
-        return kind.equals("design") || kind.equals("weather") || kind.equals("cfd-heavy");
-    }
-
     private static final long KEEP_FINISHED_MS = 8000;
     /** Most jobs one web user may have queued or running at a time. */
     static final int PER_USER = 3;
@@ -89,12 +58,6 @@ public final class Jobs {
         volatile Future<?> future;
         volatile int threads;
         final Map<String, List<LeaderboardRow>> boards = new LinkedHashMap<>();
-        /** Set when the job can also run on a worker. */
-        volatile Remote remote;
-        /** The worker it runs on, or null when it runs here. */
-        volatile String worker;
-        /** Log lines a worker sent back, for the result box. */
-        final StringBuilder remoteLog = new StringBuilder();
 
         Job(int id, String name, String kind, String owner, int memMb) {
             this.id = id;
@@ -125,9 +88,7 @@ public final class Jobs {
                     "elapsed", startedAt == 0 ? null : EtaTracker.formatDuration(((endedAt > 0 ? endedAt : now) - startedAt) / 1000.0),
                     "elapsedSeconds", startedAt == 0 ? 0 : ((endedAt > 0 ? endedAt : now) - startedAt) / 1000.0,
                     "waiting", startedAt == 0 ? (now - queuedAt) / 1000.0 : 0,
-                    "stopping", cancelRequested && state.equals("running"), "result", result, "error", error, "boards", b,
-                    "where", worker == null ? (state.equals("queued") && remote != null && heavy(kind) && Workers.heavyConnected()
-                            ? "waiting for " + Workers.heavyName() : null) : worker);
+                    "stopping", cancelRequested && state.equals("running"), "result", result, "error", error, "boards", b);
         }
     }
 
@@ -149,16 +110,11 @@ public final class Jobs {
     static {
         AppConfig c = AppConfig.get();
         try {
-            // On a server of its own the web gets every core by default; on the Mac, half.
-            int def = Boolean.getBoolean("arcsim.server") ? CpuLimit.TOTAL : Math.max(1, CpuLimit.TOTAL / 2);
-            CpuLimit.setWebCores(Integer.parseInt(c.getField("hosting.webCores", String.valueOf(def))));
+            CpuLimit.setWebCores(Integer.parseInt(c.getField("hosting.webCores", String.valueOf(Math.max(1, CpuLimit.TOTAL / 2)))));
         } catch (NumberFormatException ignored) {
         }
         try {
-            // Server default: the heap less 1.5 GB for the app itself (at least 1 GB).
-            String def = Boolean.getBoolean("arcsim.server")
-                    ? String.valueOf(Math.max(1.0, Runtime.getRuntime().maxMemory() / 1073741824.0 - 1.5)) : "4";
-            memoryBudgetMb = (int) Math.round(Double.parseDouble(c.getField("hosting.webMemoryGb", def)) * 1024);
+            memoryBudgetMb = (int) Math.round(Double.parseDouble(c.getField("hosting.webMemoryGb", "4")) * 1024);
         } catch (NumberFormatException e) {
             memoryBudgetMb = 4096;
         }
@@ -180,7 +136,7 @@ public final class Jobs {
             case "weather" -> 700;
             case "launchday", "calibrate" -> 450;
             case "design", "motors" -> 450;
-            case "cfd", "cfd-heavy" -> 600;
+            case "cfd" -> 600;
             case "geometry", "report" -> 300;
             case "motorsync" -> 200;
             default -> 250;
@@ -197,15 +153,6 @@ public final class Jobs {
 
     /** Queues a job for {@code owner} (null = the host); it starts when the core and memory budgets allow. */
     public static Map<String, Object> start(String jobName, String kind, String owner, Work work) {
-        return start(jobName, kind, owner, work, null);
-    }
-
-    /** As above, and the job may run on a worker instead (heavy kinds always do while a heavy worker is connected). */
-    public static Map<String, Object> start(String jobName, String kind, Work work, Remote remote) {
-        return start(jobName, kind, REQUEST_OWNER.get(), work, remote);
-    }
-
-    public static Map<String, Object> start(String jobName, String kind, String owner, Work work, Remote remote) {
         Job j;
         synchronized (Jobs.class) {
             if (owner != null) {
@@ -216,8 +163,7 @@ public final class Jobs {
                 }
             }
             j = new Job(counter.incrementAndGet(), jobName, kind, owner, estimateMb(kind));
-            j.remote = remote;
-            if (work != null) pending.put(j.id, work);
+            pending.put(j.id, work);
             rows.add(j);
             latest = j;
         }
@@ -240,142 +186,34 @@ public final class Jobs {
         }
     }
 
-    /**
-     * Starts queued jobs, best first. A heavy job goes to the heavy worker (the Mac) while one is connected and waits
-     * for it there; anything else runs here while cores and memory allow, and when this machine is full, a job that
-     * can run remotely goes to any worker that takes its kind (a burst worker).
-     */
+    /** Starts queued jobs, best first, while cores and memory allow. */
     static synchronized void pump() {
-        List<Job> order = new ArrayList<>();
-        for (Job x : rows) if (x.state.equals("queued") && !x.cancelRequested) order.add(x);
-        order.sort((a, b) -> a.priority != b.priority ? Integer.compare(b.priority, a.priority) : Integer.compare(a.id, b.id));
-        for (Job next : order) {
-            if (next.remote != null && heavy(next.kind) && Workers.heavyConnected()) {
-                Workers.Worker w = Workers.pick(next.kind, true);
-                if (w != null) assignRemote(next, w);
-                continue; // waits for the Mac rather than running here
-            }
+        while (true) {
             int running = 0, usedMb = 0;
             for (Job x : rows) {
-                if (x.state.equals("running") && x.worker == null) {
+                if (x.state.equals("running")) {
                     running++;
                     usedMb += x.memMb;
                 }
             }
+            if (running >= CpuLimit.webCores()) return;
+            Job next = null;
+            for (Job x : rows) {
+                if (!x.state.equals("queued") || x.cancelRequested) continue;
+                if (next == null || x.priority > next.priority || (x.priority == next.priority && x.id < next.id)) next = x;
+            }
+            if (next == null) return;
             Runtime rt = Runtime.getRuntime();
             long freeMb = (rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())) / (1024 * 1024);
             // One job may always run, so a budget set too small can't stall the queue for good.
-            boolean fits = running < CpuLimit.webCores() && pending.containsKey(next.id)
-                    && (running == 0 || (usedMb + next.memMb <= memoryBudgetMb && freeMb >= next.memMb + 256L));
-            if (fits) {
-                Job go = next;
-                go.state = "running";
-                go.startedAt = System.currentTimeMillis();
-                go.threads = Math.max(1, CpuLimit.webCores() / (running + 1));
-                Work w = pending.remove(go.id);
-                go.future = EXEC.submit(() -> run(go, w));
-                continue;
-            }
-            if (next.remote != null) {
-                Workers.Worker w = Workers.pick(next.kind, false);
-                if (w != null) assignRemote(next, w);
-            }
+            if (running > 0 && (usedMb + next.memMb > memoryBudgetMb || freeMb < next.memMb + 256L)) return;
+            Job go = next;
+            go.state = "running";
+            go.startedAt = System.currentTimeMillis();
+            go.threads = Math.max(1, CpuLimit.webCores() / (running + 1));
+            Work w = pending.remove(go.id);
+            go.future = EXEC.submit(() -> run(go, w));
         }
-    }
-
-    private static void assignRemote(Job j, Workers.Worker w) {
-        j.state = "running";
-        j.startedAt = System.currentTimeMillis();
-        j.worker = w.name;
-        j.began = true;
-        Workers.assign(w, j.id, j.remote);
-        say(j, ">>> Starting on " + w.name + ": " + j.name);
-        changed();
-    }
-
-    /** A worker's progress on job {@code id}. */
-    static void remoteProgress(int id, long processed, long total, double eta, Map<String, List<LeaderboardRow>> boards, String log) {
-        Job j = find(id);
-        if (j == null) return;
-        j.processed = processed;
-        j.total = total;
-        j.eta = eta;
-        if (boards != null) synchronized (j.boards) {
-            j.boards.putAll(boards);
-        }
-        if (log != null && !log.isEmpty()) {
-            if (j.owner != null) LogBuffer.appendFor(j.owner, log);
-            else LogBuffer.append(log);
-            synchronized (j.remoteLog) {
-                j.remoteLog.append(log);
-            }
-        }
-    }
-
-    /** A worker finished job {@code id}: state done, stopped or failed. */
-    static void remoteDone(int id, String state, Object result, String error) {
-        Job j = find(id);
-        if (j == null) return;
-        j.result = result;
-        j.error = error;
-        j.state = state;
-        j.endedAt = System.currentTimeMillis();
-        say(j, String.format(">>> %s on %s: %s (%.1fs)%s", state.equals("done") ? "Finished" : state.equals("stopped") ? "Stopped" : "FAILED",
-                j.worker, j.name, (j.endedAt - j.startedAt) / 1000.0, error == null ? "" : " -- " + error));
-        pump();
-        changed();
-    }
-
-    /** The worker went away with job {@code id}: back in the queue, to run here or on the next worker. */
-    static synchronized void remoteLost(int id) {
-        Job j = find(id);
-        if (j == null || !j.state.equals("running") || j.worker == null) return;
-        say(j, ">>> " + j.worker + " went away; " + j.name + (j.cancelRequested ? " stopped." : " goes back in the queue."));
-        String was = j.worker;
-        j.worker = null;
-        if (j.cancelRequested) {
-            j.state = "stopped";
-            j.endedAt = System.currentTimeMillis();
-        } else {
-            j.state = "queued";
-            j.startedAt = 0;
-            j.processed = 0;
-            j.began = false;
-        }
-        pump();
-        changed();
-    }
-
-    /** Queued jobs that can only run on a worker (visitors' heavy CFD) fail once no worker could take them. */
-    static synchronized void failOrphans() {
-        for (Job j : new ArrayList<>(rows)) {
-            if (!j.state.equals("queued") || pending.containsKey(j.id)) continue;
-            if (j.remote != null && Workers.pick(j.kind, heavy(j.kind)) == null && !(heavy(j.kind) && Workers.heavyConnected())) {
-                j.state = "failed";
-                j.error = "The computer that runs this (" + (Workers.lastHeavyName() == null ? "the host's Mac" : Workers.lastHeavyName())
-                        + ") disconnected. Try again when it is back.";
-                j.endedAt = System.currentTimeMillis();
-                say(j, ">>> FAILED: " + j.name + " -- " + j.error);
-            }
-        }
-        changed();
-    }
-
-    private static synchronized Job find(int id) {
-        for (Job j : rows) if (j.id == id) return j;
-        return null;
-    }
-
-    /** Queued jobs that have waited at least {@code seconds}, not counting heavy ones that are waiting for the Mac. */
-    static synchronized int waitingLonger(double seconds) {
-        long now = System.currentTimeMillis();
-        int n = 0;
-        for (Job j : rows) {
-            if (!j.state.equals("queued") || j.cancelRequested) continue;
-            if (j.remote != null && heavy(j.kind) && Workers.heavyConnected()) continue;
-            if ((now - j.queuedAt) / 1000.0 >= seconds) n++;
-        }
-        return n;
     }
 
     private static void run(Job j, Work work) {
@@ -453,12 +291,6 @@ public final class Jobs {
             }
             if (j.state.equals("running")) {
                 j.cancelRequested = true;
-                if (j.worker != null) {
-                    Workers.cancel(j.id);
-                    say(j, "Cancel sent to " + j.worker + " for " + j.name + "...");
-                    changed();
-                    return true;
-                }
                 // Handed to the executor but not begun: take it back, or it would sit as "running" holding a core.
                 if (!j.began && j.future != null && j.future.cancel(false)) {
                     j.state = "stopped";
@@ -578,7 +410,7 @@ public final class Jobs {
     /** Estimated heap of the running jobs, in MB. */
     public static synchronized int memoryInUseMb() {
         int n = 0;
-        for (Job j : rows) if (j.state.equals("running") && j.worker == null) n += j.memMb;
+        for (Job j : rows) if (j.state.equals("running")) n += j.memMb;
         return n;
     }
 

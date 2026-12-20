@@ -29,6 +29,8 @@ public final class HostingPanel extends JPanel {
     private final JButton open = new JButton("Open");
     private final JRadioButton viaNgrok = new JRadioButton("ngrok");
     private final JRadioButton viaCloudflare = new JRadioButton("Cloudflare");
+    private final JRadioButton viaBoth = new JRadioButton("Both");
+    private final JTextField link2Field = new JTextField(36);
     private final JTextField cfHost = new JTextField(Hosting.cfHostname(), 18);
     private final JTextField cfTunnel = new JTextField(Hosting.cfTunnel(), 8);
     private final JButton cfSetUp = new JButton("Set Up Cloudflare...");
@@ -42,10 +44,6 @@ public final class HostingPanel extends JPanel {
     private final JCheckBox menuBarOnly = new JCheckBox("Hide the Dock icon (menu bar only, from the next launch)");
     private final JCheckBox keepAwake = new JCheckBox("Keep the Mac awake while hosting");
     private final JCheckBox atLogin = new JCheckBox("Open Arc-Sim in the background at login");
-    private final JTextField helpServer = new JTextField(com.arc.sim.web.WorkerClient.appServer(), 18);
-    private final JPasswordField helpToken = new JPasswordField(12);
-    private final JCheckBox helpOn = new JCheckBox("Help the server");
-    private final JLabel helpStatus = new JLabel(" ");
     private final UsersModel users = new UsersModel();
     private final JobsModel jobs = new JobsModel();
     private final JTable usersTable = new JTable(users);
@@ -62,11 +60,10 @@ public final class HostingPanel extends JPanel {
         double maxGb = Math.max(1, Runtime.getRuntime().maxMemory() / 1024.0 / 1024 / 1024);
         memory = new JSpinner(new SpinnerNumberModel(Math.round(Jobs.memoryBudgetMb() / 1024.0 * 2) / 2.0, 0.5, 64.0, 0.5));
 
-        JPanel top = new JPanel(new GridLayout(1, 4, 8, 0));
+        JPanel top = new JPanel(new GridLayout(1, 3, 8, 0));
         top.add(addressBox());
         top.add(limitsBox(maxGb));
         top.add(backgroundBox());
-        top.add(helpBox());
         add(top, BorderLayout.NORTH);
 
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, usersBox(), jobsBox());
@@ -107,15 +104,24 @@ public final class HostingPanel extends JPanel {
         ButtonGroup via = new ButtonGroup();
         via.add(viaNgrok);
         via.add(viaCloudflare);
-        (Hosting.provider() == Hosting.Provider.CLOUDFLARE ? viaCloudflare : viaNgrok).setSelected(true);
+        via.add(viaBoth);
+        (switch (Hosting.provider()) {
+            case CLOUDFLARE -> viaCloudflare;
+            case BOTH -> viaBoth;
+            default -> viaNgrok;
+        }).setSelected(true);
         viaNgrok.addActionListener(e -> Hosting.setProvider(Hosting.Provider.NGROK));
         viaCloudflare.addActionListener(e -> Hosting.setProvider(Hosting.Provider.CLOUDFLARE));
+        viaBoth.addActionListener(e -> Hosting.setProvider(Hosting.Provider.BOTH));
+        link2Field.setEditable(false);
         JPanel viaRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         viaRow.add(new JLabel("Through:"));
         viaRow.add(viaNgrok);
         viaRow.add(viaCloudflare);
+        viaRow.add(viaBoth);
         viaNgrok.setToolTipText("Free plan: 1 GB of data a month, warning page on first visit, *.ngrok-free.dev address");
         viaCloudflare.setToolTipText("Free: no data cap, no warning page; needs a domain on Cloudflare (a free one works)");
+        viaBoth.setToolTipText("The Cloudflare address and an ngrok one at the same time; if one goes down the other still works");
         JLabel viaNote = note("<html>ngrok: 1 GB a month free. Cloudflare: no data cap, needs a domain on Cloudflare "
                 + "(a free one works).</html>");
 
@@ -149,10 +155,12 @@ public final class HostingPanel extends JPanel {
         p.add(cfBox);
         p.add(row(status));
         p.add(row(linkField));
+        p.add(row(link2Field));
         p.add(buttons);
         p.add(buttons2);
         p.add(row(note("<html>Visitors pick a user ID on the sign-in page and enter your password. Each ID gets its own "
-                + "folder (OpenRocket/Web Users/&lt;ID&gt;), rockets, jobs and log.</html>")));
+                + "folder (OpenRocket/Web Users/&lt;ID&gt;), rockets, jobs and log. You can manage all of this from another "
+                + "computer at &lt;address&gt;/admin with the admin password (File &gt; Set Admin Password...).</html>")));
         return p;
     }
 
@@ -169,8 +177,10 @@ public final class HostingPanel extends JPanel {
             JOptionPane.showMessageDialog(this, "Stop hosting first.", "Cloudflare", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        Hosting.setProvider(Hosting.Provider.CLOUDFLARE);
-        viaCloudflare.setSelected(true);
+        if (Hosting.provider() == Hosting.Provider.NGROK) {
+            Hosting.setProvider(Hosting.Provider.CLOUDFLARE);
+            viaCloudflare.setSelected(true);
+        }
         String host = cfHost.getText(), tunnel = cfTunnel.getText();
         new Thread(() -> {
             try {
@@ -197,12 +207,12 @@ public final class HostingPanel extends JPanel {
 
     /** Shared by the tab and the menu bar icon: checks the provider and the password, then starts in the background. */
     static void startHosting(Component parent, BooleanSupplier askPassword) {
-        if (Hosting.provider() == Hosting.Provider.CLOUDFLARE && !Hosting.cloudflareReady()) {
+        if (Hosting.provider() != Hosting.Provider.NGROK && !Hosting.cloudflareReady()) {
             JOptionPane.showMessageDialog(parent, "Cloudflare isn't set up on this Mac yet. On the Hosting tab, enter your "
                     + "hostname and press Set Up Cloudflare.", "Hosting", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        if (Hosting.provider() == Hosting.Provider.NGROK && !Hosting.ngrokInstalled()) {
+        if (Hosting.provider() != Hosting.Provider.CLOUDFLARE && !Hosting.ngrokInstalled()) {
             JOptionPane.showMessageDialog(parent, "<html>Hosting goes through ngrok (free account, address like "
                     + "abc123.ngrok-free.dev).<br><br>1. Sign up at ngrok.com and copy your authtoken from the dashboard.<br>"
                     + "2. In Terminal: <tt>brew install ngrok</tt><br>3. Then: <tt>ngrok config add-authtoken &lt;your token&gt;</tt><br>"
@@ -282,46 +292,6 @@ public final class HostingPanel extends JPanel {
         for (JCheckBox b : new JCheckBox[]{autoStart, keepInMenuBar, menuBarOnly, keepAwake, atLogin}) p.add(row(b));
         p.add(row(note("<html>With the window closed, Arc-Sim stays in the menu bar and keeps hosting. Quit from the "
                 + "menu bar icon. Keeping awake stops idle sleep only; closing the lid on battery still sleeps the Mac.</html>")));
-        return p;
-    }
-
-    // ---- Help the server (this Mac as a worker of the Arc-Sim server) ----
-
-    private JComponent helpBox() {
-        JPanel p = titled("Help the Server");
-        helpOn.setSelected(com.arc.sim.web.WorkerClient.appEnabled());
-        helpToken.putClientProperty("JTextField.placeholderText", "paste the worker token");
-        helpToken.setToolTipText(com.arc.sim.web.WorkerClient.appHasToken() ? "A token is saved. Paste a new one to replace it." : "From the server's Hosting tab: New Worker Token.");
-        helpOn.addActionListener(e -> {
-            String token = new String(helpToken.getPassword());
-            helpToken.setText("");
-            if (helpOn.isSelected() && helpServer.getText().isBlank()) {
-                helpOn.setSelected(false);
-                JOptionPane.showMessageDialog(this, "Enter the server's address first, e.g. https://arcsim.dpdns.org", "Help the server", JOptionPane.INFORMATION_MESSAGE);
-                return;
-            }
-            if (helpOn.isSelected() && token.isBlank() && !com.arc.sim.web.WorkerClient.appHasToken()) {
-                helpOn.setSelected(false);
-                JOptionPane.showMessageDialog(this, "Paste the worker token from the server's Hosting tab (New Worker Token).", "Help the server", JOptionPane.INFORMATION_MESSAGE);
-                return;
-            }
-            com.arc.sim.web.WorkerClient.appConfigure(helpServer.getText(), token, helpOn.isSelected());
-            helpToken.setToolTipText("A token is saved. Paste a new one to replace it.");
-            refresh();
-        });
-        JPanel r1 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        r1.add(new JLabel("Server:"));
-        r1.add(helpServer);
-        JPanel r2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        r2.add(new JLabel("Worker token:"));
-        r2.add(helpToken);
-        p.add(r1);
-        p.add(r2);
-        p.add(row(helpOn));
-        p.add(row(helpStatus));
-        p.add(row(note("<html>While this is on, the server sends Engine 2, Engine 3 and its CFD finite-volume runs here, one "
-                + "at a time, using the web cores set at left. The Mac connects out to the server, so no port is opened "
-                + "and it can be on any network. Results go back to the server.</html>")));
         return p;
     }
 
@@ -427,24 +397,26 @@ public final class HostingPanel extends JPanel {
     void refresh() {
         updating = true;
         try {
-            helpOn.setSelected(com.arc.sim.web.WorkerClient.appEnabled());
-            helpStatus.setText("<html><small>" + com.arc.sim.web.WorkerClient.appStatus().replace("&", "&amp;").replace("<", "&lt;") + "</small></html>");
             boolean on = Hosting.isOn();
             String err = Hosting.lastError();
-            boolean cf = Hosting.provider() == Hosting.Provider.CLOUDFLARE;
+            boolean cf = Hosting.provider() != Hosting.Provider.NGROK;
             cfBox.setVisible(cf);
             viaNgrok.setEnabled(!on && !Hosting.isStarting());
             viaCloudflare.setEnabled(!on && !Hosting.isStarting());
+            viaBoth.setEnabled(!on && !Hosting.isStarting());
             cfSetUp.setEnabled(!on && !Hosting.isSettingUp());
             cfStatus.setText(Hosting.isSettingUp() ? "Setting up... (see the Log)"
                     : Hosting.cloudflareReady() ? "Ready" : "Not set up yet");
             String via = Hosting.providerName(Hosting.provider());
             status.setText(Hosting.isStarting() ? "Starting " + via + "..."
-                    : on ? "Hosting. " + Users.connectedCount() + " connected."
+                    : on ? "<html>Hosting. " + Users.connectedCount() + " connected." + (err == null ? "" : " <font color='#b01c2e'>" + err + "</font>") + "</html>"
                     : err != null ? "<html>Not hosting. <font color='#b01c2e'>" + err + "</font></html>"
                     : Hosting.providerReady() ? "Not hosting."
-                    : cf ? "Not hosting. Cloudflare isn't set up yet." : "Not hosting. ngrok is not installed yet.");
+                    : cf && !Hosting.cloudflareReady() ? "Not hosting. Cloudflare isn't set up yet." : "Not hosting. ngrok is not installed yet.");
             linkField.setText(on ? Hosting.link() : "");
+            String l2 = Hosting.secondLink();
+            link2Field.setText(l2 == null ? "" : l2);
+            link2Field.setVisible(l2 != null);
             startStop.setText(on ? "Stop Hosting" : "Start Hosting");
             startStop.setEnabled(!Hosting.isStarting());
             copy.setEnabled(on);

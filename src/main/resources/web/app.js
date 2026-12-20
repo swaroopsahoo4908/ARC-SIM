@@ -2152,7 +2152,7 @@ function statusBar() {
   const spin = W.spin(S.info.atOnce, 1, S.info.maxAtOnce, 1, { decimals: 0, width: 46 });
   spin.dataset.tip = 'How many jobs run at the same time. Each heavy job (a sweep, a 3D CFD run) already uses several cores, so running many at once mostly shares the CPU between them.';
   if (S.info.admin && S.info.user) {
-    // Signed in on /admin (server mode).
+    // Signed in on /admin from another computer: the host.
     $('status').before(el('span', { class: 'flow g4', id: 'whoami' }, 'Host (admin)', el('a', { href: '/logout', title: 'Sign out of this browser' }, 'Sign Out')));
   }
   if (S.info.remote) {
@@ -2211,12 +2211,13 @@ function mainSplit() {
 
 // ================================================================== Hosting (HostingPanel; host only)
 /**
- * The window's Hosting tab, for the host: on the Mac's own browser, or signed in on /admin on a server. Address,
+ * The window's Hosting tab, for the host: on the Mac's own browser, or signed in on <address>/admin. Address,
  * web cores and memory, everyone signed in (kick, block), and every visitor's job (raise, lower, run next, cancel).
  */
 function hostingTab() {
   const post = (act, body) => api('/api/hosting/' + act, { body: body || {} }).then(render).catch(() => {});
   const status = el('span', {}, ' '), link = W.tf(0, '', { grow: true }); link.readOnly = true;
+  const link2 = W.tf(0, '', { grow: true }); link2.readOnly = true; link2.style.display = 'none';
   const startStop = W.button('Start Hosting', async () => { await post(H && H.hosting ? 'stop' : 'start'); });
   const copy = W.button('Copy Link', () => { if (H && H.address) navigator.clipboard.writeText(H.address).catch(() => {}); });
   const openB = W.button('Open', () => { if (H && H.address) window.open(H.address, '_blank'); });
@@ -2225,23 +2226,10 @@ function hostingTab() {
   cores.addEventListener('change', () => post('cores', { n: cores.value }));
   mem.addEventListener('change', () => post('memory', { gb: mem.value }));
   const memNote = W.hint(''), coresOf = el('span', {}, '');
-  // Computers lending their cores (the Mac, or an extra machine the server starts when its queue backs up).
-  const helpers = el('div', { class: 'col' }), helperNote = W.hint(''), burstLine = W.hint('');
-  const tokenB = W.button('New Worker Token...', async () => {
-    if (H && H.workerToken && (await D.confirm('Worker token', 'Make a new token? Computers using the old one are cut off until you give them the new one.', ['Cancel', 'New Token'])) !== 1) return;
-    try {
-      const r = await api('/api/hosting/workerToken', { body: {} });
-      const f = W.tf(0, r.token); f.readOnly = true; f.style.width = '100%';
-      D.message('Worker token', el('div', { class: 'col', style: { maxWidth: '560px', gap: '6px' } },
-        el('div', {}, 'Shown once. On the Mac: the Arc-Sim window, Hosting tab, Help the Server: paste it there with this address. On another computer: java -jar ArcSim.jar worker --server ' + (H && H.address || '<address>') + ' --token <token>'),
-        f, el('div', { class: 'flow' }, W.button('Copy Token', () => navigator.clipboard.writeText(r.token).catch(() => {})))), 'info');
-    } catch { /* shown */ }
-  }, { tip: 'The key a computer uses to take jobs from this server. Only its hash is kept here.' });
-  const burstStop = W.button('Stop Extra Computer', () => post('burstStop'), { tip: 'Runs your stop command now and holds off starting it again for 15 minutes.' });
   const usersTitle = el('div', { class: 'tblhead' }, 'Users');
   const users = W.table([{ name: 'User ID', w: 130 }, { name: 'Status', w: 80 }, { name: 'Looking at', w: 170 }, { name: 'Address', w: 120 }, { name: 'Signed in', w: 80 }, { name: 'Last seen', w: 80 }, { name: 'Browsers', w: 60 }, { name: 'Jobs' }], { sortable: false });
   const jobsTitle = el('div', { class: 'tblhead' }, 'Web jobs');
-  const jobs = W.table([{ name: '#', w: 40 }, { name: 'User', w: 100 }, { name: 'Job', w: 240 }, { name: 'Priority', w: 60 }, { name: 'State', w: 80 }, { name: 'Where', w: 110 }, { name: 'Progress', w: 140 }, { name: 'Threads', w: 60 }, { name: 'Memory (MB)', w: 90 }, { name: 'Time' }], { sortable: false });
+  const jobs = W.table([{ name: '#', w: 40 }, { name: 'User', w: 100 }, { name: 'Job', w: 240 }, { name: 'Priority', w: 60 }, { name: 'State', w: 80 }, { name: 'Progress', w: 140 }, { name: 'Threads', w: 60 }, { name: 'Memory (MB)', w: 90 }, { name: 'Time' }], { sortable: false });
   const selUser = () => users.selected(), selJob = () => jobs.selected();
   const ub = el('div', { class: 'buttonrow left' },
     W.button('Kick', () => { const u = selUser(); if (u) post('kick', { id: u.id }); }, { tip: 'Signs the user out and stops their jobs. They can sign back in.' }),
@@ -2259,15 +2247,13 @@ function hostingTab() {
   function render(h) {
     if (!h) return;
     H = h;
-    status.textContent = h.server ? `Server. ${h.connected} connected.` : h.starting ? `Starting ${h.provider}...` : h.hosting ? `Hosting through ${h.provider}. ${h.connected} connected.` : (h.error ? 'Not hosting. ' + h.error : 'Not hosting.');
+    status.textContent = h.starting ? `Starting ${h.provider}...` : h.hosting ? `Hosting through ${h.provider}. ${h.connected} connected.` : (h.error ? 'Not hosting. ' + h.error : 'Not hosting.');
     link.value = h.address || '';
+    link2.value = h.address2 || ''; link2.style.display = h.address2 ? '' : 'none';
     startStop.textContent = h.hosting ? 'Stop Hosting' : 'Start Hosting';
-    startStop.style.display = h.server ? 'none' : '';
     startStop.disabled = !!h.starting || (!h.hosting && !h.ready);
     copy.disabled = openB.disabled = !h.address;
-    addrNote.innerHTML = h.server
-      ? 'Arc-Sim is running as a server. The tunnel is its own service on this machine (<tt>systemctl status cloudflared</tt>). Visitors sign in with a user ID and the site password; you are signed in on <tt>/admin</tt>.'
-      : 'Visitors pick a user ID on the sign-in page and enter your password. Each ID gets its own folder (OpenRocket/Web Users/&lt;ID&gt;), rockets, jobs and log. Change how it hosts (ngrok or Cloudflare) on the window\'s Hosting tab.';
+    addrNote.innerHTML = 'Visitors pick a user ID on the sign-in page and enter your password. Each ID gets its own folder (OpenRocket/Web Users/&lt;ID&gt;), rockets, jobs and log. Change how it hosts (ngrok, Cloudflare or both) on the window\'s Hosting tab. From another computer, sign in at &lt;address&gt;/admin with the admin password.';
     cores.setEnabled(true); cores.value = h.cores; coresOf.textContent = `of ${h.maxCores}`;
     mem.value = Math.round(h.memoryMb / 512) / 2;
     memNote.innerHTML = `Java can use ${(h.heapMb / 1024).toFixed(1)} GB in all (${(h.heapUsedMb / 1024).toFixed(1)} GB in use). Web jobs together use at most this many threads, so this many cores at full load. Jobs wait in the queue (highest priority first) until cores and memory free up; each user may have 3 going.`;
@@ -2277,23 +2263,13 @@ function hostingTab() {
     const rank = (j) => j.state === 'running' ? 0 : j.state === 'queued' ? 1 : 2;
     const js = h.jobs.slice().sort((a, b) => rank(a) - rank(b) || b.priority - a.priority || a.id - b.id);
     jobs.setRows(js.map((j) => ({ key: j.id, item: j, cells: [j.id, j.owner, j.name, j.priority, j.stopping ? 'stopping' : j.state,
-      j.where || (j.state === 'running' ? 'here' : ''), j.total > 0 ? `${grp(j.processed)} / ${grp(j.total)} (${(100 * j.processed / j.total).toFixed(0)}%)` : '', j.state === 'running' ? j.threads : '', j.memMb,
+      j.total > 0 ? `${grp(j.processed)} / ${grp(j.total)} (${(100 * j.processed / j.total).toFixed(0)}%)` : '', j.state === 'running' ? j.threads : '', j.memMb,
       j.state === 'queued' ? 'waiting ' + fmtDuration(j.waiting || 0) : (j.elapsed || '') + (j.eta ? ', ' + j.eta + ' left' : '')] })));
-    const ws = h.workers || [];
-    helpers.replaceChildren(...(ws.length ? ws.map((w) => el('div', {}, `${w.name}: ${w.cores} cores, takes ${w.takes}${w.burst ? ' (extra computer)' : ''}, running ${w.running} of ${w.slots}`))
-      : [el('div', {}, 'No computer is helping right now.')]));
-    helperNote.innerHTML = h.workerToken ? 'While the Mac is connected, Engine 2, Engine 3 and the CFD finite-volume runs go to it. Visitors can run finite volume only then.'
-      : 'No worker token yet. Make one, then switch on Help the Server in the Arc-Sim app on the Mac.';
-    const b = h.burst;
-    burstLine.textContent = !h.server ? '' : !b || !b.set ? 'Extra computer on demand: off (set burst.startCommand in the server\'s settings file).'
-      : `Extra computer: ${b.state}. ${b.hoursThisMonth} h this month${b.hourCap > 0 ? ' of ' + b.hourCap : ''}. Starts after a job waits ${b.waitSec} s, stops after ${b.idleMinutes} min idle.${b.last ? ' ' + b.last : ''}`;
-    burstStop.style.display = h.server && b && b.set ? '' : 'none';
     jobsTitle.textContent = `Web jobs: ${grp(h.memoryInUseMb)} MB of the ${grp(h.memoryMb)} MB memory budget in use, ${h.cores} ${h.cores === 1 ? 'core' : 'cores'}`;
   }
   const top = el('div', { class: 'hostgrid' },
-    W.titled('Public Address', el('div', { class: 'pad6 col' }, status, link, el('div', { class: 'flow' }, startStop, copy, openB), addrNote)),
-    W.titled('Web Limits', el('div', { class: 'pad6 col' }, el('div', { class: 'flow' }, 'CPU cores for the web:', cores, coresOf), el('div', { class: 'flow' }, 'Memory for the web (GB):', mem), memNote)),
-    W.titled('Helping Computers', el('div', { class: 'pad6 col' }, helpers, helperNote, el('div', { class: 'flow' }, tokenB, burstStop), burstLine)));
+    W.titled('Public Address', el('div', { class: 'pad6 col' }, status, link, link2, el('div', { class: 'flow' }, startStop, copy, openB), addrNote)),
+    W.titled('Web Limits', el('div', { class: 'pad6 col' }, el('div', { class: 'flow' }, 'CPU cores for the web:', cores, coresOf), el('div', { class: 'flow' }, 'Memory for the web (GB):', mem), memNote)));
   const box = el('div', { class: 'pad fill col hosting' }, top,
     W.split(el('div', { class: 'fill col' }, usersTitle, users, ub), el('div', { class: 'fill col' }, jobsTitle, jobs, jb), { weight: 0.4, key: 'hosting' }));
   const poll = () => { if (box.isConnected && box.offsetParent) api('/api/hosting', { quiet: true }).then(render).catch(() => {}); };

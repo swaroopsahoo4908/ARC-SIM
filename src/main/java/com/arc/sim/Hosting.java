@@ -22,16 +22,19 @@ public final class Hosting {
     public static final String KEEP_IN_MENU_BAR = "hosting.keepInMenuBar";
     public static final String MENU_BAR_ONLY = "hosting.menuBarOnly";
     public static final String KEEP_AWAKE = "hosting.keepAwake";
-    /** "ngrok" (default) or "cloudflare". */
+    /** "ngrok" (default), "cloudflare", or "both" (the Cloudflare address and an ngrok one at the same time). */
     public static final String PROVIDER = "hosting.provider";
     public static final String CF_TUNNEL = "hosting.cfTunnel";
     public static final String CF_HOSTNAME = "hosting.cfHostname";
     public static final String CF_TUNNEL_ID = "hosting.cfTunnelId";
 
-    public enum Provider { NGROK, CLOUDFLARE }
+    public enum Provider { NGROK, CLOUDFLARE, BOTH }
 
     private static final List<Runnable> listeners = new CopyOnWriteArrayList<>();
     private static volatile String link;
+    /** With BOTH: the ngrok address (link is the Cloudflare one). */
+    private static volatile String link2;
+    private static Thread watchdog;
     private static volatile String lastError;
     private static volatile boolean starting;
     private static volatile boolean settingUp;
@@ -44,15 +47,21 @@ public final class Hosting {
 
     public static boolean isOn() {
         Provider a = active;
-        return a == Provider.NGROK ? Ngrok.isRunning() : a == Provider.CLOUDFLARE && Tunnel.isRunning();
+        if (a == null) return false;
+        return switch (a) {
+            case NGROK -> Ngrok.isRunning();
+            case CLOUDFLARE -> Tunnel.isRunning();
+            case BOTH -> Tunnel.isRunning() || Ngrok.isRunning();
+        };
     }
 
     public static Provider provider() {
-        return "cloudflare".equalsIgnoreCase(AppConfig.get().getField(PROVIDER, "ngrok")) ? Provider.CLOUDFLARE : Provider.NGROK;
+        String v = AppConfig.get().getField(PROVIDER, "ngrok");
+        return "cloudflare".equalsIgnoreCase(v) ? Provider.CLOUDFLARE : "both".equalsIgnoreCase(v) ? Provider.BOTH : Provider.NGROK;
     }
 
     public static void setProvider(Provider p) {
-        AppConfig.get().setField(PROVIDER, p == Provider.CLOUDFLARE ? "cloudflare" : "ngrok");
+        AppConfig.get().setField(PROVIDER, p.name().toLowerCase(java.util.Locale.ROOT));
         AppConfig.get().save();
         changed();
     }
@@ -63,7 +72,7 @@ public final class Hosting {
     }
 
     public static String providerName(Provider p) {
-        return p == Provider.CLOUDFLARE ? "Cloudflare" : "ngrok";
+        return p == Provider.CLOUDFLARE ? "Cloudflare" : p == Provider.BOTH ? "Cloudflare + ngrok" : "ngrok";
     }
 
     public static String cfTunnel() {
@@ -112,16 +121,28 @@ public final class Hosting {
 
     /** Whether the chosen provider can start right now without setup. */
     public static boolean providerReady() {
-        return provider() == Provider.CLOUDFLARE ? cloudflareReady() : ngrokInstalled();
+        return switch (provider()) {
+            case CLOUDFLARE -> cloudflareReady();
+            case NGROK -> ngrokInstalled();
+            case BOTH -> cloudflareReady() && ngrokInstalled();
+        };
     }
 
     public static boolean isStarting() {
         return starting;
     }
 
-    /** The public address while hosting, else null. */
+    /** The public address while hosting (with BOTH, the Cloudflare one), else null. */
     public static String link() {
-        return isOn() ? link : null;
+        if (!isOn()) return null;
+        // With BOTH and the tunnel down, the ngrok address is the one that works.
+        if (active == Provider.BOTH && !Tunnel.isRunning()) return link2;
+        return link;
+    }
+
+    /** With BOTH: the ngrok address while it runs, else null. */
+    public static String secondLink() {
+        return active == Provider.BOTH && Ngrok.isRunning() && Tunnel.isRunning() ? link2 : null;
     }
 
     public static String lastError() {
@@ -132,25 +153,46 @@ public final class Hosting {
         return Ngrok.findNgrok() != null;
     }
 
-    /** Starts ngrok hosting (blocking, a few seconds). Needs the access password set. Returns the address. */
+    /** Starts hosting (blocking, a few seconds). Needs the access password set. Returns the (first) address. */
     public static synchronized String start() throws Exception {
-        if (isOn()) return link;
+        if (isOn()) return link();
         if (!WebServer.hasPassword()) throw new IllegalStateException("Set the access password first.");
         starting = true;
         lastError = null;
         changed();
         try {
             Provider p = provider();
-            if (p == Provider.CLOUDFLARE) {
-                if (!cloudflareReady()) throw new IllegalStateException("Set up Cloudflare first (Hosting tab).");
-                link = WebServer.startCloudflareFixed(WebServer.DEFAULT_PORT, cfTunnel(), cfHostname());
-            } else {
-                link = WebServer.startNgrok(WebServer.DEFAULT_PORT);
+            link = link2 = null;
+            switch (p) {
+                case CLOUDFLARE -> {
+                    if (!cloudflareReady()) throw new IllegalStateException("Set up Cloudflare first (Hosting tab).");
+                    link = WebServer.startCloudflareFixed(WebServer.DEFAULT_PORT, cfTunnel(), cfHostname());
+                }
+                case NGROK -> link = WebServer.startNgrok(WebServer.DEFAULT_PORT);
+                case BOTH -> {
+                    if (!cloudflareReady()) throw new IllegalStateException("Set up Cloudflare first (Hosting tab).");
+                    if (!ngrokInstalled()) throw new IllegalStateException("Install ngrok first (Hosting tab: choose ngrok and press Start Hosting for the steps).");
+                    // Either address alone is enough; one that fails is noted and the other keeps going.
+                    String errs = "";
+                    try {
+                        link = WebServer.startCloudflareFixed(WebServer.DEFAULT_PORT, cfTunnel(), cfHostname());
+                    } catch (Exception e) {
+                        errs += "Cloudflare: " + e.getMessage() + " ";
+                    }
+                    try {
+                        link2 = WebServer.startNgrok(WebServer.DEFAULT_PORT);
+                    } catch (Exception e) {
+                        errs += "ngrok: " + e.getMessage();
+                    }
+                    if (link == null && link2 == null) throw new IllegalStateException(errs.trim());
+                    if (!errs.isEmpty()) lastError = errs.trim();
+                }
             }
             active = p;
             if (bool(KEEP_AWAKE, true)) keepAwake(true);
-            System.out.println("Hosting on " + link);
-            return link;
+            startWatchdog();
+            System.out.println("Hosting on " + (link != null ? link : link2) + (link != null && link2 != null ? " and " + link2 : ""));
+            return link != null ? link : link2;
         } catch (Exception e) {
             lastError = e.getMessage();
             throw e;
@@ -158,6 +200,46 @@ public final class Hosting {
             starting = false;
             changed();
         }
+    }
+
+    /**
+     * For a Mac that hosts around the clock: once a minute, an address whose tunnel process has died (network gone,
+     * cloudflared or ngrok crashed, Mac woke from sleep) is started again. Stops with {@link #stop()}.
+     */
+    private static synchronized void startWatchdog() {
+        if (watchdog != null) return;
+        watchdog = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    Thread.sleep(60_000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                Provider a = active;
+                if (a == null || starting) continue;
+                boolean wantCf = a == Provider.CLOUDFLARE || a == Provider.BOTH, wantNg = a == Provider.NGROK || a == Provider.BOTH;
+                try {
+                    if (wantCf && !Tunnel.isRunning()) {
+                        System.out.println("Hosting: the Cloudflare tunnel stopped; starting it again.");
+                        link = WebServer.startCloudflareFixed(WebServer.DEFAULT_PORT, cfTunnel(), cfHostname());
+                        changed();
+                    }
+                    if (wantNg && !Ngrok.isRunning()) {
+                        System.out.println("Hosting: ngrok stopped; starting it again.");
+                        String l = WebServer.startNgrok(WebServer.DEFAULT_PORT);
+                        if (a == Provider.BOTH) link2 = l;
+                        else link = l;
+                        changed();
+                    }
+                } catch (Exception e) {
+                    lastError = e.getMessage();
+                    System.out.println("Hosting: couldn't restart the address (" + e.getMessage() + "); trying again in a minute.");
+                    changed();
+                }
+            }
+        }, "hosting-watchdog");
+        watchdog.setDaemon(true);
+        watchdog.start();
     }
 
     /** Starts on a background thread; errors land in {@link #lastError()}. */
@@ -173,10 +255,14 @@ public final class Hosting {
 
     /** Closes the public address, signs every web user out and stops their jobs. Browser mode on this Mac stays. */
     public static synchronized void stop() {
+        active = null; // first, so the watchdog doesn't bring a tunnel back
+        if (watchdog != null) {
+            watchdog.interrupt();
+            watchdog = null;
+        }
         WebServer.stopHosting();
         keepAwake(false);
-        link = null;
-        active = null;
+        link = link2 = null;
         System.out.println("Hosting stopped.");
         changed();
     }

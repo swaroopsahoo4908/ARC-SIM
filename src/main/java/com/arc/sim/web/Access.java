@@ -29,7 +29,7 @@ final class Access {
     static final int MAX_FAILURES_ALL = 25;
     private static final String ALL = "*";
     private static final String FIELD = "web.passwordHash";
-    /** Server mode: the host's own password for the admin page (Hosting tab, every engine). */
+    /** The host's own password for /admin: the Hosting tab and the long runs from any computer. */
     private static final String ADMIN_FIELD = "web.adminPasswordHash";
 
     private static final Map<String, Deque<Long>> failures = new ConcurrentHashMap<>();
