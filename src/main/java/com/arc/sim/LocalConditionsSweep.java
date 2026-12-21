@@ -27,6 +27,17 @@ public class LocalConditionsSweep {
                             double targetApogeeM, double targetTimeCenterS,
                             int sampleCount, File orkFile, File outDir,
                             ProgressListener listener, LeaderboardListener leaderboardListener) throws Exception {
+        return run(runner, site, centerWindAvgMs, windStdDevMs, turbulencePct, centerWindDirDeg, centerTempC, centerPressureMbar,
+                targetApogeeM, targetTimeCenterS, sampleCount, orkFile, outDir, listener, leaderboardListener, true);
+    }
+
+    /** {@code varyBuild}: each sample also draws its own motor, mass, CG, parachute Cd and rod tilt ({@link Variation}). */
+    public static File run(SimRunner runner, LaunchSite site,
+                            double centerWindAvgMs, double windStdDevMs, double turbulencePct, double centerWindDirDeg,
+                            double centerTempC, double centerPressureMbar,
+                            double targetApogeeM, double targetTimeCenterS,
+                            int sampleCount, File orkFile, File outDir,
+                            ProgressListener listener, LeaderboardListener leaderboardListener, boolean varyBuild) throws Exception {
         File outFile = OutputNaming.uniqueFile(orkFile, outDir, "localweather", "xlsx");
         Random rng = new Random();
         EtaTracker eta = new EtaTracker(sampleCount);
@@ -60,10 +71,16 @@ public class LocalConditionsSweep {
                 // Each sample gets its own gust realisation; a shared seed would make all samples see the same gusts.
                 seeds[i] = rng.nextLong();
             }
+            // Build and motor differences come from their own stream, so the weather draws are the same either way.
+            Variation[] vars = new Variation[sampleCount];
+            if (varyBuild) {
+                Random vr = new Random(rng.nextLong());
+                for (int i = 0; i < sampleCount; i++) vars[i] = Variation.draw(vr);
+            }
             int[] rowNum = {1};
             int[] meetsBothCount = {0};
             int[] failed = {0};
-            boolean finished = ParallelRuns.run(runner, sampleCount, (r, i) -> r.run(envs[i], seeds[i]), (i, r) -> {
+            boolean finished = ParallelRuns.run(runner, sampleCount, (r, i) -> r.run(envs[i], seeds[i], vars[i]), (i, r) -> {
                 double windAvg = wAvg[i], windDir = wDir[i], temp = tC[i], pressure = pMbar[i];
                 EnvironmentPoint env = envs[i];
                 Row row = dataSheet.createRow(rowNum[0]++);
@@ -71,6 +88,13 @@ public class LocalConditionsSweep {
                 row.createCell(1).setCellValue(windDir);
                 row.createCell(2).setCellValue(temp);
                 row.createCell(3).setCellValue(pressure);
+                if (vars[i] != null) {
+                    row.createCell(9).setCellValue(100 * (vars[i].impulse - 1));
+                    row.createCell(10).setCellValue(100 * (vars[i].dryMass - 1));
+                    row.createCell(11).setCellValue(1000 * vars[i].cgShiftM);
+                    row.createCell(12).setCellValue(100 * (vars[i].chuteCd - 1));
+                    row.createCell(13).setCellValue(vars[i].rodTiltDeg);
+                }
                 if (r.ok) {
                     boolean meetsApogee = Math.abs(r.apogeeM - targetApogeeM) <= APOGEE_TOLERANCE_M;
                     boolean meetsTime = Math.abs(r.flightTimeS - targetTimeCenterS) <= TIME_TOLERANCE_S;
@@ -134,7 +158,8 @@ public class LocalConditionsSweep {
     private static void writeHeader(Sheet sheet) {
         Row header = sheet.createRow(0);
         String[] cols = {"wind_avg_ms", "wind_dir_deg", "temp_c", "pressure_mbar",
-                "apogee_m", "flight_time_s", "meets_apogee", "meets_time", "meets_both"};
+                "apogee_m", "flight_time_s", "meets_apogee", "meets_time", "meets_both",
+                "motor_impulse_pct", "dry_mass_pct", "cg_shift_mm", "chute_cd_pct", "rod_tilt_deg"};
         for (int i = 0; i < cols.length; i++) header.createCell(i).setCellValue(cols[i]);
     }
 
@@ -143,6 +168,7 @@ public class LocalConditionsSweep {
                                            double centerWindAvgMs, double windStdDevMs, double windLo, double windHi) {
         Sheet summary = wb.createSheet("Summary");
         int r = 0;
+        summary.createRow(r++).createCell(0).setCellValue("Build and motor spread (1 sd, when on): impulse 3%, dry mass 1%, CG 3 mm, parachute Cd 5%, rod tilt 1 deg");
         summary.createRow(r++).createCell(0).setCellValue("Center wind speed (m/s, from pulled weather)");
         summary.getRow(r - 1).createCell(1).setCellValue(centerWindAvgMs);
         summary.createRow(r++).createCell(0).setCellValue("Wind std dev used (m/s)");

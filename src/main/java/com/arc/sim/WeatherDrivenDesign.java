@@ -95,6 +95,10 @@ public class WeatherDrivenDesign {
                     mainWidenAttempts, MAX_AUTO_WIDEN_ATTEMPTS,
                     wider.maxBallastKg * 1000, wider.maxFinHeightM, wider.maxHoleRadiusM / 0.0254);
             bounds = wider;
+            // Continue from the best design so far: the runner already holds its ballast and fin height; the hole is
+            // cut again from the parachute's original diameter, starting at the radius found.
+            bounds.chuteBaseDiameterM = mainSolve.chuteBaseDiameterM;
+            bounds.startHoleRadiusM = mainSolve.holeRadiusM;
             DesignSolver.Result retry = DesignSolver.run(runner, orkFile, targetApogeeM, targetTimeMinS, targetTimeMaxS,
                     site, weather.windAvgMs, windStdDevMs, turbulencePct, weather.windDirDeg, weather.tempC, weather.pressureMbar,
                     selection, bounds, runDir, listener, mainLeaderboardListener);
@@ -135,7 +139,8 @@ public class WeatherDrivenDesign {
         if (Thread.currentThread().isInterrupted()) return result;
         result.localSweepXlsx = LocalConditionsSweep.run(runner, site,
                 weather.windAvgMs, windStdDevMs, turbulencePct, weather.windDirDeg, weather.tempC, weather.pressureMbar,
-                targetApogeeM, targetTimeCenterS, localSweepSamples, orkFile, runDir, listener, localSweepLeaderboardListener);
+                targetApogeeM, targetTimeCenterS, localSweepSamples, orkFile, runDir, listener, localSweepLeaderboardListener,
+                bounds == null || bounds.varyBuild);
         if (result.localSweepXlsx != null) {
             System.out.println("Wrote local-conditions sweep: " + result.localSweepXlsx.getName());
         }
@@ -380,6 +385,9 @@ public class WeatherDrivenDesign {
         b.minHoleRadiusM = src.minHoleRadiusM;
         b.maxHoleRadiusM = src.maxHoleRadiusM * BOUND_WIDEN_FACTOR;
         b.maxOuterIters = src.maxOuterIters;
+        b.varyBuild = src.varyBuild;
+        b.chuteBaseDiameterM = src.chuteBaseDiameterM;
+        b.startHoleRadiusM = src.startHoleRadiusM;
         return b;
     }
 }

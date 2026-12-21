@@ -122,6 +122,31 @@ public final class Fv3Solver {
         }
     }
 
+    /**
+     * Starts from a stored 3D flow on a mesh of the same size (CfdCache): velocities scaled by {@code scale}, pressure
+     * by its square, and the cross-flow moved to this run's angle of attack.
+     */
+    void startFrom(float[] su, float[] sv, float[] sw, float[] sp, float[] snt, double scale, double vInfStored) {
+        double shift = vInf - vInfStored * scale;
+        for (int c = 0; c < m.nc; c++) {
+            if (m.kind[c] != Mesh3D.FLUID) continue;
+            u[c] = su[c] * scale;
+            v[c] = sv[c] * scale + shift;
+            w[c] = sw[c] * scale;
+            p[c] = sp[c] * scale * scale;
+            nt[c] = snt[c] * scale;
+        }
+        updateNut();
+        for (int f = 0; f < m.nf; f++) {
+            if (m.type[f] != Mesh3D.INTERIOR) continue;
+            int o = m.low[f], q = m.high[f];
+            if (o < 0 || q < 0 || m.kind[o] != Mesh3D.FLUID || m.kind[q] != Mesh3D.FLUID) continue;
+            double l = m.lam[f];
+            flux[f] = (l * u[o] + (1 - l) * u[q]) * m.sx[f] + (l * v[o] + (1 - l) * v[q]) * m.sy[f]
+                    + (l * w[o] + (1 - l) * w[q]) * m.sz[f];
+        }
+    }
+
     private boolean farFieldFixed() {
         return Math.abs(alpha) > 1e-9;
     }
@@ -132,9 +157,74 @@ public final class Fv3Solver {
 
     // ------------------------------------------------------------------------------------------------- driver
 
+    /** Where to save the state every {@link #checkpointEveryMs} (long runs survive a restart), or null. */
+    public java.io.File checkpointFile;
+    public long checkpointEveryMs = 10 * 60 * 1000;
+
+    /** Picks up a checkpoint of this same run; the next solve() continues after its last iteration. */
+    public boolean resume(java.io.File f) {
+        boolean ok = CfdCache.load(f, in -> {
+            CfdCache.readArray(in, u);
+            CfdCache.readArray(in, v);
+            CfdCache.readArray(in, w);
+            CfdCache.readArray(in, p);
+            CfdCache.readArray(in, nt);
+            CfdCache.readArray(in, flux);
+            int n = in.readInt();
+            history.clear();
+            for (int k = 0; k < n; k++) {
+                Monitor mon = new Monitor();
+                mon.iteration = in.readInt();
+                mon.continuity = in.readDouble();
+                mon.momentum = in.readDouble();
+                mon.nuTilda = in.readDouble();
+                mon.cd = in.readDouble();
+                mon.ca = in.readDouble();
+                mon.cn = in.readDouble();
+                mon.xcp = in.readDouble();
+                history.add(mon);
+            }
+        });
+        if (ok) updateNut();
+        else history.clear();
+        return ok;
+    }
+
+    private void saveCheckpoint() {
+        CfdCache.save(checkpointFile, out -> {
+            CfdCache.writeArray(out, u);
+            CfdCache.writeArray(out, v);
+            CfdCache.writeArray(out, w);
+            CfdCache.writeArray(out, p);
+            CfdCache.writeArray(out, nt);
+            CfdCache.writeArray(out, flux);
+            out.writeInt(history.size());
+            for (Monitor mon : history) {
+                out.writeInt(mon.iteration);
+                out.writeDouble(mon.continuity);
+                out.writeDouble(mon.momentum);
+                out.writeDouble(mon.nuTilda);
+                out.writeDouble(mon.cd);
+                out.writeDouble(mon.ca);
+                out.writeDouble(mon.cn);
+                out.writeDouble(mon.xcp);
+            }
+        });
+    }
+
     public void solve(Consumer<Monitor> onIteration) {
         double[] cdHist = new double[s.maxIterations + 1];
-        for (int it = 1; it <= s.maxIterations; it++) {
+        int start = 1;
+        for (Monitor h : history) {
+            if (h.iteration <= s.maxIterations) cdHist[h.iteration] = h.cd;
+            start = h.iteration + 1;
+        }
+        long lastSave = System.currentTimeMillis();
+        for (int it = start; it <= s.maxIterations; it++) {
+            if (checkpointFile != null && System.currentTimeMillis() - lastSave > checkpointEveryMs) {
+                saveCheckpoint();
+                lastSave = System.currentTimeMillis();
+            }
             if (cancelled || Thread.currentThread().isInterrupted()) {
                 cancelled = true;
                 break;

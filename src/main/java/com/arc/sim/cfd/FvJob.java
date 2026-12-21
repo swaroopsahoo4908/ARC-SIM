@@ -40,6 +40,35 @@ public final class FvJob {
     }
 
     public Answer run(CfdStudy study, Consumer<String> log, ProgressListener progress) throws Exception {
+        // The same rocket, settings and solver mode as an earlier run: its answer, without solving again.
+        String key = caseDir != null ? null : CfdCache.hash("answer", String.valueOf(CfdCache.VERSION), study.orkHash(),
+                new java.util.TreeMap<>(toMap()).toString(), String.valueOf(com.arc.sim.Resolution.fastCfd()));
+        if (key != null) {
+            Answer cached = CfdCache.answer(key);
+            if (cached != null) {
+                log.accept("Same rocket file and settings as an earlier run: its answer, without solving again.\n");
+                if (progress != null) progress.onProgress(1, 1, 0);
+                return cached;
+            }
+        }
+        // Long runs checkpoint every 10 minutes and are noted as going, so a restart picks them up again.
+        if (key != null) {
+            CfdCache.RUN_KEY.set(key);
+            CfdResume.begin(key, this, study.orkFile);
+        }
+        try {
+            Answer a = compute(study, log, progress);
+            if (key != null) CfdCache.putAnswer(key, a);
+            return a;
+        } finally {
+            if (key != null) {
+                CfdCache.RUN_KEY.remove();
+                CfdResume.end(key);
+            }
+        }
+    }
+
+    private Answer compute(CfdStudy study, Consumer<String> log, ProgressListener progress) throws Exception {
         Answer a = new Answer();
         Atmosphere atm = new Atmosphere(altitudeM, temperatureOffsetK);
         // Consistent (SIMPLEC) settings are written into the case so OpenFOAM and the built-in solver agree.

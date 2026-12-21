@@ -35,6 +35,7 @@ public class Main {
                 break;
             }
             case "web":
+                com.arc.sim.cfd.CfdResume.resumeAll();
                 com.arc.sim.web.WebServer.main(rest);
                 break;
             case "admin-password": {

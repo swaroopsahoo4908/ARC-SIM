@@ -132,6 +132,11 @@ public final class FvSolver {
      * to is the same; only the starting point changes, so the wake has less to settle.
      */
     public void startFrom(FvSolver from) {
+        startFrom(from, 1);
+    }
+
+    /** As {@link #startFrom(FvSolver)}, with velocities scaled by {@code scale} (pressure by its square). */
+    public void startFrom(FvSolver from, double scale) {
         AxiMesh a = from.m;
         int ci = 0;
         for (int i = 0; i < m.ni; i++) {
@@ -150,10 +155,10 @@ public final class FvSolver {
                     while (jc + 1 < a.nj && a.solid[ic * a.nj + jc]) jc++;
                     src = ic * a.nj + jc;
                 }
-                u[c] = from.u[src];
-                v[c] = from.v[src];
-                p[c] = from.p[src];
-                nuTilda[c] = from.nuTilda[src];
+                u[c] = from.u[src] * scale;
+                v[c] = from.v[src] * scale;
+                p[c] = from.p[src] * scale * scale;
+                nuTilda[c] = from.nuTilda[src] * scale;
                 ci++;
             }
         }
@@ -180,9 +185,70 @@ public final class FvSolver {
     }
 
     /** Runs SIMPLE iterations until converged, cancelled or out of iterations. */
+    /** Where to save the state every {@link #checkpointEveryMs} (long runs survive a restart), or null. */
+    public java.io.File checkpointFile;
+    public long checkpointEveryMs = 10 * 60 * 1000;
+
+    /** Picks up a checkpoint of this same run; the next solve() continues after its last iteration. */
+    public boolean resume(java.io.File f) {
+        boolean ok = CfdCache.load(f, in -> {
+            CfdCache.readArray(in, u);
+            CfdCache.readArray(in, v);
+            CfdCache.readArray(in, p);
+            CfdCache.readArray(in, nuTilda);
+            CfdCache.readArray(in, flux);
+            int n = in.readInt();
+            history.clear();
+            for (int k = 0; k < n; k++) {
+                Monitor mon = new Monitor();
+                mon.iteration = in.readInt();
+                mon.continuity = in.readDouble();
+                mon.momentum = in.readDouble();
+                mon.nuTilda = in.readDouble();
+                mon.cd = in.readDouble();
+                mon.cdPressure = in.readDouble();
+                mon.cdViscous = in.readDouble();
+                history.add(mon);
+            }
+        });
+        if (ok) updateNut();
+        else history.clear();
+        return ok;
+    }
+
+    private void saveCheckpoint() {
+        CfdCache.save(checkpointFile, out -> {
+            CfdCache.writeArray(out, u);
+            CfdCache.writeArray(out, v);
+            CfdCache.writeArray(out, p);
+            CfdCache.writeArray(out, nuTilda);
+            CfdCache.writeArray(out, flux);
+            out.writeInt(history.size());
+            for (Monitor mon : history) {
+                out.writeInt(mon.iteration);
+                out.writeDouble(mon.continuity);
+                out.writeDouble(mon.momentum);
+                out.writeDouble(mon.nuTilda);
+                out.writeDouble(mon.cd);
+                out.writeDouble(mon.cdPressure);
+                out.writeDouble(mon.cdViscous);
+            }
+        });
+    }
+
     public void solve(Consumer<Monitor> onIteration) {
         double[] cdHist = new double[s.maxIterations + 1];
-        for (int it = 1; it <= s.maxIterations; it++) {
+        int start = 1;
+        for (Monitor h : history) {
+            if (h.iteration <= s.maxIterations) cdHist[h.iteration] = h.cd;
+            start = h.iteration + 1;
+        }
+        long lastSave = System.currentTimeMillis();
+        for (int it = start; it <= s.maxIterations; it++) {
+            if (checkpointFile != null && System.currentTimeMillis() - lastSave > checkpointEveryMs) {
+                saveCheckpoint();
+                lastSave = System.currentTimeMillis();
+            }
             if (cancelled || Thread.currentThread().isInterrupted()) {
                 cancelled = true;
                 break;

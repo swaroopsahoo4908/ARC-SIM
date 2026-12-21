@@ -228,7 +228,7 @@ public final class CfdStudy {
 
     /** Web runs (Resolution): stop once the last four 300-iteration windows of Cd agree to 0.1%. */
     static void applyWeb(FvSolver.Settings s) {
-        if (!com.arc.sim.Resolution.webConverge()) return;
+        if (!com.arc.sim.Resolution.fastCfd()) return;
         s.settledTol = 0.001;
         s.projectedContinuityTol = 1e-4;
     }
@@ -259,6 +259,126 @@ public final class CfdStudy {
         log.accept(String.format(Locale.ROOT, "Warm start: %d x %d mesh, %d iterations (%.0f s), Cd %.4f.%n",
                 coarse.ni, coarse.nj, w.history.size(), (System.currentTimeMillis() - t0) / 1000.0, w.cd));
         return w;
+    }
+
+    /** OpenRocket's own Cd (Barrowman, zero angle of attack, base drag included as in coast) at this speed and air. */
+    public double openRocketCd(double velocity, Atmosphere atm) {
+        info.openrocket.core.rocketcomponent.FlightConfiguration cfg = rocket.getSelectedConfiguration();
+        info.openrocket.core.aerodynamics.FlightConditions fc = new info.openrocket.core.aerodynamics.FlightConditions(cfg);
+        fc.setAtmosphericConditions(new info.openrocket.core.models.atmosphere.AtmosphericConditions(atm.temperature, atm.pressure));
+        fc.setVelocity(velocity);
+        fc.setAOA(0);
+        return new info.openrocket.core.aerodynamics.BarrowmanCalculator()
+                .getAerodynamicForces(cfg, fc, new info.openrocket.core.logging.WarningSet()).getCD();
+    }
+
+    /**
+     * Saves a finite-volume Cd as the rocket's CFD drag at this speed (beside the .ork, with any flight-log fit), so
+     * every engine's flights scale OpenRocket's drag by CFD / OpenRocket at their Mach. Returns the factor.
+     */
+    public double useDragInFlights(double velocity, Atmosphere atm, double cdCfd) throws java.io.IOException {
+        double cdOr = openRocketCd(velocity, atm);
+        if (!(cdOr > 0) || !(cdCfd > 0)) throw new IllegalStateException("no drag to compare");
+        com.arc.sim.FlightCal cal = com.arc.sim.FlightCal.find(orkFile);
+        if (cal == null) cal = new com.arc.sim.FlightCal(1, 1, null);
+        cal.putCfdDrag(velocity / atm.speedOfSound, cdCfd, cdOr, velocity);
+        cal.save(orkFile);
+        return cdCfd / cdOr;
+    }
+
+    /** Result of a mesh-convergence study: Cd on three meshes, the extrapolated Cd and its error band. */
+    public static final class MeshStudy implements java.io.Serializable {
+        public double[] cd = new double[3];       // coarse, medium, fine
+        public long[] cells = new long[3];        // fluid cells, body mesh
+        public double order = Double.NaN, cdExtrapolated = Double.NaN, gciFinePct = Double.NaN;
+        public boolean oscillating;
+
+        /** Richardson extrapolation and GCI from cd and cells (Celik et al. 2008: 1 = fine, 2 = medium, 3 = coarse). */
+        public void extrapolate() {
+            double f1 = cd[2], f2 = cd[1], f3 = cd[0];
+            double r21 = Math.sqrt((double) cells[2] / cells[1]), r32 = Math.sqrt((double) cells[1] / cells[0]);
+            double e21 = f2 - f1, e32 = f3 - f2;
+            if (e21 == 0 || e32 / e21 <= 0) {
+                oscillating = true;
+                double hi = Math.max(f1, Math.max(f2, f3)), lo = Math.min(f1, Math.min(f2, f3));
+                gciFinePct = 100 * (hi - lo) / 2 / Math.abs(f1);
+            } else {
+                double sgn = Math.signum(e32 / e21), p = 2;
+                for (int it = 0; it < 100; it++) {
+                    double q = Math.log((Math.pow(r21, p) - sgn) / (Math.pow(r32, p) - sgn));
+                    double pn = Math.abs(Math.log(Math.abs(e32 / e21)) + q) / Math.log(r21);
+                    if (Math.abs(pn - p) < 1e-8) {
+                        p = pn;
+                        break;
+                    }
+                    p = pn;
+                }
+                order = p;
+                double r21p = Math.pow(r21, p);
+                cdExtrapolated = (r21p * f1 - f2) / (r21p - 1);
+                gciFinePct = 100 * 1.25 * Math.abs((f1 - f2) / f1) / (r21p - 1);
+            }
+        }
+
+        public String summary() {
+            StringBuilder b = new StringBuilder(String.format(Locale.ROOT,
+                    "Cd coarse %.4f (%,d cells), medium %.4f (%,d), fine %.4f (%,d). ", cd[0], cells[0], cd[1], cells[1], cd[2], cells[2]));
+            if (oscillating) b.append("The three meshes don't converge monotonically, so no extrapolation; take the spread, ")
+                    .append(String.format(Locale.ROOT, "+/-%.1f%%, as the mesh error.", gciFinePct));
+            else b.append(String.format(Locale.ROOT, "Apparent order %.2f; extrapolated to zero cell size Cd %.4f; fine-mesh Cd "
+                    + "%.4f +/- %.1f%% (GCI, safety factor 1.25).", order, cdExtrapolated, cd[2], gciFinePct));
+            return b.toString();
+        }
+    }
+
+    /**
+     * Mesh study (2D): the body and fin section on the coarse, medium and fine meshes with the fast solver (each warm
+     * started), then Richardson extrapolation and the grid convergence index by Celik et al., "Procedure for
+     * Estimation and Reporting of Uncertainty Due to Discretization in CFD Applications", J. Fluids Eng. 130 (2008),
+     * with the refinement ratios taken from the fluid cell counts.
+     */
+    public MeshStudy runMeshStudy2d(double velocity, Atmosphere atm, double yPlus, int maxIterations, boolean secondOrder,
+                                    double roughness, Consumer<String> log, ProgressListener progress) throws Exception {
+        MeshStudy ms = new MeshStudy();
+        Density[] ds = {Density.COARSE, Density.MEDIUM, Density.FINE};
+        for (int k = 0; k < 3; k++) {
+            final int kk = k;
+            log.accept(String.format(Locale.ROOT, "Mesh study: %s mesh.%n", ds[k].name().toLowerCase(Locale.ROOT)));
+            ProgressListener pk = progress == null ? null : (p, t, e) -> progress.onProgress(kk * 1000 + (int) (1000.0 * p / Math.max(1, t)), 3000, e);
+            FvRun r = com.arc.sim.Resolution.with(true, () -> runFiniteVolume(velocity, atm, ds[kk], yPlus, maxIterations, secondOrder,
+                    roughness, null, log, pk, null));
+            ms.cd[k] = r.cd;
+            ms.cells[k] = r.bodySolver.m.fluidCells();
+        }
+        ms.extrapolate();
+        log.accept("Mesh study: " + ms.summary() + "\n");
+        return ms;
+    }
+
+    private String orkHashCache;
+
+    /** The rocket file's content hash, for the CFD cache. */
+    String orkHash() {
+        if (orkHashCache == null) orkHashCache = orkFile == null ? "none" : CfdCache.fileHash(orkFile);
+        return orkHashCache;
+    }
+
+    /** Starts the 2D body from the nearest stored flow of this rocket and mesh family, if there is one. */
+    private boolean startFromStored2d(FvSolver solver, String family, double velocity, Density density, double yPlus,
+                                      Consumer<String> log) {
+        CfdCache.Field f = CfdCache.nearest(family, velocity, 0);
+        if (f == null || f.arrays.length < 5) return false;
+        double oldNu = f.arrays[4][0];
+        AxiMesh om = bodyMesh(f.velocity, oldNu, density, yPlus);
+        if (om.ni != f.ni || om.nj != f.nj) return false;
+        FvSolver old = new FvSolver(om, fvSettings(f.velocity, oldNu, 1, true, body.refArea, body.length));
+        CfdCache.copy(f.arrays[0], old.u, 1);
+        CfdCache.copy(f.arrays[1], old.v, 1);
+        CfdCache.copy(f.arrays[2], old.p, 1);
+        CfdCache.copy(f.arrays[3], old.nuTilda, 1);
+        solver.startFrom(old, velocity / f.velocity);
+        log.accept(String.format(Locale.ROOT, "Warm start: the stored body flow at %.1f m/s (same rocket and mesh).%n", f.velocity));
+        return true;
     }
 
     private static Density coarser(Density d) {
@@ -328,6 +448,9 @@ public final class CfdStudy {
             fs.roughness = s.roughness;
             finSectionRelaxation(fs, fins);
             fsol = new FvSolver(fm, fs);
+            File ckFin = CfdCache.checkpoint("fin");
+            if (ckFin != null && fsol.resume(ckFin)) log.accept(String.format(Locale.ROOT, "Resumed the fin section from its checkpoint at iteration %d.%n", fsol.history.size()));
+            fsol.checkpointFile = ckFin;
             if (com.arc.sim.CpuLimit.threads(2) >= 2 && !Boolean.getBoolean("arcsim.serialCfd")) {
                 FvSolver f0 = fsol;
                 finPool = com.arc.sim.ParallelRuns.pool(1);
@@ -338,7 +461,15 @@ public final class CfdStudy {
             }
         }
         try {
-        boolean webWarm = com.arc.sim.Resolution.webConverge() && density != Density.COARSE;
+        boolean fast = com.arc.sim.Resolution.fastCfd();
+        String family2d = fast ? CfdCache.hash("2d", String.valueOf(CfdCache.VERSION), orkHash(), density.name(),
+                String.valueOf(yPlus), String.valueOf(roughness), String.valueOf(secondOrder)) : null;
+        File ckBody = CfdCache.checkpoint("body");
+        boolean resumed = ckBody != null && solver.resume(ckBody);
+        if (resumed) log.accept(String.format(Locale.ROOT, "Resumed the body from its checkpoint at iteration %d.%n", solver.history.size()));
+        solver.checkpointFile = ckBody;
+        boolean fromStore = fast && !resumed && startFromStored2d(solver, family2d, velocity, density, yPlus, log);
+        boolean webWarm = fast && !resumed && !fromStore && density != Density.COARSE;
         int[] warmEq = {0};
         if (webWarm) {
             AxiMesh cm = bodyMesh(velocity, nu, coarser(density), yPlus);
@@ -362,6 +493,9 @@ public final class CfdStudy {
             }
         });
         if (solver.cancelled) throw new InterruptedException("cancelled");
+        if (fast) {
+            CfdCache.putField(family2d, velocity, 0, mesh.ni, mesh.nj, 0, solver.u, solver.v, solver.p, solver.nuTilda, new double[]{nu});
+        }
         run.bodyIterations = solver.history.size();
         run.bodyConverged = solver.converged;
         double[] f = solver.computeForces(null);
@@ -556,7 +690,22 @@ public final class CfdStudy {
         s.pressureMaxIter = 150;
         s.pressureRelTol = 0.05;
         Fv3Solver solver = new Fv3Solver(mesh, s, alphaDeg);
-        if (com.arc.sim.Resolution.webConverge()) {
+        boolean fast3 = com.arc.sim.Resolution.fastCfd();
+        String family3d = fast3 ? CfdCache.hash("3d", String.valueOf(CfdCache.VERSION), orkHash(), density.name(),
+                String.valueOf(yPlus), String.valueOf(roughness), String.valueOf(half), String.valueOf(rollBetween),
+                String.valueOf(secondOrder)) : null;
+        File ck3 = CfdCache.checkpoint("3d");
+        boolean resumed3 = ck3 != null && solver.resume(ck3);
+        if (resumed3) log.accept(String.format(Locale.ROOT, "Resumed from the checkpoint at iteration %d.%n", solver.history.size()));
+        solver.checkpointFile = ck3;
+        CfdCache.Field stored = fast3 && !resumed3 ? CfdCache.nearest(family3d, velocity, alphaDeg) : null;
+        if (stored != null && stored.ni == mesh.ni && stored.nj == mesh.nj && stored.nk == mesh.nk && stored.arrays.length >= 5) {
+            double sc = velocity / stored.velocity;
+            solver.startFrom(stored.arrays[0], stored.arrays[1], stored.arrays[2], stored.arrays[3], stored.arrays[4], sc,
+                    stored.velocity * Math.sin(Math.toRadians(stored.alphaDeg)));
+            log.accept(String.format(Locale.ROOT, "Warm start: the stored 3D flow at %.1f m/s, %.1f deg (same rocket and mesh).%n",
+                    stored.velocity, stored.alphaDeg));
+        } else if (fast3 && !resumed3) {
             // Web runs: the axisymmetric flow on the 3D mesh's own meridian first (minutes), so the 3D solver starts
             // with the wake in place instead of growing it from free stream over thousands of 3D iterations.
             FvSolver pre = density == Density.COARSE ? null
@@ -566,6 +715,7 @@ public final class CfdStudy {
             solver.startFrom(axi);
         }
         EtaClock clock = new EtaClock(s.maxIterations);
+        final String fam3 = family3d;
         solver.solve(mon -> {
             if (monitor != null) monitor.accept(mon);
             if (progress != null) progress.onProgress(mon.iteration, s.maxIterations, clock.eta(mon.iteration));
@@ -576,6 +726,9 @@ public final class CfdStudy {
             }
         });
         if (solver.cancelled) throw new InterruptedException("cancelled");
+        if (fast3) {
+            CfdCache.putField(fam3, velocity, alphaDeg, mesh.ni, mesh.nj, mesh.nk, solver.u, solver.v, solver.w, solver.p, solver.nt);
+        }
         Fv3Run run = new Fv3Run();
         run.alphaDeg = alphaDeg;
         run.halfModel = half;

@@ -140,7 +140,7 @@ public class RocketComponents {
             this.baseDiameterM = chute.getDiameter();
         }
 
-        private ParachuteHoleControl(Parachute chute, double baseDiameterM) {
+        public ParachuteHoleControl(Parachute chute, double baseDiameterM) {
             this.chute = chute;
             this.baseDiameterM = baseDiameterM;
         }

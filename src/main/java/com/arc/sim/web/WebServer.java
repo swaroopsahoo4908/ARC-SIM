@@ -1731,6 +1731,7 @@ public final class WebServer {
         bd.maxFinHeightM = Json.num(m, "maxFinHeightM", bd.maxFinHeightM);
         bd.maxHoleRadiusM = Json.num(m, "maxHoleRadiusIn", bd.maxHoleRadiusM / 0.0254) * 0.0254;
         bd.maxOuterIters = (int) Json.num(m, "maxPasses", bd.maxOuterIters);
+        bd.varyBuild = Json.bool(b, "varyBuild", true);
         return bd;
     }
 
@@ -1868,9 +1869,17 @@ public final class WebServer {
         File ork = jobRocket(b, log);
         String picked = Json.str(b, "path", "");
         String name = (picked.isBlank() ? ork.getName() : new File(picked).getName()).replaceFirst("(?i)\\.ork$", "");
+        String key = ResultCache.key("launchday", ork, b);
         return Jobs.start("Launch Day: " + name, "launchday", l -> {
             System.out.print(log);
-            return EngineRuns.launchDay(ork, b, l);
+            Object same = ResultCache.get(key);
+            if (same != null) {
+                System.out.println("Same rocket, settings and weather as an earlier Launch Day run: its answer.");
+                return same;
+            }
+            Object r = EngineRuns.launchDay(ork, b, l);
+            ResultCache.put(key, r);
+            return r;
         });
     }
 
@@ -2051,9 +2060,17 @@ public final class WebServer {
     private Object startMotorCompare(Map<String, Object> b) throws Exception {
         StringBuilder log = new StringBuilder();
         File ork = jobRocket(b, log);
+        String motorsKey = ResultCache.key("motors", ork, b);
         return Jobs.start("Compare motors: " + ork.getName().replaceFirst("(?i)\\.ork$", ""), "motors", l -> {
             System.out.print(log);
-            return EngineRuns.motors(ork, b, l);
+            Object same = ResultCache.get(motorsKey);
+            if (same != null) {
+                System.out.println("Same rocket and settings as an earlier motor comparison: its answer.");
+                return same;
+            }
+            Object r = EngineRuns.motors(ork, b, l);
+            ResultCache.put(motorsKey, r);
+            return r;
         });
     }
 

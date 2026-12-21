@@ -46,6 +46,13 @@ public class DesignSolver {
         public double minHoleRadiusM = 0.0;
         public double maxHoleRadiusM = MAX_HOLE_RADIUS_IN * IN_TO_M;
         public int maxOuterIters = DEFAULT_MAX_OUTER_ITERS;
+        /** Engine 3's local sweep varies motor impulse, dry mass and CG, parachute Cd and rod tilt too ({@link Variation}). */
+        public boolean varyBuild = true;
+        /**
+         * A re-solve (Engine 3's auto-widen) continues from the previous best: the parachute's diameter before any hole
+         * was cut, and the hole radius to start from. NaN = take the parachute as it is and start without a hole.
+         */
+        public double chuteBaseDiameterM = Double.NaN, startHoleRadiusM = Double.NaN;
 
         public static Bounds defaults() {
             return new Bounds();
@@ -72,6 +79,8 @@ public class DesignSolver {
         /** ARC score of the best design as mean +/- sd over re-flights ("18.2 +/- 6.4"), or null when not run. */
         public String arcScore;
         public int arcFlights;
+        /** The parachute's diameter before the solver cut a hole in it. */
+        public double chuteBaseDiameterM = Double.NaN;
 
         Result(double ballastKg, double finHeightM, double holeRadiusM, double fixedSweepM,
                SimRunner.FlightResult flightResult, boolean apogeeOk, boolean timeOk, File savedOrkFile) {
@@ -160,7 +169,9 @@ public class DesignSolver {
         Parachute chute = (selection != null && selection.parachute != null) ? selection.parachute : RocketComponents.findMainParachute(rocket);
 
         double fixedSweepM = finSet.getSweep();
-        RocketComponents.ParachuteHoleControl hole = new RocketComponents.ParachuteHoleControl(chute);
+        RocketComponents.ParachuteHoleControl hole = Double.isNaN(bounds.chuteBaseDiameterM)
+                ? new RocketComponents.ParachuteHoleControl(chute)
+                : new RocketComponents.ParachuteHoleControl(chute, bounds.chuteBaseDiameterM);
 
         System.out.printf("Ballast starting total: %.1f g%n", ballast.getCurrentTotalKg() * 1000);
         System.out.printf("Fin set starting: height=%.4f m, sweep=%.4f m (sweep held fixed, not driven by this solver), root chord=%.4f m%n",
@@ -178,7 +189,8 @@ public class DesignSolver {
 
         double ballastKg = clamp(Math.max(ballast.getCurrentTotalKg(), 0.05), bounds.minBallastKg, bounds.maxBallastKg);
         double finHeightM = clamp(finSet.getHeight(), bounds.minFinHeightM, bounds.maxFinHeightM);
-        double holeRadiusM = clamp(0.0, bounds.minHoleRadiusM, bounds.maxHoleRadiusM);
+        double holeRadiusM = clamp(Double.isNaN(bounds.startHoleRadiusM) ? 0.0 : bounds.startHoleRadiusM,
+                bounds.minHoleRadiusM, bounds.maxHoleRadiusM);
 
         long startMs = System.currentTimeMillis();
         SimRunner.FlightResult last = null;
@@ -433,6 +445,7 @@ public class DesignSolver {
         System.out.println("Saved solved design to: " + outFile.getAbsolutePath() + " (original input file left untouched)");
 
         Result res = new Result(ballastKg, finHeightM, holeRadiusM, fixedSweepM, check, apogeeOk, timeOk, outFile);
+        res.chuteBaseDiameterM = hole.getBaseDiameterM();
         res.arcScore = bestArc;
         res.arcFlights = bestArcFlights;
         return res;

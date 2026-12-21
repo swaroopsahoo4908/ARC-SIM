@@ -962,6 +962,9 @@ public class ArcSimGui extends JFrame {
         bindPersistentSpinner("engine4.maxHoleRadiusIn", maxHoleRadiusIn);
         bindPersistentSpinner("engine4.maxSolverPasses", maxSolverPasses);
         bindPersistentSpinner("engine4.localSweepSamples", localSweepSamples);
+        JCheckBox varyBuild = new JCheckBox("Vary motor impulse, dry mass and CG, parachute Cd and rod tilt too", true);
+        varyBuild.setToolTipText("Each sweep sample also draws its own motor (3% impulse), mass (1%), CG (3 mm), parachute Cd (5%) and rod tilt (1 deg), so the ARC score +/- includes what changes between real launches.");
+        bindPersistentCheck("engine4.varyBuild", varyBuild);
 
         FormBuilder boundsForm = new FormBuilder();
         boundsForm.addRow("Max ballast (kg):", maxBallastKg);
@@ -969,6 +972,7 @@ public class ArcSimGui extends JFrame {
         boundsForm.addRow("Max parachute center hole radius (in, 4 in = 8 in diameter max):", maxHoleRadiusIn);
         boundsForm.addRow("Max solver passes (ballast+fin+hole rounds):", maxSolverPasses);
         boundsForm.addRow("Local-conditions sweep sample count:", localSweepSamples);
+        boundsForm.addRow("", varyBuild);
         boundsForm.addRow("", bigRocketButton);
         boundsForm.addRow("", hintLabel("The local-conditions sweep re-uses the ALREADY-SOLVED design (fixed ballast/" +
                 "fin height/hole radius) across a narrow, realistic day-of envelope centered on the pulled weather -- " +
@@ -1036,6 +1040,7 @@ public class ArcSimGui extends JFrame {
             bounds.maxFinHeightM = (Double) maxFinHeightM.getValue();
             bounds.maxHoleRadiusM = (Double) maxHoleRadiusIn.getValue() * 0.0254;
             bounds.maxOuterIters = (Integer) maxSolverPasses.getValue();
+            bounds.varyBuild = varyBuild.isSelected();
 
             SimRunner runner = inspectedRunner[0];
             File ork = new File(orkField.getText().trim());
@@ -2178,12 +2183,19 @@ public class ArcSimGui extends JFrame {
         JMenuItem publicItem = new JMenuItem("Share Publicly with Cloudflare...");
         publicItem.setToolTipText("A public https link through a Cloudflare tunnel; needs cloudflared (brew install cloudflared)");
         publicItem.addActionListener(e -> showPublicDialog());
+        JCheckBoxMenuItem tempItem = new JCheckBoxMenuItem("Correct Motor Thrust for Temperature", Variation.motorTemperature());
+        tempItem.setToolTipText("Thrust about 0.2% higher per degree C above 20 C (lower below), burn shorter in step, same impulse. Applies to every flight.");
+        tempItem.addActionListener(e -> {
+            AppConfig.get().setField(Variation.MOTOR_TEMPERATURE, String.valueOf(tempItem.isSelected()));
+            AppConfig.get().save();
+        });
         JMenuItem exitItem = new JMenuItem("Exit");
         exitItem.addActionListener(e -> quit());
         JMenuItem hostingItem = new JMenuItem("Hosting...");
         hostingItem.setToolTipText("Host the web version through ngrok or Cloudflare, see who is on it, and manage their jobs");
         hostingItem.addActionListener(e -> showHostingTab());
         fileMenu.add(prefsItem);
+        fileMenu.add(tempItem);
         fileMenu.add(webItem);
         fileMenu.add(hostingItem);
         fileMenu.add(shareItem);
@@ -2329,6 +2341,7 @@ public class ArcSimGui extends JFrame {
         }
         background = java.util.Arrays.asList(args).contains("--background");
         Hosting.markQuit(false); // running again: "Keep Arc-Sim running" may reopen it if it closes unexpectedly
+        com.arc.sim.cfd.CfdResume.resumeAll(); // finite-volume runs a crash or restart interrupted, from their checkpoints
         installDockIcon(loadAppIcon());
         if (!AppConfig.get().firstRunComplete) {
             SwingUtilities.invokeLater(() -> {

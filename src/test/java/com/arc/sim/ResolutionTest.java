@@ -18,7 +18,7 @@ class ResolutionTest {
 
     @Test
     void offOutsideWebJobs() {
-        assertFalse(Resolution.webConverge());
+        assertFalse(Resolution.fastCfd());
     }
 
     @Test

@@ -400,6 +400,7 @@ const Jobs = {
     $('cancelAll').disabled = !(s.jobs || []).some((j) => j.state === 'running' || j.state === 'queued');
     if (Jobs.atOnce && document.activeElement !== Jobs.atOnce.querySelector('input')) Jobs.atOnce.value = s.atOnce;
     Jobs.render(s.jobs || []);
+    Jobs.notifyFinished(s.jobs || []);
     for (const [id, w] of Jobs.watchers) {
       let j = (s.jobs || []).find((x) => x.id === id);
       if (!j && s.id === id) j = s;
@@ -412,6 +413,22 @@ const Jobs = {
         // No Log panel in the browser, so a failure has to say so here.
         if (j.state === 'failed') D.message(j.name || 'Job failed', 'This run failed:\n' + (j.error || 'no details'), 'err');
       }
+    }
+  },
+  /**
+   * A browser notification when one of your jobs that ran a while (30 s or more) finishes and this tab isn't in front,
+   * so nobody has to watch the progress bar. Asks for permission on the first click on the page.
+   */
+  seen: new Map(),
+  notifyFinished(list) {
+    for (const j of list) {
+      const before = Jobs.seen.get(j.id);
+      Jobs.seen.set(j.id, { state: j.state, ranMs: j.state === 'running' ? (before && before.ranMs ? before.ranMs : Date.now()) : (before ? before.ranMs : 0) });
+      if (!before || before.state !== 'running' || j.state === 'running' || j.state === 'queued') continue;
+      if (!before.ranMs || Date.now() - before.ranMs < 30000) continue;
+      if (!document.hidden || typeof Notification === 'undefined' || Notification.permission !== 'granted') continue;
+      const word = j.state === 'done' ? 'finished' : j.state === 'failed' ? 'failed' : 'stopped';
+      try { new Notification('Arc-Sim: ' + (j.name || 'job') + ' ' + word, { body: j.state === 'failed' ? (j.error || '') : 'took ' + (j.elapsed || ''), tag: 'arcsim-job-' + j.id }); } catch { /* not allowed here */ }
     }
   },
   render(list) {
@@ -1328,6 +1345,9 @@ function engine3Tab() {
   bf.row('Max ballast (kg):', maxBallast); bf.row('Max fin height (m):', maxFin);
   bf.row('Max parachute center hole radius (in, 4 in = 8 in diameter max):', maxHole); bf.row('Max solver passes (ballast+fin+hole rounds):', maxPasses);
   bf.row('Local-conditions sweep sample count:', samples);
+  const varyBuild = P.check('engine4.varyBuild', W.cb('Vary motor impulse, dry mass and CG, parachute Cd and rod tilt too', true,
+    { tip: 'Each sweep sample also draws its own motor (3% impulse), mass (1%), CG (3 mm), parachute Cd (5%) and rod tilt (1 deg), so the ARC score +/- includes what changes between real launches.' }));
+  bf.row('', varyBuild);
   bf.row('', el('div', {}, big));
   bf.row('', W.hint("The local-conditions sweep re-uses the ALREADY-SOLVED design (fixed ballast/fin height/hole radius) across a narrow, realistic day-of envelope centered on the pulled weather -- not Engine 1's wide worst-case envelope. Margin fin sets always re-solve fin height only at +/-0.5 and +/-1.0 wind-speed std deviations around the pulled average, holding ballast and hole radius fixed."));
   const outDir = P.text('engine4.outDir', W.tf(0, ''));
@@ -1355,7 +1375,7 @@ function engine3Tab() {
         turbulencePct: turb.value, windDir: windDir.value, tempC: temp.value, pressureMbar: press.value },
       targets: { apogeeM: targetApogee.value, timeMinS: tMin.value, timeMaxS: tMax.value },
       bounds: { maxBallastKg: maxBallast.value, maxFinHeightM: maxFin.value, maxHoleRadiusIn: maxHole.value, maxPasses: maxPasses.value },
-      localSweepSamples: samples.value,
+      localSweepSamples: samples.value, varyBuild: varyBuild.checked,
     }, (j) => {
       mainBoard.update(j.boards && j.boards.main); localBoard.update(j.boards && j.boards.local);
       if (j.total > 0 && j.state === 'running') eta.textContent = `Progress: ${grp(j.processed)} / ${grp(j.total)} -- ETA ${j.eta || '--'}`;
@@ -2860,3 +2880,9 @@ async function init() {
   if (r) setRocket(r); else openRocket({ source: 'template', material: S.info.printMaterial });
 }
 init();
+
+// Ask once, on a click (browsers only allow it from a user gesture), so finished jobs can notify.
+document.addEventListener('click', function askNotify() {
+  document.removeEventListener('click', askNotify, true);
+  try { if (typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission(); } catch { /* ignore */ }
+}, true);

@@ -41,12 +41,55 @@ public final class FlightCal {
         this.info = info == null ? new LinkedHashMap<>() : info;
     }
 
+    /**
+     * Drag from finite-volume runs (CFD tab, "Use This Drag in Flights"): rows of {Mach, factor = CFD Cd / OpenRocket Cd,
+     * CFD Cd, OpenRocket Cd, speed m/s}, sorted by Mach. Flights scale OpenRocket's drag by the factor at their Mach
+     * (held flat outside the points). A drag factor fitted to a flight log takes precedence: real flights beat models.
+     */
+    public final java.util.List<double[]> cfdDrag = new java.util.ArrayList<>();
+
+    /** True when the drag factor came from a flight log fit. */
+    public boolean dragFromLog() {
+        return info.containsKey("log");
+    }
+
+    /** Whether flights use the CFD drag table (there is one, and no flight-log drag fit). */
+    public boolean usesCfdDrag() {
+        return !cfdDrag.isEmpty() && !dragFromLog();
+    }
+
     public boolean isIdentity() {
-        return Math.abs(dragFactor - 1) < 1e-9 && Math.abs(chuteFactor - 1) < 1e-9;
+        return Math.abs(dragFactor - 1) < 1e-9 && Math.abs(chuteFactor - 1) < 1e-9 && !usesCfdDrag();
     }
 
     public String describe() {
-        return String.format("drag x%.3f, parachute Cd x%.3f", dragFactor, chuteFactor);
+        String s = String.format("drag x%.3f, parachute Cd x%.3f", dragFactor, chuteFactor);
+        if (!cfdDrag.isEmpty()) {
+            StringBuilder b = new StringBuilder();
+            for (double[] r : cfdDrag) b.append(String.format(java.util.Locale.ROOT, "%s x%.3f at Mach %.3f", b.length() == 0 ? "" : ",", r[1], r[0]));
+            s += (usesCfdDrag() ? "; CFD drag " : "; CFD drag (not used: the flight log fit wins) ") + b;
+        }
+        return s;
+    }
+
+    /** Adds or replaces (within 0.01 Mach) a CFD drag point. */
+    public void putCfdDrag(double mach, double cdCfd, double cdOpenRocket, double velocity) {
+        cfdDrag.removeIf(r -> Math.abs(r[0] - mach) < 0.01);
+        cfdDrag.add(new double[]{mach, cdCfd / cdOpenRocket, cdCfd, cdOpenRocket, velocity});
+        cfdDrag.sort((a, b) -> Double.compare(a[0], b[0]));
+    }
+
+    /** The CFD drag factor at this Mach (interpolated, flat beyond the ends). */
+    public double cfdFactorAt(double mach) {
+        int n = cfdDrag.size();
+        if (n == 0) return 1;
+        if (mach <= cfdDrag.get(0)[0]) return cfdDrag.get(0)[1];
+        if (mach >= cfdDrag.get(n - 1)[0]) return cfdDrag.get(n - 1)[1];
+        for (int i = 1; i < n; i++) {
+            double[] a = cfdDrag.get(i - 1), b = cfdDrag.get(i);
+            if (mach <= b[0]) return a[1] + (b[1] - a[1]) * (mach - a[0]) / (b[0] - a[0]);
+        }
+        return cfdDrag.get(n - 1)[1];
     }
 
     public Map<String, Object> toJson() {
@@ -54,13 +97,27 @@ public final class FlightCal {
         m.put("dragFactor", dragFactor);
         m.put("chuteFactor", chuteFactor);
         m.put("info", info);
+        if (!cfdDrag.isEmpty()) {
+            java.util.List<Object> rows = new java.util.ArrayList<>();
+            for (double[] r : cfdDrag) rows.add(java.util.List.of(r[0], r[1], r[2], r[3], r[4]));
+            m.put("cfdDrag", rows);
+        }
         return m;
     }
 
     public static FlightCal fromJson(Map<String, Object> m) {
         double d = Json.num(m, "dragFactor", 1), c = Json.num(m, "chuteFactor", 1);
         if (!(d > 0) || !(c > 0)) throw new IllegalArgumentException("Bad calibration factors");
-        return new FlightCal(d, c, new LinkedHashMap<>(Json.obj(m.get("info"))));
+        FlightCal cal = new FlightCal(d, c, new LinkedHashMap<>(Json.obj(m.get("info"))));
+        if (m.get("cfdDrag") instanceof java.util.List<?> rows) {
+            for (Object o : rows) {
+                if (!(o instanceof java.util.List<?> r) || r.size() < 5) continue;
+                double[] v = new double[5];
+                for (int i = 0; i < 5; i++) v[i] = ((Number) r.get(i)).doubleValue();
+                if (v[1] > 0) cal.cfdDrag.add(v);
+            }
+        }
+        return cal;
     }
 
     // ------------------------------------------------------------------ files
@@ -84,6 +141,11 @@ public final class FlightCal {
     }
 
     public void save(File ork) throws IOException {
+        // A new flight-log fit keeps the CFD drag points already saved for this rocket.
+        if (cfdDrag.isEmpty()) {
+            FlightCal old = find(ork);
+            if (old != null) cfdDrag.addAll(old.cfdDrag);
+        }
         Files.writeString(sidecar(ork).toPath(), Json.write(toJson()), StandardCharsets.UTF_8);
     }
 
@@ -101,6 +163,37 @@ public final class FlightCal {
     // ------------------------------------------------------------------ applying it
 
     /** Multiplies OpenRocket's drag coefficient while the rocket flies on its own aerodynamics (boost and coast). */
+    /** The drag listener for a flight with drag factor {@code k} (null when there's nothing to scale). */
+    info.openrocket.core.simulation.listeners.SimulationListener dragListener(double k) {
+        if (usesCfdDrag()) return new MachDragScale(this);
+        return Math.abs(k - 1) > 1e-12 ? new DragScale(k) : null;
+    }
+
+    /** OpenRocket's drag scaled by the CFD factor at the flight's current Mach. */
+    static final class MachDragScale extends AbstractSimulationListener {
+        final FlightCal cal;
+
+        MachDragScale(FlightCal cal) {
+            this.cal = cal;
+        }
+
+        @Override
+        public AerodynamicForces postAerodynamicCalculation(SimulationStatus status, AerodynamicForces f) {
+            double v = status.getRocketVelocity().length();
+            double a = status.getSimulationConditions().getAtmosphericModel()
+                    .getConditions(status.getRocketPosition().z + status.getSimulationConditions().getLaunchSite().getAltitude()).getMachSpeed();
+            double k = cal.cfdFactorAt(a > 0 ? v / a : 0);
+            f.setCD(f.getCD() * k);
+            f.setCDaxial(f.getCDaxial() * k);
+            return f;
+        }
+
+        @Override
+        public boolean isSystemListener() {
+            return true;
+        }
+    }
+
     static final class DragScale extends AbstractSimulationListener {
         final double k;
 

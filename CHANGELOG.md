@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Added (accuracy)
+- Engine 3's local sweep varies the build and motor as well as the weather (*Vary motor impulse, dry mass and CG, parachute Cd and rod tilt too*, on by default, window and browser). Per sample, 1 sd: motor impulse 3% (thrust scaled, burn time kept), dry mass 1% and CG 3 mm (an override on the stage, put back after the flight), parachute Cd 5%, rod tilt 1 deg into the wind. The xlsx gets five more columns; the weather draws are unchanged. `Variation`, `VariationTest`.
+- Motor thrust follows the launch temperature in every flight (*File > Correct Motor Thrust for Temperature*, on by default): thrust x (1 + 0.002 (T - 20 C)), burn shortened in step, impulse kept. 0.002/K is the measured pressure temperature sensitivity of AP/HTPB/Al composite propellant (Florczak et al., High Energy Materials 11(2), 2019). MOD3B in calm air: 248.6 m at -5 C, 254.1 m at 20 C, 257.0 m at 35 C (air density included).
+- CFD drag in the flights: *Use This Drag in Flights* (CFD tab) saves the last finite-volume Cd against OpenRocket's own Cd at that speed beside the rocket file; every engine then scales OpenRocket's drag by CFD / OpenRocket at the flight's Mach, interpolated between the speeds run. A drag factor fitted to a flight log still wins (real flights beat models); both are kept and shown. `FlightCal.cfdDrag`, `CfdDragAndMeshStudyTest`.
+- *Mesh Study (2D)* in the CFD tab: body and fin section on the coarse, medium and fine meshes with the fast solver, then the apparent order, Cd extrapolated to zero cell size and the fine mesh's grid convergence index (Celik et al., J. Fluids Eng. 130, 2008).
+
+### Faster
+- CFD runs are kept (`~/Library/Application Support/Arc-Sim/cfd-cache`, newest 2 GB): the same rocket file and settings again returns the stored answer at once (the solvers are deterministic), and with the fast solver a run at another speed or angle of attack starts from the nearest stored flow of the same rocket and mesh, scaled to its speed. `CfdCache`, `CfdCacheTest`.
+- *Fast solver* box on the CFD tab, so runs in the window can use the warm starts and the four-window stop too (off by default: the window gives the same numbers as before unless ticked).
+- Engine 3's auto-widen re-solves continue from the best design so far: the hole is cut again from the parachute's original diameter, starting at the radius found. Before, a retry treated the already-cut parachute as uncut and started the hole from zero.
+- Launch Day and Compare Motors answer a repeated question (same rocket file and calibration, same settings and weather) from memory. `ResultCache`.
+
+### Added (web and hosting)
+- Finite-volume runs checkpoint every 10 minutes; a run that was going when Arc-Sim stopped (crash, Mac restart, *Restart Arc-Sim*) starts again from its checkpoint when Arc-Sim opens, as a background job for whoever started it, and its answer is then waiting in the cache. Cancelled or failed runs are not resumed. `CfdResume`, `CheckpointTest` (a resumed 2D run matches a straight one to 8 digits).
+- Browser notification when one of your jobs that ran 30 s or more finishes while the tab is in the background (asked on the first click).
+- Fairer queue: among equal priorities the user with the fewest jobs running goes next, and the web cores are shared equally among the users with something running, split among their jobs; running jobs pick up their new share as others start and finish. `FairQueueTest`.
+- GitHub Actions runs `mvn test` on every push and pull request (`.github/workflows/test.yml`).
+
+### Tried and left out
+- Starting Engines 2 and 3 from the quick 3-DOF model's ballast and hole: it can't change fin height, which the solver moves a lot, so its start was far off (MOD3C took 222 passes instead of 36).
+- Multigrid (2 x 2 aggregation, line Gauss-Seidel) for the 2D pressure solve: 32 passes per solve instead of 51, but each costs more; 26 s against 15 s for 300 iterations.
+
 ### Faster (same results)
 - Every OpenRocket flight is about 5x quicker (MOD3C: 381 ms to 77 ms per flight on one core), bit-for-bit the same flight. `FastSim` takes out work OpenRocket redid for no new answer: the second, whole flight it flies to report the optimum ejection delay whenever the parachute opens before apogee (skipped where nothing reads that number; Launch Day and the Rocket Builder keep it), the airframe gap / diameter check it ran on every force evaluation only to raise warnings (once per configuration now), the structure's mass, CG and inertia on every RK4 sub-step (once per configuration and stage set), and automatic radii looked up through neighbouring parts on every call (pinned on OpenRocket's private flight copy, one-stage rockets only). `-Darcsim.exactSim=true` flies the old way for comparison. `FastSimTest` flies the six ARC designs and 12 of OpenRocket's own examples (two- and three-stage, side boosters, pods, clusters, dual deployment, air start) both ways and compares every recorded point, event and warning.
 - Engine 3's local-weather sweep flies on every allowed core (CPU limit and browser-mode share respected) with a copy of the solved design per thread; the weather draws and gust seeds are made in the same order as before and the rows, leaderboard and summary come back in the same order. `SimRunner.copy`, `ParallelRuns`.

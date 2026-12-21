@@ -27,11 +27,23 @@ public final class Resolution {
     private Resolution() {
     }
 
-    /** True when the current work should stop at build resolution: a web job with the setting on. */
-    public static boolean webConverge() {
+    public static final String APP_FAST_CFD = "cfd.fast";
+
+    /**
+     * True when finite-volume runs use the fast path (warm starts from a coarse mesh, the axisymmetric flow or a stored run, and the four-window stop): web jobs
+     * with the Hosting setting on, and runs in the window when the CFD tab's "Fast solver" box is ticked (off by
+     * default, so the window gives the same numbers as before unless asked).
+     */
+    public static boolean fastCfd() {
         Boolean f = FORCE.get();
         if (f != null) return f;
-        return CpuLimit.isWebWork() && webSetting();
+        if (CpuLimit.isWebWork()) return webSetting();
+        return Boolean.parseBoolean(AppConfig.get().getField(APP_FAST_CFD, "false"));
+    }
+
+    public static void setAppFastCfd(boolean on) {
+        AppConfig.get().setField(APP_FAST_CFD, String.valueOf(on));
+        AppConfig.get().save();
     }
 
     public static boolean webSetting() {

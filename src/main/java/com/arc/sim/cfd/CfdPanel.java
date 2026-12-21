@@ -305,6 +305,13 @@ public final class CfdPanel extends JPanel {
         density.setSelectedItem(CfdStudy.Density.MEDIUM);
         fv.row("Wall y+ target", yPlus);
         fv.row("Iterations (max)", maxIter);
+        javax.swing.JCheckBox fastBox = new javax.swing.JCheckBox("Fast solver: warm start, stop when settled", com.arc.sim.Resolution.fastCfd());
+        fastBox.setToolTipText("<html>Starts from a coarse-mesh solve, the axisymmetric flow (3D) or the nearest stored run of this rocket,<br>"
+                + "and stops once four 300-iteration windows of Cd agree to 0.1%. Usually reaches the settled answer in far<br>"
+                + "fewer iterations. Off: free-stream start and the original stop, the same numbers as before.<br>"
+                + "Web runs follow the Hosting tab's \"Web runs stop when converged\" instead.</html>");
+        fastBox.addActionListener(e -> com.arc.sim.Resolution.setAppFastCfd(fastBox.isSelected()));
+        fv.row("", fastBox);
         fv.row("Convection", scheme);
         fv.row("Pressure-velocity", algorithm);
         fv.row("", writeCase);
@@ -317,6 +324,17 @@ public final class CfdPanel extends JPanel {
         JButton runFv = primary(new JButton("Run Finite Volume"));
         runFv.addActionListener(e -> runFiniteVolume());
         fv.row("", runFv);
+        JButton useDrag = new JButton("Use This Drag in Flights");
+        useDrag.setToolTipText("<html>Saves the last finite-volume Cd (3D: at 0 deg only) against OpenRocket's own Cd at that speed,<br>"
+                + "beside the rocket file. Every engine's flights then scale OpenRocket's drag by CFD / OpenRocket at their Mach<br>"
+                + "(interpolated between the speeds you have run). A drag factor fitted to a flight log still wins.</html>");
+        useDrag.addActionListener(e -> useDragInFlights());
+        fv.row("", useDrag);
+        JButton meshStudy = new JButton("Mesh Study (2D: coarse, medium, fine)");
+        meshStudy.setToolTipText("<html>Solves the body and fin section on all three meshes with the fast solver, then extrapolates Cd<br>"
+                + "to zero cell size and gives the fine mesh's error band (grid convergence index, Celik et al. 2008).</html>");
+        meshStudy.addActionListener(e -> runMeshStudy());
+        fv.row("", meshStudy);
         p.add(fv.panel);
 
         Form of = new Form("OpenFOAM export");
@@ -616,6 +634,44 @@ public final class CfdPanel extends JPanel {
             refreshPlots();
             showConvergence(a.resid, "Cd (body)");
         }));
+    }
+
+    private void runMeshStudy() {
+        if (!ensureLoaded()) return;
+        CfdStudy st = study;
+        double v = num(velocity), yp = num(yPlus);
+        Atmosphere atm = atmosphere();
+        int it = ((Number) maxIter.getValue()).intValue();
+        boolean second = scheme.getSelectedIndex() == 0;
+        host.run("CFD finite volume mesh study", listener -> {
+            CfdStudy.MeshStudy ms = st.runMeshStudy2d(v, atm, yp, it, second, 0, host::log, listener);
+            SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, ms.summary(), "Mesh Study", JOptionPane.INFORMATION_MESSAGE));
+        });
+    }
+
+    private void useDragInFlights() {
+        if (!ensureLoaded()) return;
+        double cd = Double.NaN;
+        if (flowFrom3d && fv3Run != null && Math.abs(fv3Run.alphaDeg) < 1e-9) cd = fv3Run.cd;
+        else if (!flowFrom3d && fvRun != null) cd = fvRun.cd;
+        if (!(cd > 0)) {
+            JOptionPane.showMessageDialog(this, "Run a finite-volume solve first (3D at 0 deg angle of attack).", "Use This Drag in Flights",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        try {
+            double v = num(velocity);
+            Atmosphere atm = atmosphere();
+            double cdOr = study.openRocketCd(v, atm);
+            double k = study.useDragInFlights(v, atm, cd);
+            String msg = String.format(java.util.Locale.ROOT, "At %.0f m/s (Mach %.3f): CFD Cd %.4f, OpenRocket Cd %.4f, so flights use "
+                    + "%.3f x OpenRocket's drag at this Mach.%nSaved in %s.", v, v / atm.speedOfSound, cd, cdOr, k,
+                    com.arc.sim.FlightCal.sidecar(study.orkFile).getName());
+            host.log(msg + "\n");
+            JOptionPane.showMessageDialog(this, msg, "Use This Drag in Flights", JOptionPane.INFORMATION_MESSAGE);
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Use This Drag in Flights", JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     private void runFiniteVolume3d() {

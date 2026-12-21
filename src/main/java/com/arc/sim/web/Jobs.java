@@ -57,6 +57,8 @@ public final class Jobs {
         volatile boolean began;
         volatile Future<?> future;
         volatile int threads;
+        /** The job's share of the web cores, read by its engines whenever they size a thread pool. */
+        final java.util.concurrent.atomic.AtomicInteger budget = new java.util.concurrent.atomic.AtomicInteger(1);
         final Map<String, List<LeaderboardRow>> boards = new LinkedHashMap<>();
 
         Job(int id, String name, String kind, String owner, int memMb) {
@@ -95,6 +97,12 @@ public final class Jobs {
     /** The web user a request is acting for (set by the server per request); null = the host. */
     static final ThreadLocal<String> REQUEST_OWNER = new ThreadLocal<>();
     private static final ThreadLocal<Job> CURRENT = new ThreadLocal<>();
+
+    /** The web user whose job is running on this thread (null = the host, or not a job). */
+    public static String currentOwner() {
+        Job j = CURRENT.get();
+        return j == null ? null : j.owner;
+    }
     private static final List<Job> rows = new ArrayList<>();
     private static final AtomicInteger counter = new AtomicInteger();
     private static final ExecutorService EXEC = Executors.newCachedThreadPool(r -> {
@@ -197,10 +205,20 @@ public final class Jobs {
                 }
             }
             if (running >= CpuLimit.webCores()) return;
+            // Highest priority first; among equals, the user with the fewest jobs running, then the oldest. One user's
+            // queue of long runs can't hold everyone else back.
+            Map<String, Integer> runningBy = new java.util.HashMap<>();
+            for (Job x : rows) if (x.state.equals("running")) runningBy.merge(ownerKey(x), 1, Integer::sum);
             Job next = null;
             for (Job x : rows) {
                 if (!x.state.equals("queued") || x.cancelRequested) continue;
-                if (next == null || x.priority > next.priority || (x.priority == next.priority && x.id < next.id)) next = x;
+                if (next == null || x.priority > next.priority) {
+                    next = x;
+                    continue;
+                }
+                if (x.priority < next.priority) continue;
+                int rx = runningBy.getOrDefault(ownerKey(x), 0), rn = runningBy.getOrDefault(ownerKey(next), 0);
+                if (rx < rn || (rx == rn && x.id < next.id)) next = x;
             }
             if (next == null) return;
             Runtime rt = Runtime.getRuntime();
@@ -210,9 +228,30 @@ public final class Jobs {
             Job go = next;
             go.state = "running";
             go.startedAt = System.currentTimeMillis();
-            go.threads = Math.max(1, CpuLimit.webCores() / (running + 1));
+            rebalance();
             Work w = pending.remove(go.id);
             go.future = EXEC.submit(() -> run(go, w));
+        }
+    }
+
+    private static String ownerKey(Job j) {
+        return j.owner == null ? "" : j.owner.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /**
+     * Shares the web cores among the running jobs fairly by user: each user with something running gets an equal
+     * part, split among their jobs. Running jobs pick up the new share the next time they size a pool.
+     */
+    static synchronized void rebalance() {
+        Map<String, Integer> perUserJobs = new java.util.HashMap<>();
+        for (Job x : rows) if (x.state.equals("running")) perUserJobs.merge(ownerKey(x), 1, Integer::sum);
+        if (perUserJobs.isEmpty()) return;
+        int share = Math.max(1, CpuLimit.webCores() / perUserJobs.size());
+        for (Job x : rows) {
+            if (!x.state.equals("running")) continue;
+            int t = Math.max(1, share / perUserJobs.get(ownerKey(x)));
+            x.budget.set(t);
+            x.threads = t;
         }
     }
 
@@ -229,7 +268,7 @@ public final class Jobs {
         else LogBuffer.OWNER.remove();
         say(j, ">>> Starting: " + j.name);
         try {
-            Object r = CpuLimit.asWebWork(j.threads, () -> work.run((p, t, e) -> {
+            Object r = CpuLimit.asWebWork(j.budget, () -> work.run((p, t, e) -> {
                 j.processed = p;
                 j.total = t;
                 j.eta = e;
@@ -253,6 +292,7 @@ public final class Jobs {
             LogBuffer.OWNER.remove();
             Thread.interrupted();
             pump();
+            rebalance();
             changed();
         }
     }

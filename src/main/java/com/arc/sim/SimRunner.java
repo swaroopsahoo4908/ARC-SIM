@@ -300,18 +300,56 @@ public class SimRunner {
         applyWindShearProfile(opt, env, seed);
 
         FlightCal cal = calibration;
-        if (cal == null || cal.isIdentity()) {
+        Variation v = variation;
+        if (v != null && v.rodTiltDeg > 0) opt.setLaunchRodAngle(Math.toRadians(env.rodAngleDeg + v.rodTiltDeg));
+        java.util.List<info.openrocket.core.simulation.listeners.SimulationListener> extra = new java.util.ArrayList<>();
+        double chuteK = 1, dragK = 1;
+        if (cal != null && !cal.isIdentity()) {
+            chuteK = cal.chuteFactor;
+            dragK = cal.dragFactor;
+        }
+        if (v != null) chuteK *= v.chuteCd;
+        info.openrocket.core.simulation.listeners.SimulationListener drag = cal == null ? null : cal.dragListener(dragK);
+        if (drag != null) extra.add(drag);
+        double kTemp = Variation.motorTemperature() ? Variation.temperatureFactor(env.temperatureC) : 1;
+        double kForce = kTemp * (v != null ? v.impulse : 1);
+        if (Math.abs(kForce - 1) > 1e-12 || Math.abs(kTemp - 1) > 1e-12) extra.add(new Variation.ThrustScale(kForce, kTemp));
+        if (extra.isEmpty() && Math.abs(chuteK - 1) <= 1e-12 && (v == null || !v.changesMass())) {
             simulateWith(sim, fast);
             return sim.getSimulatedData();
         }
-        FlightCal.Restore undo = FlightCal.scaleChutes(document.getRocket(), cal.chuteFactor);
+        FlightCal.Restore undo = FlightCal.scaleChutes(document.getRocket(), chuteK);
+        FlightCal.Restore undoMass = v != null ? v.applyMass(document.getRocket(), sim.getActiveConfiguration()) : () -> {
+        };
         try {
-            if (Math.abs(cal.dragFactor - 1) > 1e-12) simulateWith(sim, fast, new FlightCal.DragScale(cal.dragFactor));
-            else simulateWith(sim, fast);
+            simulateWith(sim, fast, extra.toArray(new info.openrocket.core.simulation.listeners.SimulationListener[0]));
         } finally {
+            undoMass.run();
             undo.run();
         }
         return sim.getSimulatedData();
+    }
+
+    private volatile Variation variation;
+
+    /** The build and motor differences for the next flights (null = as designed). Engine 3's sweep sets one per sample. */
+    public void setVariation(Variation v) {
+        variation = v;
+    }
+
+    public Variation variation() {
+        return variation;
+    }
+
+    /** One flight of this rocket as varied by {@code v}, with gust seed {@code seed}. */
+    public FlightResult run(EnvironmentPoint env, long seed, Variation v) {
+        Variation before = variation;
+        variation = v;
+        try {
+            return run(env, seed);
+        } finally {
+            variation = before;
+        }
     }
 
     /** Exact mode (-Darcsim.exactSim=true) flies with OpenRocket's own bookkeeping, for comparing against FastSim. */

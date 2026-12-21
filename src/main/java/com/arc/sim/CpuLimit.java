@@ -86,7 +86,7 @@ public final class CpuLimit {
      * desktop's own work. Web jobs together never use more than {@link #webCores()} cores: their parallel loops share
      * one pool of that size, and each job gets its share of it as its thread count.
      */
-    private static final InheritableThreadLocal<Integer> WEB_BUDGET = new InheritableThreadLocal<>();
+    private static final InheritableThreadLocal<java.util.concurrent.atomic.AtomicInteger> WEB_BUDGET = new InheritableThreadLocal<>();
     private static volatile int webCores = Math.max(1, TOTAL / 2);
     private static volatile ForkJoinPool webPool;
 
@@ -100,8 +100,16 @@ public final class CpuLimit {
 
     /** Runs {@code body} as browser-mode work allowed {@code threads} threads. */
     public static <T> T asWebWork(int threads, java.util.concurrent.Callable<T> body) throws Exception {
-        Integer before = WEB_BUDGET.get();
-        WEB_BUDGET.set(Math.max(1, Math.min(threads, webCores)));
+        return asWebWork(new java.util.concurrent.atomic.AtomicInteger(threads), body);
+    }
+
+    /**
+     * Runs {@code body} as browser-mode work whose thread allowance is {@code budget}, read every time the work asks
+     * (so the job queue can rebalance a running job when others start or finish).
+     */
+    public static <T> T asWebWork(java.util.concurrent.atomic.AtomicInteger budget, java.util.concurrent.Callable<T> body) throws Exception {
+        java.util.concurrent.atomic.AtomicInteger before = WEB_BUDGET.get();
+        WEB_BUDGET.set(budget);
         try {
             return body.call();
         } finally {
@@ -139,8 +147,8 @@ public final class CpuLimit {
     /** Worker threads an engine should start when it would like {@code wanted}. */
     public static int threads(int wanted) {
         int n = enabled ? Math.max(1, Math.min(wanted, cores)) : Math.max(1, wanted);
-        Integer web = WEB_BUDGET.get();
-        return web == null ? n : Math.max(1, Math.min(n, web));
+        java.util.concurrent.atomic.AtomicInteger web = WEB_BUDGET.get();
+        return web == null ? n : Math.max(1, Math.min(n, Math.min(webCores, web.get())));
     }
 
     /** Parallel loop over [from, to): on the limited shared pool when the limit is on, else the common pool. */
