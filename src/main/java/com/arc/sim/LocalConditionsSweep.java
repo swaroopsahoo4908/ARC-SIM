@@ -42,27 +42,31 @@ public class LocalConditionsSweep {
             SXSSFSheet dataSheet = wb.createSheet("Runs");
             writeHeader(dataSheet);
 
-            int rowNum = 1;
-            int meetsBothCount = 0;
             double[] apogees = new double[sampleCount];
             double[] times = new double[sampleCount];
 
+            // The weather draws come first, in the order a one-at-a-time loop would make them; the flights then
+            // run on every allowed core and come back in that same order.
+            double[] wAvg = new double[sampleCount], wDir = new double[sampleCount], tC = new double[sampleCount],
+                    pMbar = new double[sampleCount];
+            long[] seeds = new long[sampleCount];
+            EnvironmentPoint[] envs = new EnvironmentPoint[sampleCount];
             for (int i = 0; i < sampleCount; i++) {
-                if (Thread.currentThread().isInterrupted()) {
-                    System.out.println("Cancelled after " + i + " / " + sampleCount + " local-conditions samples -- no output file written.");
-                    return null;
-                }
-                double windAvg = Distributions.gaussianClipped(rng, centerWindAvgMs, windStdDevMs, 0.0, Double.MAX_VALUE);
-                double windDir = wrap360(Distributions.gaussian(rng, centerWindDirDeg, WIND_DIR_SPREAD_DEG / 2.0));
-                double temp = Distributions.gaussian(rng, centerTempC, TEMP_SPREAD_C / 2.0);
-                double pressure = Distributions.gaussian(rng, centerPressureMbar, PRESSURE_SPREAD_MBAR / 2.0);
-
-                EnvironmentPoint env = new EnvironmentPoint(windAvg, windStdDevMs, turbulencePct / 100.0, windDir, temp, pressure, site);
+                wAvg[i] = Distributions.gaussianClipped(rng, centerWindAvgMs, windStdDevMs, 0.0, Double.MAX_VALUE);
+                wDir[i] = wrap360(Distributions.gaussian(rng, centerWindDirDeg, WIND_DIR_SPREAD_DEG / 2.0));
+                tC[i] = Distributions.gaussian(rng, centerTempC, TEMP_SPREAD_C / 2.0);
+                pMbar[i] = Distributions.gaussian(rng, centerPressureMbar, PRESSURE_SPREAD_MBAR / 2.0);
+                envs[i] = new EnvironmentPoint(wAvg[i], windStdDevMs, turbulencePct / 100.0, wDir[i], tC[i], pMbar[i], site);
                 // Each sample gets its own gust realisation; a shared seed would make all samples see the same gusts.
-                runner.setSeed(rng.nextLong());
-                SimRunner.FlightResult r = runner.run(env);
-
-                Row row = dataSheet.createRow(rowNum++);
+                seeds[i] = rng.nextLong();
+            }
+            int[] rowNum = {1};
+            int[] meetsBothCount = {0};
+            int[] failed = {0};
+            boolean finished = ParallelRuns.run(runner, sampleCount, (r, i) -> r.run(envs[i], seeds[i]), (i, r) -> {
+                double windAvg = wAvg[i], windDir = wDir[i], temp = tC[i], pressure = pMbar[i];
+                EnvironmentPoint env = envs[i];
+                Row row = dataSheet.createRow(rowNum[0]++);
                 row.createCell(0).setCellValue(windAvg);
                 row.createCell(1).setCellValue(windDir);
                 row.createCell(2).setCellValue(temp);
@@ -75,7 +79,7 @@ public class LocalConditionsSweep {
                     row.createCell(6).setCellValue(meetsApogee);
                     row.createCell(7).setCellValue(meetsTime);
                     row.createCell(8).setCellValue(meetsApogee && meetsTime);
-                    if (meetsApogee && meetsTime) meetsBothCount++;
+                    if (meetsApogee && meetsTime) meetsBothCount[0]++;
                     apogees[i] = r.apogeeM;
                     times[i] = r.flightTimeS;
 
@@ -92,20 +96,26 @@ public class LocalConditionsSweep {
                     row.createCell(5).setCellValue(r.error == null ? "" : r.error);
                     apogees[i] = Double.NaN;
                     times[i] = Double.NaN;
-                    failedSamples++;
+                    failed[0]++;
                 }
 
                 if (i % 100 == 0 || i == sampleCount - 1) {
                     listener.onProgress(i + 1, sampleCount, eta.etaSeconds(i + 1));
                 }
+            });
+            if (!finished) {
+                System.out.println("Cancelled during the local-conditions samples -- no output file written.");
+                return null;
             }
+            failedSamples = failed[0];
+            int meetsBothTotal = meetsBothCount[0];
 
             ArcScore.Spread all = ArcScore.summarise(scored, failedSamples, arc);
             System.out.println("Across today's weather (" + sampleCount + " samples): " + all);
             leaderboard.spreadPass(5, ArcScore.DEFAULT_FLIGHTS, key -> (seed, scale) ->
                     runner.run(ArcScore.scaled((EnvironmentPoint) key, scale), seed), leaderboardListener);
 
-            writeSummarySheet(wb, sampleCount, meetsBothCount, apogees, times, targetApogeeM, targetTimeCenterS,
+            writeSummarySheet(wb, sampleCount, meetsBothTotal, apogees, times, targetApogeeM, targetTimeCenterS,
                     centerWindAvgMs, windStdDevMs, windLo, windHi);
 
             try (FileOutputStream fos = new FileOutputStream(outFile)) {

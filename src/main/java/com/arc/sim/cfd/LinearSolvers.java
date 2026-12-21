@@ -68,15 +68,17 @@ final class LinearSolvers {
         double rz = dot(r, z);
         int it;
         for (it = 1; it <= maxIter; it++) {
-            matVec(ni, nj, aP, aE, aW, aN, aS, p, q);
-            double pq = dot(p, q);
+            double pq = matVecDot(ni, nj, aP, aE, aW, aN, aS, p, q);
             if (Math.abs(pq) < 1e-300) break;
             double alpha = rz / pq;
+            // x and r updated and |r| summed in one pass, in the same order as separate loops would.
+            double rn = 0;
             for (int c = 0; c < n; c++) {
                 x[c] += alpha * p[c];
                 r[c] -= alpha * q[c];
+                rn += Math.abs(r[c]);
             }
-            if (norm1(r) <= relTol * r0) break;
+            if (rn <= relTol * r0) break;
             precondition(ni, nj, aE, aW, aN, aS, rD, r, z);
             double rzNew = dot(r, z);
             double beta = rzNew / rz;
@@ -88,23 +90,48 @@ final class LinearSolvers {
 
     private static void precondition(int ni, int nj, double[] aE, double[] aW, double[] aN, double[] aS,
                                      double[] rD, double[] r, double[] z) {
-        int n = ni * nj;
+        // Same arithmetic, cell for cell, as walking c = i*nj + j with i = c / nj, j = c % nj, minus the division.
         // Forward: (D + L) y = r  with D = 1/rD, L entries -aW, -aS
-        for (int c = 0; c < n; c++) {
-            int i = c / nj, j = c % nj;
-            double v = r[c];
-            if (i > 0) v += aW[c] * z[c - nj];
-            if (j > 0) v += aS[c] * z[c - 1];
-            z[c] = v * rD[c];
+        for (int i = 0; i < ni; i++) {
+            int base = i * nj;
+            for (int j = 0; j < nj; j++) {
+                int c = base + j;
+                double v = r[c];
+                if (i > 0) v += aW[c] * z[c - nj];
+                if (j > 0) v += aS[c] * z[c - 1];
+                z[c] = v * rD[c];
+            }
         }
         // Backward: (I + D^-1 U) z = y
-        for (int c = n - 1; c >= 0; c--) {
-            int i = c / nj, j = c % nj;
-            double v = 0;
-            if (i + 1 < ni) v += aE[c] * z[c + nj];
-            if (j + 1 < nj) v += aN[c] * z[c + 1];
-            z[c] += v * rD[c];
+        for (int i = ni - 1; i >= 0; i--) {
+            int base = i * nj;
+            for (int j = nj - 1; j >= 0; j--) {
+                int c = base + j;
+                double v = 0;
+                if (i + 1 < ni) v += aE[c] * z[c + nj];
+                if (j + 1 < nj) v += aN[c] * z[c + 1];
+                z[c] += v * rD[c];
+            }
         }
+    }
+
+    /** y = A x, returning x . y summed in index order (what dot(x, y) after matVec gives). */
+    static double matVecDot(int ni, int nj, double[] aP, double[] aE, double[] aW, double[] aN, double[] aS,
+                            double[] x, double[] y) {
+        double s = 0;
+        for (int i = 0; i < ni; i++) {
+            for (int j = 0; j < nj; j++) {
+                int c = i * nj + j;
+                double v = aP[c] * x[c];
+                if (i + 1 < ni) v -= aE[c] * x[c + nj];
+                if (i > 0) v -= aW[c] * x[c - nj];
+                if (j + 1 < nj) v -= aN[c] * x[c + 1];
+                if (j > 0) v -= aS[c] * x[c - 1];
+                y[c] = v;
+                s += x[c] * v;
+            }
+        }
+        return s;
     }
 
     static void matVec(int ni, int nj, double[] aP, double[] aE, double[] aW, double[] aN, double[] aS,

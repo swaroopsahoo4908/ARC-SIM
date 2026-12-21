@@ -270,9 +270,37 @@ public final class CfdStudy {
         run.bodySolver = solver;
         int total = s.maxIterations + (fins != null ? Math.max(1, s.maxIterations * 2 / 3) : 0);
         EtaClock clock = new EtaClock(total);
+
+        // The fin section doesn't depend on the body solution, so with a second core it solves at the same time.
+        // Each solver is single-threaded and deterministic: the answers are the ones a back-to-back run gives.
+        AxiMesh fm = null;
+        FvSolver.Settings fs = null;
+        FvSolver fsol = null;
+        java.util.concurrent.ExecutorService finPool = null;
+        java.util.concurrent.Future<?> finDone = null;
+        java.util.concurrent.atomic.AtomicInteger bodyIt = new java.util.concurrent.atomic.AtomicInteger(),
+                finIt = new java.util.concurrent.atomic.AtomicInteger();
+        if (fins != null) {
+            fm = finSectionMesh(fins, velocity, nu, density, yPlus);
+            fs = fvSettings(velocity, nu, Math.max(1, s.maxIterations * 2 / 3), true, fins.mac(), fins.mac());
+            fs.secondOrder = secondOrder;
+            fs.roughness = s.roughness;
+            finSectionRelaxation(fs, fins);
+            fsol = new FvSolver(fm, fs);
+            if (com.arc.sim.CpuLimit.threads(2) >= 2 && !Boolean.getBoolean("arcsim.serialCfd")) {
+                FvSolver f0 = fsol;
+                finPool = com.arc.sim.ParallelRuns.pool(1);
+                finDone = finPool.submit(() -> f0.solve(mon -> {
+                    finIt.set(mon.iteration);
+                    if (progress != null) progress.onProgress(bodyIt.get() + mon.iteration, total, clock.eta(bodyIt.get() + mon.iteration));
+                }));
+            }
+        }
+        try {
         solver.solve(mon -> {
             if (monitor != null) monitor.accept(mon);
-            if (progress != null) progress.onProgress(mon.iteration, total, clock.eta(mon.iteration));
+            bodyIt.set(mon.iteration);
+            if (progress != null) progress.onProgress(mon.iteration + finIt.get(), total, clock.eta(mon.iteration + finIt.get()));
             if (mon.iteration % 250 == 0) {
                 log.accept(String.format(Locale.ROOT, "  body it %5d  continuity %.2e  Cd %.4f (pressure %.4f, viscous %.4f)%n",
                         mon.iteration, mon.continuity, mon.cd, mon.cdPressure, mon.cdViscous));
@@ -294,19 +322,23 @@ public final class CfdStudy {
                 run.maxYPlus));
 
         if (fins != null) {
-            AxiMesh fm = finSectionMesh(fins, velocity, nu, density, yPlus);
-            FvSolver.Settings fs = fvSettings(velocity, nu, Math.max(1, s.maxIterations * 2 / 3), true, fins.mac(), fins.mac());
-            fs.secondOrder = secondOrder;
-            fs.roughness = s.roughness;
-            finSectionRelaxation(fs, fins);
             log.accept(String.format(Locale.ROOT, "Fin section (mean chord %.1f mm, planar): %d x %d cells.%n",
                     fins.mac() * 1000, fm.ni, fm.nj));
-            FvSolver fsol = new FvSolver(fm, fs);
             run.finSolver = fsol;
-            int offset = s.maxIterations;
-            fsol.solve(mon -> {
-                if (progress != null) progress.onProgress(offset + mon.iteration, total, clock.eta(offset + mon.iteration));
-            });
+            if (finDone != null) {
+                try {
+                    finDone.get();
+                } catch (java.util.concurrent.ExecutionException e) {
+                    Throwable c = e.getCause();
+                    if (c instanceof Exception ex) throw ex;
+                    throw new RuntimeException(c);
+                }
+            } else {
+                int offset = s.maxIterations;
+                fsol.solve(mon -> {
+                    if (progress != null) progress.onProgress(offset + mon.iteration, total, clock.eta(offset + mon.iteration));
+                });
+            }
             if (fsol.cancelled) throw new InterruptedException("cancelled");
             run.finIterations = fsol.history.size();
             run.finConverged = fsol.converged;
@@ -314,6 +346,10 @@ public final class CfdStudy {
             run.cdFins = fins.count * run.finSectionCd * fins.area() / body.refArea;
             log.accept(String.format(Locale.ROOT, "Fin section: Cd %.5f (both sides, per chord); %d fins add %.4f.%n",
                     run.finSectionCd, fins.count, run.cdFins));
+        }
+        } finally {
+            if (fsol != null && finDone != null && !finDone.isDone()) fsol.cancelled = true;
+            if (finPool != null) finPool.shutdownNow();
         }
         FastAero.Result ref = fast(finishRoughness, true, null).analyse(velocity, atm);
         run.cdAppendages = ref.cdAppendages;

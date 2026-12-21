@@ -197,6 +197,11 @@ public class DesignSolver {
         double stepFinHeightM = (bounds.maxFinHeightM - bounds.minFinHeightM) * PATTERN_INITIAL_STEP_FRACTION;
         double stepHoleRadiusM = (bounds.maxHoleRadiusM - bounds.minHoleRadiusM) * PATTERN_INITIAL_STEP_FRACTION;
 
+        DesignFlights flights = new DesignFlights(runner, ballast, finSet, hole, fixedSweepM, env);
+        if (flights.parallel()) {
+            System.out.println("Solver flies its look-ahead points on " + flights.threads + " threads (same path, same answer as one thread).");
+        }
+        try {
         for (; outer < bounds.maxOuterIters; outer++) {
             if (Thread.currentThread().isInterrupted()) {
                 System.out.println("Cancelled after " + outer + " / " + bounds.maxOuterIters + " outer passes -- using the closest pass found so far.");
@@ -207,12 +212,12 @@ public class DesignSolver {
             boolean improvedThisPass;
 
             if (!patternSearchMode) {
-                double[] joint = jointSolveBallastAndFinHeight(runner, ballast, finSet, fixedSweepM, hole, holeRadiusM,
+                double[] joint = jointSolveBallastAndFinHeight(flights, runner, ballast, finSet, fixedSweepM, hole, holeRadiusM,
                         env, targetApogeeM, targetTimeCenterS, ballastKg, finHeightM, bounds);
                 ballastKg = joint[0];
                 finHeightM = joint[1];
 
-                holeRadiusM = solveHoleRadiusForFlightTime(runner, ballast, ballastKg, finSet, finHeightM, fixedSweepM,
+                holeRadiusM = solveHoleRadiusForFlightTime(flights, runner, ballast, ballastKg, finSet, finHeightM, fixedSweepM,
                         hole, env, targetTimeMinS, targetTimeMaxS, holeRadiusM, bounds);
 
                 Eval eval = evaluate(runner, ballast, ballastKg, finSet, finHeightM, fixedSweepM, hole, holeRadiusM,
@@ -245,42 +250,51 @@ public class DesignSolver {
 
                 if (stepBallastKg > 0) {
                     double plus = clamp(workBallast + stepBallastKg, bounds.minBallastKg, bounds.maxBallastKg);
-                    Eval plusEval = evaluate(runner, ballast, plus, finSet, workFin, fixedSweepM, hole, workHole, env, targetApogeeM, targetTimeCenterS);
+                    double minus = clamp(workBallast - stepBallastKg, bounds.minBallastKg, bounds.maxBallastKg);
+                    DesignFlights.Batch pm = flights.fly(new DesignFlights.Point(plus, workFin, workHole),
+                            new DesignFlights.Point(minus, workFin, workHole));
+                    Eval plusEval = evalOf(pm.get(0), targetApogeeM, targetTimeCenterS);
                     if (tracker.offer(plusEval, plus, workFin, workHole, designDetail(plus, workFin, workHole, outer, true))) {
                         workBallast = plus; improvedThisPass = true;
                     } else {
-                        double minus = clamp(workBallast - stepBallastKg, bounds.minBallastKg, bounds.maxBallastKg);
-                        Eval minusEval = evaluate(runner, ballast, minus, finSet, workFin, fixedSweepM, hole, workHole, env, targetApogeeM, targetTimeCenterS);
+                        Eval minusEval = evalOf(pm.get(1), targetApogeeM, targetTimeCenterS);
                         if (tracker.offer(minusEval, minus, workFin, workHole, designDetail(minus, workFin, workHole, outer, true))) {
                             workBallast = minus; improvedThisPass = true;
                         }
                     }
+                    pm.cancel();
                 }
                 if (stepFinHeightM > 0 && !Thread.currentThread().isInterrupted()) {
                     double plus = clamp(workFin + stepFinHeightM, bounds.minFinHeightM, bounds.maxFinHeightM);
-                    Eval plusEval = evaluate(runner, ballast, workBallast, finSet, plus, fixedSweepM, hole, workHole, env, targetApogeeM, targetTimeCenterS);
+                    double minus = clamp(workFin - stepFinHeightM, bounds.minFinHeightM, bounds.maxFinHeightM);
+                    DesignFlights.Batch pm = flights.fly(new DesignFlights.Point(workBallast, plus, workHole),
+                            new DesignFlights.Point(workBallast, minus, workHole));
+                    Eval plusEval = evalOf(pm.get(0), targetApogeeM, targetTimeCenterS);
                     if (tracker.offer(plusEval, workBallast, plus, workHole, designDetail(workBallast, plus, workHole, outer, true))) {
                         workFin = plus; improvedThisPass = true;
                     } else {
-                        double minus = clamp(workFin - stepFinHeightM, bounds.minFinHeightM, bounds.maxFinHeightM);
-                        Eval minusEval = evaluate(runner, ballast, workBallast, finSet, minus, fixedSweepM, hole, workHole, env, targetApogeeM, targetTimeCenterS);
+                        Eval minusEval = evalOf(pm.get(1), targetApogeeM, targetTimeCenterS);
                         if (tracker.offer(minusEval, workBallast, minus, workHole, designDetail(workBallast, minus, workHole, outer, true))) {
                             workFin = minus; improvedThisPass = true;
                         }
                     }
+                    pm.cancel();
                 }
                 if (stepHoleRadiusM > 0 && !Thread.currentThread().isInterrupted()) {
                     double plus = clamp(workHole + stepHoleRadiusM, bounds.minHoleRadiusM, bounds.maxHoleRadiusM);
-                    Eval plusEval = evaluate(runner, ballast, workBallast, finSet, workFin, fixedSweepM, hole, plus, env, targetApogeeM, targetTimeCenterS);
+                    double minus = clamp(workHole - stepHoleRadiusM, bounds.minHoleRadiusM, bounds.maxHoleRadiusM);
+                    DesignFlights.Batch pm = flights.fly(new DesignFlights.Point(workBallast, workFin, plus),
+                            new DesignFlights.Point(workBallast, workFin, minus));
+                    Eval plusEval = evalOf(pm.get(0), targetApogeeM, targetTimeCenterS);
                     if (tracker.offer(plusEval, workBallast, workFin, plus, designDetail(workBallast, workFin, plus, outer, true))) {
                         workHole = plus; improvedThisPass = true;
                     } else {
-                        double minus = clamp(workHole - stepHoleRadiusM, bounds.minHoleRadiusM, bounds.maxHoleRadiusM);
-                        Eval minusEval = evaluate(runner, ballast, workBallast, finSet, workFin, fixedSweepM, hole, minus, env, targetApogeeM, targetTimeCenterS);
+                        Eval minusEval = evalOf(pm.get(1), targetApogeeM, targetTimeCenterS);
                         if (tracker.offer(minusEval, workBallast, workFin, minus, designDetail(workBallast, workFin, minus, outer, true))) {
                             workHole = minus; improvedThisPass = true;
                         }
                     }
+                    pm.cancel();
                 }
 
                 ballastKg = tracker.bestBallastKg;
@@ -326,6 +340,9 @@ public class DesignSolver {
                 converged = true;
                 break;
             }
+        }
+        } finally {
+            flights.close();
         }
         if (!converged && outer >= bounds.maxOuterIters) {
             System.out.println("Hit " + bounds.maxOuterIters + "-pass cap -- stopping. Using the closest-to-target pass found.");
@@ -421,7 +438,7 @@ public class DesignSolver {
         return res;
     }
 
-    private static double[] jointSolveBallastAndFinHeight(SimRunner runner, RocketComponents.BallastControl ballast,
+    private static double[] jointSolveBallastAndFinHeight(DesignFlights flights, SimRunner runner, RocketComponents.BallastControl ballast,
                                                              TrapezoidFinSet finSet, double fixedSweepM,
                                                              RocketComponents.ParachuteHoleControl hole, double holeRadiusM,
                                                              EnvironmentPoint env, double targetApogeeM, double targetTimeCenterS,
@@ -444,16 +461,7 @@ public class DesignSolver {
         for (int iter = 0; iter < JOINT_NEWTON_ITERS; iter++) {
             if (Thread.currentThread().isInterrupted()) break;
 
-            ballast.setTotalKg(b);
-            finSet.setHeight(f);
-            SimRunner.FlightResult base = runner.run(env);
-            if (!base.ok) break;
-            double r1 = (base.apogeeM - targetApogeeM) / APOGEE_TOLERANCE_M;
-            double r2 = (base.flightTimeS - targetTimeCenterS) / TIME_TOLERANCE_S;
-            double cost0 = r1 * r1 + r2 * r2;
-            if (Math.abs(base.apogeeM - targetApogeeM) <= APOGEE_TOLERANCE_M
-                    && Math.abs(base.flightTimeS - targetTimeCenterS) <= TIME_TOLERANCE_S) break;
-
+            // The two finite-difference probes don't depend on the base flight, so they fly beside it.
             double bPert = clamp(b + hB, bounds.minBallastKg, bounds.maxBallastKg);
             double stepB = bPert - b;
             if (Math.abs(stepB) < 1e-9) {
@@ -466,13 +474,35 @@ public class DesignSolver {
                 fPert = clamp(f - hF, bounds.minFinHeightM, bounds.maxFinHeightM);
                 stepF = fPert - f;
             }
-            if (Math.abs(stepB) < 1e-9 && Math.abs(stepF) < 1e-9) break;
+            boolean noStep = Math.abs(stepB) < 1e-9 && Math.abs(stepF) < 1e-9;
+            List<DesignFlights.Point> pts = new java.util.ArrayList<>();
+            pts.add(new DesignFlights.Point(b, f, holeRadiusM));
+            int iB = -1, iF = -1;
+            if (!noStep && Math.abs(stepB) >= 1e-9) {
+                iB = pts.size();
+                pts.add(new DesignFlights.Point(bPert, f, holeRadiusM));
+            }
+            if (!noStep && Math.abs(stepF) >= 1e-9) {
+                iF = pts.size();
+                pts.add(new DesignFlights.Point(b, fPert, holeRadiusM));
+            }
+            DesignFlights.Batch probes = flights.fly(pts);
+
+            ballast.setTotalKg(b);
+            finSet.setHeight(f);
+            SimRunner.FlightResult base = probes.get(0);
+            if (!base.ok || (Math.abs(base.apogeeM - targetApogeeM) <= APOGEE_TOLERANCE_M
+                    && Math.abs(base.flightTimeS - targetTimeCenterS) <= TIME_TOLERANCE_S) || noStep) {
+                probes.cancel();
+                break;
+            }
+            double r1 = (base.apogeeM - targetApogeeM) / APOGEE_TOLERANCE_M;
+            double r2 = (base.flightTimeS - targetTimeCenterS) / TIME_TOLERANCE_S;
+            double cost0 = r1 * r1 + r2 * r2;
 
             double j11 = 0, j21 = 0;
-            if (Math.abs(stepB) >= 1e-9) {
-                ballast.setTotalKg(bPert);
-                finSet.setHeight(f);
-                SimRunner.FlightResult rb = runner.run(env);
+            if (iB >= 0) {
+                SimRunner.FlightResult rb = probes.get(iB);
                 if (rb.ok) {
                     j11 = ((rb.apogeeM - base.apogeeM) / stepB) / APOGEE_TOLERANCE_M;
                     j21 = ((rb.flightTimeS - base.flightTimeS) / stepB) / TIME_TOLERANCE_S;
@@ -480,10 +510,8 @@ public class DesignSolver {
             }
 
             double j12 = 0, j22 = 0;
-            if (Math.abs(stepF) >= 1e-9) {
-                ballast.setTotalKg(b);
-                finSet.setHeight(fPert);
-                SimRunner.FlightResult rf = runner.run(env);
+            if (iF >= 0) {
+                SimRunner.FlightResult rf = probes.get(iF);
                 if (rf.ok) {
                     j12 = ((rf.apogeeM - base.apogeeM) / stepF) / APOGEE_TOLERANCE_M;
                     j22 = ((rf.flightTimeS - base.flightTimeS) / stepF) / TIME_TOLERANCE_S;
@@ -498,42 +526,52 @@ public class DesignSolver {
             double g1 = j11 * r1 + j21 * r2;
             double g2 = j12 * r1 + j22 * r2;
 
-            boolean improved = false;
+            // Levenberg-Marquardt: lambda grows the same way after every miss, so every trial this round could need
+            // is known up front. They fly together and are read in order; the first that improves wins, as before.
+            List<DesignFlights.Point> trials = new java.util.ArrayList<>();
+            List<Double> lambdaAt = new java.util.ArrayList<>();
+            double lam = lambda;
             for (int retry = 0; retry < JOINT_LM_RETRIES; retry++) {
-                double m11 = a11 * (1.0 + lambda) + 1e-12;
-                double m22 = a22 * (1.0 + lambda) + 1e-12;
+                double m11 = a11 * (1.0 + lam) + 1e-12;
+                double m22 = a22 * (1.0 + lam) + 1e-12;
                 double det = m11 * m22 - a12 * a12;
                 if (Math.abs(det) < 1e-12) {
-                    lambda *= JOINT_LM_GROW;
+                    lam *= JOINT_LM_GROW;
                     continue;
                 }
                 double deltaB = (-g1 * m22 + g2 * a12) / det;
                 double deltaF = (-g2 * m11 + g1 * a12) / det;
                 deltaB = clampAbs(deltaB, maxStepB);
                 deltaF = clampAbs(deltaF, maxStepF);
-
-                double bTrial = clamp(b + deltaB, bounds.minBallastKg, bounds.maxBallastKg);
-                double fTrial = clamp(f + deltaF, bounds.minFinHeightM, bounds.maxFinHeightM);
-                ballast.setTotalKg(bTrial);
-                finSet.setHeight(fTrial);
-                SimRunner.FlightResult trial = runner.run(env);
+                trials.add(new DesignFlights.Point(clamp(b + deltaB, bounds.minBallastKg, bounds.maxBallastKg),
+                        clamp(f + deltaF, bounds.minFinHeightM, bounds.maxFinHeightM), holeRadiusM));
+                lambdaAt.add(lam);
+                lam *= JOINT_LM_GROW;
+            }
+            DesignFlights.Batch lm = flights.fly(trials);
+            boolean improved = false;
+            for (int t = 0; t < trials.size(); t++) {
+                SimRunner.FlightResult trial = lm.get(t);
                 if (trial.ok) {
                     double t1 = (trial.apogeeM - targetApogeeM) / APOGEE_TOLERANCE_M;
                     double t2 = (trial.flightTimeS - targetTimeCenterS) / TIME_TOLERANCE_S;
                     double costTrial = t1 * t1 + t2 * t2;
                     if (costTrial < cost0) {
-                        b = bTrial;
-                        f = fTrial;
-                        lambda *= JOINT_LM_SHRINK;
+                        b = lm.point(t).ballastKg();
+                        f = lm.point(t).finHeightM();
+                        lambda = lambdaAt.get(t) * JOINT_LM_SHRINK;
                         improved = true;
                         break;
                     }
                 }
-                ballast.setTotalKg(b);
-                finSet.setHeight(f);
-                lambda *= JOINT_LM_GROW;
             }
-            if (!improved) break;
+            lm.cancel();
+            ballast.setTotalKg(b);
+            finSet.setHeight(f);
+            if (!improved) {
+                lambda = lam;
+                break;
+            }
         }
 
         ballast.setTotalKg(b);
@@ -545,7 +583,7 @@ public class DesignSolver {
         return Math.max(-cap, Math.min(cap, v));
     }
 
-    private static double solveHoleRadiusForFlightTime(SimRunner runner, RocketComponents.BallastControl ballast, double ballastKg,
+    private static double solveHoleRadiusForFlightTime(DesignFlights flights, SimRunner runner, RocketComponents.BallastControl ballast, double ballastKg,
                                                          TrapezoidFinSet finSet, double finHeightM, double fixedSweepM,
                                                          RocketComponents.ParachuteHoleControl hole, EnvironmentPoint env,
                                                          double targetTimeMinS, double targetTimeMaxS,
@@ -557,21 +595,57 @@ public class DesignSolver {
         double lo = bounds.minHoleRadiusM, hi = bounds.maxHoleRadiusM;
 
         double mid = clamp(initialGuessM, lo, hi);
-        for (int i = 0; i < MAX_BISECTION_ITERS; i++) {
+        int i = 0;
+        boolean stop = false;
+        while (i < MAX_BISECTION_ITERS && !stop) {
             if (Thread.currentThread().isInterrupted()) break;
-            mid = (lo + hi) / 2.0;
-            hole.setHoleRadiusM(mid);
-            SimRunner.FlightResult r = runner.run(env);
-            if (!r.ok) {
-                System.err.println("Sim failed at hole radius=" + mid + "m: " + r.error);
-                break;
+            // The next few levels of the bisection tree fly at once (one level with a single thread); the search
+            // then walks down the branch its results pick, exactly as level-by-level bisection would.
+            int levels = Math.min(flights.lookaheadLevels(), MAX_BISECTION_ITERS - i);
+            int nodes = (1 << levels) - 1;
+            double[] nLo = new double[nodes], nHi = new double[nodes], nMid = new double[nodes];
+            List<DesignFlights.Point> pts = new java.util.ArrayList<>(nodes);
+            nLo[0] = lo;
+            nHi[0] = hi;
+            for (int k = 0; k < nodes; k++) {
+                nMid[k] = (nLo[k] + nHi[k]) / 2.0;
+                pts.add(new DesignFlights.Point(ballastKg, finHeightM, nMid[k]));
+                int up = 2 * k + 1, down = 2 * k + 2; // up: flight too long, so a bigger hole (lo = mid)
+                if (up < nodes) {
+                    nLo[up] = nMid[k];
+                    nHi[up] = nHi[k];
+                }
+                if (down < nodes) {
+                    nLo[down] = nLo[k];
+                    nHi[down] = nMid[k];
+                }
             }
-            if (r.flightTimeS >= targetTimeMinS && r.flightTimeS <= targetTimeMaxS) break;
-            if (r.flightTimeS > targetMid) {
-                lo = mid;
-            } else {
-                hi = mid;
+            DesignFlights.Batch tree = flights.fly(pts);
+            int k = 0;
+            for (int level = 0; level < levels; level++, i++) {
+                mid = nMid[k];
+                hole.setHoleRadiusM(mid);
+                SimRunner.FlightResult r = tree.get(k);
+                if (!r.ok) {
+                    System.err.println("Sim failed at hole radius=" + mid + "m: " + r.error);
+                    stop = true;
+                    i++;
+                    break;
+                }
+                if (r.flightTimeS >= targetTimeMinS && r.flightTimeS <= targetTimeMaxS) {
+                    stop = true;
+                    i++;
+                    break;
+                }
+                if (r.flightTimeS > targetMid) {
+                    lo = mid;
+                    k = 2 * k + 1;
+                } else {
+                    hi = mid;
+                    k = 2 * k + 2;
+                }
             }
+            tree.cancel();
         }
         return mid;
     }
@@ -594,6 +668,11 @@ public class DesignSolver {
             this.result = result;
             this.err = err;
         }
+    }
+
+    private static Eval evalOf(SimRunner.FlightResult r, double targetApogeeM, double targetTimeCenterS) {
+        double err = r.ok ? combinedError(r.apogeeM, r.flightTimeS, targetApogeeM, targetTimeCenterS) : Double.POSITIVE_INFINITY;
+        return new Eval(r, err);
     }
 
     private static Eval evaluate(SimRunner runner, RocketComponents.BallastControl ballast, double ballastKg,

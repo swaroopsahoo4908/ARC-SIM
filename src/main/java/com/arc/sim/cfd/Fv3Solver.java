@@ -825,7 +825,16 @@ public final class Fv3Solver {
     }
 
     private void sweepColor(double[] diag, double[] rhs, double[] phi, int color) {
-        int ni = m.ni, nj = m.nj, nk = m.nk;
+        sweepColor(diag, rhs, phi, color, null);
+    }
+
+    /**
+     * One colour of red-black line Gauss-Seidel. With {@code dotPart}, each plane also sums rhs . phi over itself
+     * once its lines are done (the last sweep of the preconditioner: the other colour's lines in the plane are
+     * already final and no other plane writes here), which is exactly what a separate dot() pass would sum.
+     */
+    private void sweepColor(double[] diag, double[] rhs, double[] phi, int color, double[] dotPart) {
+        int ni = m.ni, nj = m.nj, nk = m.nk, plane = nk * nj;
         com.arc.sim.CpuLimit.parallelFor(0, ni, i -> {
             double[] P = new double[nj], Q = new double[nj];
             for (int k = (i + color) & 1; k < nk; k += 2) {
@@ -833,8 +842,8 @@ public final class Fv3Solver {
                 for (int j = 0; j < nj; j++) {
                     int c = base + j;
                     double r = rhs[c];
-                    if (i + 1 < ni) r += aE[c] * phi[c + nk * nj];
-                    if (i > 0) r += aW[c] * phi[c - nk * nj];
+                    if (i + 1 < ni) r += aE[c] * phi[c + plane];
+                    if (i > 0) r += aW[c] * phi[c - plane];
                     if (k + 1 < nk) r += aT[c] * phi[c + nj];
                     if (k > 0) r += aB[c] * phi[c - nj];
                     double cs = j > 0 ? aS[c] : 0;
@@ -845,6 +854,11 @@ public final class Fv3Solver {
                 }
                 phi[base + nj - 1] = Q[nj - 1];
                 for (int j = nj - 2; j >= 0; j--) phi[base + j] = P[j] * phi[base + j + 1] + Q[j];
+            }
+            if (dotPart != null) {
+                double t = 0;
+                for (int c = i * plane, e = c + plane; c < e; c++) t += rhs[c] * phi[c];
+                dotPart[i] = t;
             }
         });
     }
@@ -866,6 +880,33 @@ public final class Fv3Solver {
                 }
             }
         });
+    }
+
+    /** y = A x, returning x . y with the same per-plane partial sums dot(x, y) uses. */
+    private double matVecDot(double[] x, double[] y) {
+        int ni = m.ni, nj = m.nj, nk = m.nk, plane = nk * nj;
+        double[] part = new double[ni];
+        com.arc.sim.CpuLimit.parallelFor(0, ni, i -> {
+            double t = 0;
+            for (int k = 0; k < nk; k++) {
+                for (int j = 0; j < nj; j++) {
+                    int c = m.id(i, j, k);
+                    double val = aP[c] * x[c];
+                    if (i + 1 < ni) val -= aE[c] * x[c + plane];
+                    if (i > 0) val -= aW[c] * x[c - plane];
+                    if (j + 1 < nj) val -= aN[c] * x[c + 1];
+                    if (j > 0) val -= aS[c] * x[c - 1];
+                    if (k + 1 < nk) val -= aT[c] * x[c + nj];
+                    if (k > 0) val -= aB[c] * x[c - nj];
+                    y[c] = val;
+                    t += x[c] * val;
+                }
+            }
+            part[i] = t;
+        });
+        double t = 0;
+        for (double d : part) t += d;
+        return t;
     }
 
     private double residualNorm(double[] diag, double[] rhs, double[] phi) {
@@ -925,37 +966,47 @@ public final class Fv3Solver {
         return t;
     }
 
-    /** Symmetric red-black line Gauss-Seidel from zero: z = M^-1 r. */
-    private void precondition(double[] r, double[] z) {
+    /** Symmetric red-black line Gauss-Seidel from zero: z = M^-1 r. Returns r . z (as dot(r, z) would). */
+    private double precondition(double[] r, double[] z) {
         java.util.Arrays.fill(z, 0);
         sweepColor(aP, r, z, 0);
         sweepColor(aP, r, z, 1);
-        sweepColor(aP, r, z, 0);
+        double[] part = new double[m.ni];
+        sweepColor(aP, r, z, 0, part);
+        double t = 0;
+        for (double d : part) t += d;
+        return t;
     }
 
     private int pcg(double[] b, double[] x, double relTol, int maxIter) {
-        int n = m.nc;
+        int n = m.nc, ni = m.ni, plane = m.nk * m.nj;
         double[] r = new double[n], z = new double[n], pp = new double[n], q = new double[n];
         matVec(x, r);
         com.arc.sim.CpuLimit.parallelFor(0, n, c -> r[c] = b[c] - r[c]);
         double r0 = norm1(r);
         if (r0 < 1e-300) return 0;
-        precondition(r, z);
+        double rz = precondition(r, z);
         System.arraycopy(z, 0, pp, 0, n);
-        double rz = dot(r, z);
+        double[] part = new double[ni];
         int it;
         for (it = 1; it <= maxIter; it++) {
-            matVec(pp, q);
-            double pq = dot(pp, q);
+            double pq = matVecDot(pp, q);
             if (Math.abs(pq) < 1e-300) break;
             double al = rz / pq;
-            com.arc.sim.CpuLimit.parallelFor(0, n, c -> {
-                x[c] += al * pp[c];
-                r[c] -= al * q[c];
+            // Update x and r and sum |r| per plane in one pass (norm1's partial sums, in its order).
+            com.arc.sim.CpuLimit.parallelFor(0, ni, i -> {
+                double t = 0;
+                for (int c = i * plane, e = c + plane; c < e; c++) {
+                    x[c] += al * pp[c];
+                    r[c] -= al * q[c];
+                    t += Math.abs(r[c]);
+                }
+                part[i] = t;
             });
-            if (norm1(r) <= relTol * r0) break;
-            precondition(r, z);
-            double rzNew = dot(r, z);
+            double rn = 0;
+            for (double d : part) rn += d;
+            if (rn <= relTol * r0) break;
+            double rzNew = precondition(r, z);
             double beta = rzNew / rz;
             rz = rzNew;
             com.arc.sim.CpuLimit.parallelFor(0, n, c -> pp[c] = z[c] + beta * pp[c]);

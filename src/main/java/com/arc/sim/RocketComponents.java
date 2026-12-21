@@ -85,6 +85,19 @@ public class RocketComponents {
         private final double[] baseMasses;
         private final double baseSum;
 
+        private BallastControl(List<MassComponent> components, double[] baseMasses, double baseSum) {
+            this.components = components;
+            this.baseMasses = baseMasses;
+            this.baseSum = baseSum;
+        }
+
+        /** The same control on a copy of the rocket (components matched by ID), scaling from the same base masses. */
+        public BallastControl on(Rocket copy) {
+            List<MassComponent> mapped = new java.util.ArrayList<>();
+            for (MassComponent m : components) mapped.add((MassComponent) byId(copy, m));
+            return new BallastControl(mapped, baseMasses, baseSum);
+        }
+
         public BallastControl(List<MassComponent> components) {
             this.components = components;
             this.baseMasses = new double[components.size()];
@@ -99,10 +112,10 @@ public class RocketComponents {
         public void setTotalKg(double totalKg) {
             if (baseSum <= 1e-9) {
                 double each = totalKg / components.size();
-                for (MassComponent m : components) m.setComponentMass(each);
+                for (MassComponent m : components) setMassExactly(m, each);
             } else {
                 for (int i = 0; i < components.size(); i++) {
-                    components.get(i).setComponentMass(totalKg * (baseMasses[i] / baseSum));
+                    setMassExactly(components.get(i), totalKg * (baseMasses[i] / baseSum));
                 }
             }
         }
@@ -127,6 +140,16 @@ public class RocketComponents {
             this.baseDiameterM = chute.getDiameter();
         }
 
+        private ParachuteHoleControl(Parachute chute, double baseDiameterM) {
+            this.chute = chute;
+            this.baseDiameterM = baseDiameterM;
+        }
+
+        /** The same control on a copy of the rocket, cutting the hole from the same base diameter. */
+        public ParachuteHoleControl on(Rocket copy) {
+            return new ParachuteHoleControl((Parachute) byId(copy, chute), baseDiameterM);
+        }
+
         public double getBaseDiameterM() {
             return baseDiameterM;
         }
@@ -135,12 +158,41 @@ public class RocketComponents {
             double holeDiam = 2.0 * Math.max(0.0, holeRadiusM);
             double underRoot = (baseDiameterM * baseDiameterM) - (holeDiam * holeDiam);
             double effectiveDiameterM = underRoot > 0 ? Math.sqrt(underRoot) : 0.0;
-            chute.setDiameter(effectiveDiameterM);
+            setDiameterExactly(chute, effectiveDiameterM);
         }
 
         public void clearHole() {
-            chute.setDiameter(baseDiameterM);
+            setDiameterExactly(chute, baseDiameterM);
         }
     }
-}
 
+    /** The component of {@code copy} with the same ID as {@code c} (copies made with copyWithOriginalID keep IDs). */
+    public static <T extends RocketComponent> T byId(Rocket copy, T c) {
+        for (RocketComponent x : copy) {
+            if (x.getID().equals(c.getID()) && c.getClass().isInstance(x)) {
+                @SuppressWarnings("unchecked") T t = (T) x;
+                return t;
+            }
+        }
+        throw new IllegalStateException("No " + c.getName() + " in the copied rocket");
+    }
+
+    /*
+     * OpenRocket ignores a new parachute diameter or component mass within 1e-8 (relative) of the current one, so a
+     * solver's tiny step could leave the old value in place and the flight would depend on what was set before.
+     * These set the value exactly: the design flown is always the design asked for, whatever came before it.
+     */
+
+    static void setMassExactly(MassComponent m, double kg) {
+        double target = Math.max(kg, 0);
+        if (m.getComponentMass() == target) return;
+        if (info.openrocket.core.util.MathUtil.equals(m.getComponentMass(), target)) m.setComponentMass(target * 2 + 1);
+        m.setComponentMass(target);
+    }
+
+    static void setDiameterExactly(Parachute p, double d) {
+        if (p.getDiameter() == d) return;
+        if (info.openrocket.core.util.MathUtil.equals(p.getDiameter(), d)) p.setDiameter(d * 2 + 1);
+        p.setDiameter(d);
+    }
+}

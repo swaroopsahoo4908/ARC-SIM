@@ -64,6 +64,24 @@ public class SimRunner {
     }
 
     /**
+     * An independent runner flying the same rocket as this one is right now (in-memory edits included), with the
+     * same calibration and seed. The rocket is copied the way OpenRocket copies it for every flight, so a copy flies
+     * bit-identically; it lets one design be flown on several threads at once. Call it from the thread that owns
+     * this runner.
+     */
+    public SimRunner copy() {
+        info.openrocket.core.rocketcomponent.Rocket rocket = document.getRocket().copyWithOriginalID();
+        OpenRocketDocument doc = info.openrocket.core.document.OpenRocketDocumentFactory.createDocumentFromRocket(rocket);
+        for (int i = 0; i < document.getSimulationCount(); i++) {
+            doc.addSimulation(document.getSimulation(i).duplicateSimulation(rocket));
+        }
+        SimRunner c = new SimRunner(doc);
+        c.calibration = calibration;
+        c.seed = seed;
+        return c;
+    }
+
+    /**
      * Fix the wind-noise realisation for subsequent runs. The same seed and the same environment give a
      * bit-identical flight; different seeds give independent gust sequences. A runner is not thread-safe, so
      * seed it from the thread that owns it.
@@ -114,7 +132,7 @@ public class SimRunner {
 
     public FlightResult run(int simulationIndex, EnvironmentPoint env) {
         try {
-            FlightData data = simulate(simulationIndex, env);
+            FlightData data = simulate(simulationIndex, env, FastSim.run());
             return FlightResult.success(data.getMaxAltitude(), data.getFlightTime());
         } catch (Exception e) {
             return FlightResult.failure(e.getMessage());
@@ -152,7 +170,7 @@ public class SimRunner {
         setSeed(seed);
         FlightData data;
         try {
-            data = simulate(0, env);
+            data = simulate(0, env, FastSim.detailed());
         } catch (Exception e) {
             return new Details(FlightResult.failure(e.getMessage()), Double.NaN, Double.NaN, Double.NaN, Double.NaN,
                     Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN);
@@ -200,7 +218,18 @@ public class SimRunner {
 
     /** OpenRocket's whole flight record for one run (with the current seed), for checks that need more than {@link Details}. */
     public FlightData simulateData(EnvironmentPoint env) throws Exception {
-        return simulate(0, env);
+        return simulate(0, env, FastSim.detailed());
+    }
+
+    /** For tests: one flight's record through the given path (null = OpenRocket's own bookkeeping). */
+    FlightData simulateWith(EnvironmentPoint env, FastSim fast) throws Exception {
+        boolean was = exact;
+        try {
+            if (fast == null) exact = true;
+            return simulate(0, env, fast);
+        } finally {
+            exact = was;
+        }
     }
 
     /** One flight as altitude against time (main branch), for overlaying on a flight log. */
@@ -214,7 +243,7 @@ public class SimRunner {
         setSeed(seed);
         FlightData data;
         try {
-            data = simulate(0, env);
+            data = simulate(0, env, FastSim.run());
         } catch (Exception e) {
             return null;
         }
@@ -242,7 +271,7 @@ public class SimRunner {
         return d == null ? Double.NaN : d;
     }
 
-    private FlightData simulate(int simulationIndex, EnvironmentPoint env) throws Exception {
+    private FlightData simulate(int simulationIndex, EnvironmentPoint env, FastSim fast) throws Exception {
         Simulation sim = document.getSimulation(simulationIndex);
         SimulationOptions opt = sim.getOptions();
 
@@ -272,17 +301,31 @@ public class SimRunner {
 
         FlightCal cal = calibration;
         if (cal == null || cal.isIdentity()) {
-            sim.simulate();
+            simulateWith(sim, fast);
             return sim.getSimulatedData();
         }
         FlightCal.Restore undo = FlightCal.scaleChutes(document.getRocket(), cal.chuteFactor);
         try {
-            if (Math.abs(cal.dragFactor - 1) > 1e-12) sim.simulate(new FlightCal.DragScale(cal.dragFactor));
-            else sim.simulate();
+            if (Math.abs(cal.dragFactor - 1) > 1e-12) simulateWith(sim, fast, new FlightCal.DragScale(cal.dragFactor));
+            else simulateWith(sim, fast);
         } finally {
             undo.run();
         }
         return sim.getSimulatedData();
+    }
+
+    /** Exact mode (-Darcsim.exactSim=true) flies with OpenRocket's own bookkeeping, for comparing against FastSim. */
+    static volatile boolean exact = Boolean.getBoolean("arcsim.exactSim");
+
+    private static void simulateWith(Simulation sim, FastSim fast, info.openrocket.core.simulation.listeners.SimulationListener... more)
+            throws Exception {
+        if (exact || fast == null) {
+            sim.simulate(more);
+            return;
+        }
+        info.openrocket.core.simulation.listeners.SimulationListener[] all = java.util.Arrays.copyOf(more, more.length + 1);
+        all[more.length] = fast;
+        sim.simulate(all);
     }
 
     private static void applyWindShearProfile(SimulationOptions opt, EnvironmentPoint env, Long seed) {
