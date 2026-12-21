@@ -44,6 +44,19 @@ public final class FvSolver {
          */
         public double momentumTol = Double.NaN;
         public double forceTol = 2e-4;        // relative change of Cd over the averaging window
+        /**
+         * Optional (web runs): also stop once Cd is projected to be within this fraction of where it is heading.
+         * Cd settles roughly geometrically, so three window averages give the ratio r between successive changes and
+         * the change still to come, |d| r / (1 - r). Two checks in a row must agree. NaN to skip.
+         */
+        public double projectedTol = Double.NaN;
+        public double projectedContinuityTol = 1e-4;
+        /**
+         * Optional (web runs): stop once the last four window averages of Cd lie within this fraction of each other
+         * (continuity below {@link #projectedContinuityTol}). Unlike two windows, four span a full swing of the slow
+         * wake oscillation, so a turning point can't pass for convergence. NaN to skip.
+         */
+        public double settledTol = Double.NaN;
         public int averageWindow = 300;
         public int pressureMaxIter = 300;
         public double pressureRelTol = 0.02;
@@ -66,6 +79,9 @@ public final class FvSolver {
     public final List<Monitor> history = new ArrayList<>();
     public double cd, cdPressure, cdViscous, cdBase;
     public boolean converged;
+    /** True when the run stopped on {@link Settings#projectedTol} (web runs) rather than the full criterion. */
+    public boolean settledEarly;
+    private int projectedStreak;
     public volatile boolean cancelled;
 
     private static final double CB1 = 0.1355, SIGMA = 2.0 / 3.0, CB2 = 0.622, KAPPA = 0.41, CW2 = 0.3, CW3 = 2.0,
@@ -110,6 +126,59 @@ public final class FvSolver {
         }
     }
 
+    /**
+     * Starts from another solution of the same body (usually a coarser mesh) instead of free stream: each cell takes
+     * the value of the cell of {@code from} it lies in (by x, then by r within that column). The answer it converges
+     * to is the same; only the starting point changes, so the wake has less to settle.
+     */
+    public void startFrom(FvSolver from) {
+        AxiMesh a = from.m;
+        int ci = 0;
+        for (int i = 0; i < m.ni; i++) {
+            for (int j = 0; j < m.nj; j++) {
+                int c = i * m.nj + j;
+                if (m.solid[c]) continue;
+                double x = m.xc[c], r = m.rc[c];
+                int ic = Math.max(0, Math.min(a.ni - 1, lowerIndex(a.xv, x)));
+                double[] rv = a.rv[ic];
+                double[] rmid = new double[a.nj + 1];
+                for (int k = 0; k <= a.nj; k++) rmid[k] = 0.5 * (rv[k] + a.rv[ic + 1][k]);
+                int jc = Math.max(0, Math.min(a.nj - 1, lowerIndex(rmid, r)));
+                int src = ic * a.nj + jc;
+                if (a.solid[src]) {
+                    // Fine wall cells can fall in a coarse solid cell: take the nearest fluid cell outward.
+                    while (jc + 1 < a.nj && a.solid[ic * a.nj + jc]) jc++;
+                    src = ic * a.nj + jc;
+                }
+                u[c] = from.u[src];
+                v[c] = from.v[src];
+                p[c] = from.p[src];
+                nuTilda[c] = from.nuTilda[src];
+                ci++;
+            }
+        }
+        updateNut();
+        for (int f = 0; f < m.nf; f++) {
+            int o = m.own[f], q = m.nei[f];
+            if (q >= 0 && !m.solid[o] && !m.solid[q]) {
+                double l = m.lam[f];
+                flux[f] = (l * u[o] + (1 - l) * u[q]) * m.sx[f] + (l * v[o] + (1 - l) * v[q]) * m.sr[f];
+            }
+        }
+    }
+
+    private static int lowerIndex(double[] edges, double x) {
+        int lo = 0, hi = edges.length - 1;
+        if (x <= edges[0]) return 0;
+        if (x >= edges[hi]) return hi - 1;
+        while (hi - lo > 1) {
+            int mid = (lo + hi) >>> 1;
+            if (edges[mid] <= x) lo = mid;
+            else hi = mid;
+        }
+        return lo;
+    }
+
     /** Runs SIMPLE iterations until converged, cancelled or out of iterations. */
     public void solve(Consumer<Monitor> onIteration) {
         double[] cdHist = new double[s.maxIterations + 1];
@@ -128,6 +197,21 @@ public final class FvSolver {
                 throw new IllegalStateException("solution diverged at iteration " + it);
             }
             int w = s.averageWindow;
+            if (!Double.isNaN(s.settledTol) && mon.continuity < s.projectedContinuityTol
+                    && settled(cdHist, it, w, s.firstOrderIterations, s.settledTol)) {
+                converged = true;
+                settledEarly = true;
+                break;
+            }
+            if (!Double.isNaN(s.projectedTol)) {
+                projectedStreak = projectedStreak(cdHist, it, w, s.firstOrderIterations, s.projectedTol,
+                        mon.continuity < s.projectedContinuityTol, projectedStreak);
+                if (projectedStreak >= 2) {
+                    converged = true;
+                    settledEarly = true;
+                    break;
+                }
+            }
             if (it > s.firstOrderIterations + 2 * w && mon.continuity < s.continuityTol) {
                 double a1 = avg(cdHist, it - w + 1, it), a0 = avg(cdHist, it - 2 * w + 1, it - w);
                 if (Math.abs(a1 - a0) <= s.forceTol * Math.abs(a1) && (it % w == 0 || it == s.maxIterations)) {
@@ -153,6 +237,43 @@ public final class FvSolver {
         cdPressure = sp / w;
         cdViscous = sv / w;
         computeForces(null);
+    }
+
+    /**
+     * The projected-settling check, every {@code w} iterations once three windows of second-order iterations exist.
+     * Returns the new count of checks in a row that passed (unchanged between checks).
+     */
+    static int projectedStreak(double[] cdHist, int it, int w, int firstOrder, double tol, boolean continuityOk, int streak) {
+        if (it % w != 0 || it < firstOrder + 3 * w) return streak;
+        double x0 = avg(cdHist, it - 3 * w + 1, it - 2 * w), x1 = avg(cdHist, it - 2 * w + 1, it - w), x2 = avg(cdHist, it - w + 1, it);
+        double d1 = x1 - x0, d2 = x2 - x1, mag = Math.max(1e-12, Math.abs(x2));
+        double r = d1 != 0 ? d2 / d1 : 1;
+        double remaining;
+        if (r >= 0 && r < 0.95) remaining = Math.abs(d2) * r / (1 - r) / mag;
+        else remaining = Math.abs(d2) / mag < tol / 20 ? 0 : Double.POSITIVE_INFINITY; // oscillating, but barely moving
+        return remaining < tol && continuityOk ? streak + 1 : 0;
+    }
+
+    /** Every {@code w} iterations: are the last four window averages of Cd within {@code tol} of each other? */
+    static boolean settled(double[] cdHist, int it, int w, int firstOrder, double tol) {
+        if (it % w != 0 || it < firstOrder + 4 * w) return false;
+        double lo = Double.POSITIVE_INFINITY, hi = Double.NEGATIVE_INFINITY;
+        for (int k = 0; k < 4; k++) {
+            double a = avg(cdHist, it - (k + 1) * w + 1, it - k * w);
+            lo = Math.min(lo, a);
+            hi = Math.max(hi, a);
+        }
+        return hi - lo <= tol * Math.max(1e-12, Math.abs(hi));
+    }
+
+    /** For tests outside the package. */
+    public static boolean settledForTest(double[] cdHist, int it, int w, int firstOrder, double tol) {
+        return settled(cdHist, it, w, firstOrder, tol);
+    }
+
+    /** For tests outside the package. */
+    public static int projectedStreakForTest(double[] cdHist, int it, int w, int firstOrder, double tol, boolean continuityOk, int streak) {
+        return projectedStreak(cdHist, it, w, firstOrder, tol, continuityOk, streak);
     }
 
     private static double avg(double[] a, int from, int to) {

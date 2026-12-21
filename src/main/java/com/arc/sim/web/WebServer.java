@@ -1811,6 +1811,7 @@ public final class WebServer {
                 case "unblock" -> Users.unblockAll();
                 case "cores" -> Jobs.setAtOnce((int) Json.num(b, "n", CpuLimit.webCores()));
                 case "memory" -> Jobs.setMemoryBudgetMb((int) Math.round(Json.num(b, "gb", Jobs.memoryBudgetMb() / 1024.0) * 1024));
+                case "converge" -> com.arc.sim.Resolution.setWebSetting(Json.bool(b, "on", true));
                 case "job" -> {
                     int id = (int) Json.num(b, "id", -1);
                     Map<String, Object> j = Jobs.job(id);
@@ -1858,7 +1859,7 @@ public final class WebServer {
                 "passwordSet", Access.hasPassword(), "cores", CpuLimit.webCores(), "maxCores", CpuLimit.TOTAL,
                 "memoryMb", Jobs.memoryBudgetMb(), "memoryInUseMb", Jobs.memoryInUseMb(), "heapMb", rt.maxMemory() / 1048576,
                 "heapUsedMb", (rt.totalMemory() - rt.freeMemory()) / 1048576, "users", Users.list(), "blocked", Users.blockedIds(),
-                "connected", Users.connectedCount(), "jobs", jobs);
+                "connected", Users.connectedCount(), "jobs", jobs, "stopWhenConverged", com.arc.sim.Resolution.webSetting());
     }
 
     /** Launch Day (phone tab): ballast for the target in today's weather, ARC score +/-, go/no-go checks. */

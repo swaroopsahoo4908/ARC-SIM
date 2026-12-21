@@ -43,6 +43,7 @@ public final class HostingPanel extends JPanel {
     private final JCheckBox keepInMenuBar = new JCheckBox("Keep running in the menu bar when the window closes");
     private final JCheckBox menuBarOnly = new JCheckBox("Hide the Dock icon (menu bar only, from the next launch)");
     private final JCheckBox keepAwake = new JCheckBox("Keep the Mac awake while hosting");
+    private final JCheckBox converge = new JCheckBox("Web runs stop when converged");
     private final JCheckBox atLogin = new JCheckBox("Open Arc-Sim in the background at login");
     private final JCheckBox keepRunning = new JCheckBox("Keep Arc-Sim running (reopen it within a minute if it closes)");
     private final UsersModel users = new UsersModel();
@@ -261,6 +262,12 @@ public final class HostingPanel extends JPanel {
         p.add(row(note("<html>Web jobs together use at most this many threads, so this many cores at full load; your own "
                 + "work in the window is not limited. macOS has no way to pin an app to particular cores. Jobs wait in "
                 + "the queue (highest priority first) until cores and memory free up; each user may have 3 going.</html>")));
+        converge.setSelected(Resolution.webSetting());
+        converge.addActionListener(e -> Resolution.setWebSetting(converge.isSelected()));
+        p.add(row(converge));
+        p.add(row(note("<html>Finite volume runs from the web stop once Cd is projected within 0.5% of its final value "
+                + "(continuity residual below 1e-4) instead of running to the full criterion. Runs in this window always "
+                + "go to the full criterion.</html>")));
         updateMemoryNote();
         return p;
     }

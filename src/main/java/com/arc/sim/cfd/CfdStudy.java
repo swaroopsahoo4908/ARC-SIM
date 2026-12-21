@@ -222,7 +222,47 @@ public final class CfdStudy {
         s.turbulent = turbulent;
         s.refArea = refArea;
         s.refLength = refLength;
+        applyWeb(s);
         return s;
+    }
+
+    /** Web runs (Resolution): stop once the last four 300-iteration windows of Cd agree to 0.1%. */
+    static void applyWeb(FvSolver.Settings s) {
+        if (!com.arc.sim.Resolution.webConverge()) return;
+        s.settledTol = 0.001;
+        s.projectedContinuityTol = 1e-4;
+    }
+
+    /**
+     * Web runs: a quick solve on a coarser mesh of the same body, to start the real one from. It stops once its Cd
+     * is projected within 0.5% of its own final value; the fine solve then only has to refine, not grow the wake.
+     */
+    private FvSolver warmUp(AxiMesh coarse, double velocity, double nu, int maxIterations, boolean secondOrder,
+                            double roughness, Consumer<String> log, java.util.function.IntConsumer progress) {
+        return warmUp(coarse, null, velocity, nu, maxIterations, secondOrder, roughness, log, progress);
+    }
+
+    private FvSolver warmUp(AxiMesh coarse, FvSolver from, double velocity, double nu, int maxIterations, boolean secondOrder,
+                            double roughness, Consumer<String> log, java.util.function.IntConsumer progress) {
+        FvSolver.Settings cs = fvSettings(velocity, nu, maxIterations, true, body.refArea, body.length);
+        cs.secondOrder = secondOrder;
+        cs.roughness = roughness;
+        applyAlgorithm(cs);
+        cs.settledTol = Double.NaN;
+        cs.projectedTol = 0.005;
+        FvSolver w = new FvSolver(coarse, cs);
+        if (from != null) w.startFrom(from);
+        long t0 = System.currentTimeMillis();
+        w.solve(mon -> {
+            if (progress != null) progress.accept(mon.iteration);
+        });
+        log.accept(String.format(Locale.ROOT, "Warm start: %d x %d mesh, %d iterations (%.0f s), Cd %.4f.%n",
+                coarse.ni, coarse.nj, w.history.size(), (System.currentTimeMillis() - t0) / 1000.0, w.cd));
+        return w;
+    }
+
+    private static Density coarser(Density d) {
+        return d == Density.FINE ? Density.MEDIUM : Density.COARSE;
     }
 
     /** Result of a finite-volume run of body and fin section. */
@@ -261,6 +301,7 @@ public final class CfdStudy {
             FvSolver.Settings back = fc.readSettings();
             back.refArea = body.refArea;   // the case file holds the wedge share of the area
             s = back;
+            applyWeb(s);
             run.caseDir = caseDir;
             log.accept("Wrote OpenFOAM case " + caseDir.getAbsolutePath() + " and read the solver controls back from it.\n");
         }
@@ -292,15 +333,29 @@ public final class CfdStudy {
                 finPool = com.arc.sim.ParallelRuns.pool(1);
                 finDone = finPool.submit(() -> f0.solve(mon -> {
                     finIt.set(mon.iteration);
-                    if (progress != null) progress.onProgress(bodyIt.get() + mon.iteration, total, clock.eta(bodyIt.get() + mon.iteration));
+                    if (progress != null) progress.onProgress(Math.min(total - 1, bodyIt.get() + mon.iteration), total, clock.eta(bodyIt.get() + mon.iteration));
                 }));
             }
         }
         try {
+        boolean webWarm = com.arc.sim.Resolution.webConverge() && density != Density.COARSE;
+        int[] warmEq = {0};
+        if (webWarm) {
+            AxiMesh cm = bodyMesh(velocity, nu, coarser(density), yPlus);
+            double ratio = (double) cm.fluidCells() / Math.max(1, mesh.fluidCells());
+            FvSolver warm = warmUp(cm, velocity, nu, s.maxIterations, secondOrder, roughness, log, it -> {
+                warmEq[0] = (int) (it * ratio);
+                bodyIt.set(warmEq[0]);
+                if (progress != null) progress.onProgress(Math.min(total - 1, warmEq[0] + finIt.get()), total, clock.eta(warmEq[0] + finIt.get()));
+            });
+            if (warm.cancelled) throw new InterruptedException("cancelled");
+            solver.startFrom(warm);
+        }
         solver.solve(mon -> {
             if (monitor != null) monitor.accept(mon);
-            bodyIt.set(mon.iteration);
-            if (progress != null) progress.onProgress(mon.iteration + finIt.get(), total, clock.eta(mon.iteration + finIt.get()));
+            bodyIt.set(Math.min(total - 1, warmEq[0] + mon.iteration));
+            int done = Math.min(total - 1, bodyIt.get() + finIt.get());
+            if (progress != null) progress.onProgress(done, total, clock.eta(done));
             if (mon.iteration % 250 == 0) {
                 log.accept(String.format(Locale.ROOT, "  body it %5d  continuity %.2e  Cd %.4f (pressure %.4f, viscous %.4f)%n",
                         mon.iteration, mon.continuity, mon.cd, mon.cdPressure, mon.cdViscous));
@@ -318,7 +373,8 @@ public final class CfdStudy {
         run.field = new FlowField(solver);
         run.surface = solver.surface();
         log.accept(String.format(Locale.ROOT, "Body: Cd %.4f after %d iterations (%s), max y+ %.1f.%n", run.cdBody,
-                run.bodyIterations, run.bodyConverged ? "converged" : "iteration limit, forces averaged over the last window",
+                run.bodyIterations, solver.settledEarly ? "settled: projected within 0.5% of its final value (web runs stop here)"
+                        : run.bodyConverged ? "converged" : "iteration limit, forces averaged over the last window",
                 run.maxYPlus));
 
         if (fins != null) {
@@ -500,6 +556,15 @@ public final class CfdStudy {
         s.pressureMaxIter = 150;
         s.pressureRelTol = 0.05;
         Fv3Solver solver = new Fv3Solver(mesh, s, alphaDeg);
+        if (com.arc.sim.Resolution.webConverge()) {
+            // Web runs: the axisymmetric flow on the 3D mesh's own meridian first (minutes), so the 3D solver starts
+            // with the wake in place instead of growing it from free stream over thousands of 3D iterations.
+            FvSolver pre = density == Density.COARSE ? null
+                    : warmUp(bodyMesh(velocity, nu, coarser(density), yPlus), velocity, nu, 8000, secondOrder, roughness, log, null);
+            FvSolver axi = warmUp(mesh.meridian, pre, velocity, nu, 8000, secondOrder, roughness, log, null);
+            if (Thread.currentThread().isInterrupted() || axi.cancelled) throw new InterruptedException("cancelled");
+            solver.startFrom(axi);
+        }
         EtaClock clock = new EtaClock(s.maxIterations);
         solver.solve(mon -> {
             if (monitor != null) monitor.accept(mon);
@@ -543,7 +608,7 @@ public final class CfdStudy {
         run.seconds = (System.currentTimeMillis() - t0) / 1000.0;
         log.accept(String.format(Locale.ROOT, "3D: Cd %.4f (body %.4f incl. base %.4f, fins %.4f) + rail buttons %.4f = %.4f "
                         + "after %d iterations (%s), max y+ %.1f, %.0f s.%n", run.cd, run.caBody, run.caBase, run.caFins,
-                run.cdAppendages, run.cdTotal, run.iterations, run.converged ? "converged" : "iteration limit, forces averaged",
+                run.cdAppendages, run.cdTotal, run.iterations, solver.settledEarly ? "settled within 0.5%, web" : run.converged ? "converged" : "iteration limit, forces averaged",
                 run.maxYPlus, run.seconds));
         if (half) {
             log.accept(String.format(Locale.ROOT, "3D at %.1f°: CN %.4f (body %.4f, fins %.4f), Xcp %.1f mm; fast solver CN %.4f, "

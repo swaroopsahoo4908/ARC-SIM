@@ -36,6 +36,9 @@ public final class Fv3Solver {
     final double[] gux, guy, guz, gvx, gvy, gvz, gwx, gwy, gwz, gpx, gpy, gpz, gtx, gty, gtz;
     private final double[] aP, aE, aW, aN, aS, aT, aB, rAU, bu, bv, bw, dU, dV, dW;
     public final List<Monitor> history = new ArrayList<>();
+    /** True when the run stopped on the web's projected-settling check. */
+    public boolean settledEarly;
+    private int projectedStreak;
     public volatile boolean cancelled;
     public boolean converged;
     /** Averaged results after {@link #solve}. */
@@ -80,6 +83,45 @@ public final class Fv3Solver {
         }
     }
 
+    /**
+     * Starts from an axisymmetric solution of the same body on this mesh's meridian (the 3D mesh is that 2D mesh
+     * swept in angle): every cell (i, j, k) takes the 2D cell (i, j), the radial velocity turned to the cell's angle,
+     * with the cross-flow of the angle of attack added. The wake that takes the 3D solver thousands of iterations to
+     * settle is then there from the start. The converged answer doesn't depend on where it starts.
+     */
+    public void startFrom(FvSolver axi) {
+        AxiMesh a = axi.m;
+        if (a.ni != m.ni || a.nj != m.nj) throw new IllegalArgumentException("2D mesh isn't this mesh's meridian");
+        double ca = Math.cos(alpha);
+        for (int i = 0; i < m.ni; i++) {
+            for (int k = 0; k < m.nk; k++) {
+                for (int j = 0; j < m.nj; j++) {
+                    int c = m.id(i, j, k);
+                    if (m.kind[c] != Mesh3D.FLUID) continue;
+                    int src = a.id(i, j);
+                    if (a.solid[src]) continue;
+                    double rho = Math.hypot(m.cy[c], m.cz[c]);
+                    double cosT = rho > 1e-12 ? m.cy[c] / rho : 1, sinT = rho > 1e-12 ? m.cz[c] / rho : 0;
+                    double vr = axi.v[src];
+                    u[c] = axi.u[src] * ca;
+                    v[c] = vr * cosT + vInf;
+                    w[c] = vr * sinT;
+                    p[c] = axi.p[src];
+                    nt[c] = axi.nuTilda[src];
+                }
+            }
+        }
+        updateNut();
+        for (int f = 0; f < m.nf; f++) {
+            if (m.type[f] != Mesh3D.INTERIOR) continue;
+            int o = m.low[f], q = m.high[f];
+            if (o < 0 || q < 0 || m.kind[o] != Mesh3D.FLUID || m.kind[q] != Mesh3D.FLUID) continue;
+            double l = m.lam[f];
+            flux[f] = (l * u[o] + (1 - l) * u[q]) * m.sx[f] + (l * v[o] + (1 - l) * v[q]) * m.sy[f]
+                    + (l * w[o] + (1 - l) * w[q]) * m.sz[f];
+        }
+    }
+
     private boolean farFieldFixed() {
         return Math.abs(alpha) > 1e-9;
     }
@@ -107,6 +149,21 @@ public final class Fv3Solver {
                 throw new IllegalStateException("solution diverged at iteration " + it);
             }
             int win = s.averageWindow;
+            if (!Double.isNaN(s.settledTol) && mon.continuity < s.projectedContinuityTol
+                    && FvSolver.settled(cdHist, it, win, s.firstOrderIterations, s.settledTol)) {
+                converged = true;
+                settledEarly = true;
+                break;
+            }
+            if (!Double.isNaN(s.projectedTol)) {
+                projectedStreak = FvSolver.projectedStreak(cdHist, it, win, s.firstOrderIterations, s.projectedTol,
+                        mon.continuity < s.projectedContinuityTol, projectedStreak);
+                if (projectedStreak >= 2) {
+                    converged = true;
+                    settledEarly = true;
+                    break;
+                }
+            }
             if (it > s.firstOrderIterations + 2 * win && mon.continuity < s.continuityTol) {
                 double a1 = avg(cdHist, it - win + 1, it), a0 = avg(cdHist, it - 2 * win + 1, it - win);
                 if (Math.abs(a1 - a0) <= s.forceTol * Math.abs(a1)) {
