@@ -859,6 +859,7 @@ public final class CfdStudy {
         try {
             SimRunner r = new SimRunner(orkFile);
             r.setCalibration(null); // CFD checks OpenRocket's own drag
+            r.setNominalDeployment(true);
             SimRunner.FlightResult fr = r.run(new EnvironmentPoint(0, 0, 0, 0, temperatureC, pressureMbar, 0, LaunchSite.MDRA_SOD_FARM));
             return fr.ok ? fr.apogeeM : Double.NaN;
         } catch (Exception e) {

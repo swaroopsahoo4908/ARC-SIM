@@ -2270,6 +2270,24 @@ function hostingTab() {
   const converge = W.cb('Web runs stop when converged', true, { tip: 'Finite volume runs from the web stop once Cd is projected within 0.5% of its final value.' });
   converge.addEventListener('toggle', () => post('converge', { on: converge.checked }));
   const convergeNote = W.hint('Finite volume runs from the web stop once Cd is projected within 0.5% of its final value (continuity residual below 1e-4) instead of running to the full criterion. Runs in the window always go to the full criterion.');
+  // Phone alerts: ntfy pushes (sign-in codes, link down/up) and the healthchecks.io check that notices a dead Mac.
+  const ntfyTopic = W.tf(0, '', { grow: true }); ntfyTopic.readOnly = true;
+  const twoFa = W.cb('Two-factor /admin: a code to my phone after the password', false, { tip: 'After the admin password, /admin asks for a 6-digit code pushed to the ntfy topic. The Mac itself never asks.' });
+  twoFa.addEventListener('toggle', () => post('alerts', { twoFactor: twoFa.checked }));
+  const hcUrl = W.tf(0, '', { grow: true }); hcUrl.placeholder = 'https://hc-ping.com/...';
+  const alertStatus = W.hint('');
+  const alertsBox = el('div', { class: 'pad6 col' },
+    el('div', { class: 'flow' }, 'ntfy topic:', ntfyTopic),
+    el('div', { class: 'flow' }, W.button('New Topic', async () => {
+      if (H && H.alerts && H.alerts.topic && (await D.confirm('New topic', 'Make a new topic? The phone has to subscribe to the new one, and the old one stops getting alerts.', ['Cancel', 'New Topic'])) !== 1) return;
+      post('alerts', { newTopic: true });
+    }), W.button('Send Test', async () => { try { await api('/api/hosting/alerts', { body: { test: true } }); D.message('Sent', 'A test alert went to the topic. It should be on your phone now.', 'info'); } catch { /* shown */ } }),
+    W.button('Copy', () => { if (ntfyTopic.value) navigator.clipboard.writeText(ntfyTopic.value).catch(() => {}); })),
+    W.hint('On your phone: install the ntfy app, tap +, and subscribe to this topic (server ntfy.sh). Anyone who knows the name can read it, so keep it to yourself.'),
+    twoFa,
+    el('div', { class: 'flow' }, 'healthchecks.io ping URL:', hcUrl, W.button('Save', () => post('alerts', { healthcheckUrl: hcUrl.value }))),
+    W.hint('Arc-Sim checks the public link each minute and pings this URL while it answers. On healthchecks.io: make a check (period 1 min, grace 5 min) and add the ntfy integration with this topic, so a Mac that is off or asleep still reaches your phone.'),
+    alertStatus);
   const usersTitle = el('div', { class: 'tblhead' }, 'Users');
   const users = W.table([{ name: 'User ID', w: 130 }, { name: 'Status', w: 80 }, { name: 'Looking at', w: 170 }, { name: 'Address', w: 120 }, { name: 'Via', w: 90 }, { name: 'Signed in', w: 80 }, { name: 'Last seen', w: 80 }, { name: 'Browsers', w: 60 }, { name: 'Jobs' }], { sortable: false });
   const jobsTitle = el('div', { class: 'tblhead' }, 'Web jobs');
@@ -2302,6 +2320,12 @@ function hostingTab() {
     cores.setEnabled(true); cores.value = h.cores; coresOf.textContent = `of ${h.maxCores}`;
     mem.value = Math.round(h.memoryMb / 512) / 2;
     converge.checked = h.stopWhenConverged !== false;
+    if (h.alerts) {
+      ntfyTopic.value = h.alerts.topic || '(none yet: press New Topic)';
+      twoFa.checked = !!h.alerts.twoFactor; twoFa.setEnabled(!!h.alerts.topic);
+      if (document.activeElement !== hcUrl) hcUrl.value = h.alerts.healthcheckUrl || '';
+      alertStatus.textContent = h.alerts.status || '';
+    }
     memNote.innerHTML = `Java can use ${(h.heapMb / 1024).toFixed(1)} GB in all (${(h.heapUsedMb / 1024).toFixed(1)} GB in use). Web jobs together use at most this many threads, so this many cores at full load. Jobs wait in the queue (highest priority first) until cores and memory free up; each user may have 3 going.`;
     const jobsOf = (id) => { let r = 0, q = 0; for (const j of h.jobs) if (String(j.owner).toLowerCase() === String(id).toLowerCase()) { if (j.state === 'running') r++; else if (j.state === 'queued') q++; } return r + q === 0 ? '' : r === 0 ? `${q} queued` : `${r} running${q ? `, ${q} queued` : ''}`; };
     users.setRows(h.users.map((u) => ({ key: u.id, item: u, cells: [u.id + (u.admin ? ' (host)' : ''), u.connected ? 'Connected' : 'Away', u.tab || '', u.address || '', u.via || (u.admin ? '' : 'this Mac'), time(u.signedIn), ago(u.lastSeen), u.sessions, jobsOf(u.id)] })));
@@ -2315,7 +2339,8 @@ function hostingTab() {
   }
   const top = el('div', { class: 'hostgrid' },
     W.titled('Public Address', el('div', { class: 'pad6 col' }, status, link, link2, el('div', { class: 'flow' }, startStop, copy, openB, restart), addrNote)),
-    W.titled('Web Limits', el('div', { class: 'pad6 col' }, el('div', { class: 'flow' }, 'CPU cores for the web:', cores, coresOf), el('div', { class: 'flow' }, 'Memory for the web (GB):', mem), memNote, converge, convergeNote)));
+    W.titled('Web Limits', el('div', { class: 'pad6 col' }, el('div', { class: 'flow' }, 'CPU cores for the web:', cores, coresOf), el('div', { class: 'flow' }, 'Memory for the web (GB):', mem), memNote, converge, convergeNote)),
+    W.titled('Phone Alerts', alertsBox));
   const box = el('div', { class: 'pad fill col hosting' }, top,
     W.split(el('div', { class: 'fill col' }, usersTitle, users, ub), el('div', { class: 'fill col' }, jobsTitle, jobs, jb), { weight: 0.4, key: 'hosting' }));
   const poll = () => { if (box.isConnected && box.offsetParent) api('/api/hosting', { quiet: true }).then(render).catch(() => {}); };
@@ -2541,6 +2566,12 @@ function launchDayTab() {
   const rocket = el('select', { class: 'ld-input' }, el('option', { value: '' }, 'Loading rockets...'));
   const mass = num(saved.massG, 0.1, 'e.g. 612.4');
   const useCal = el('input', { type: 'checkbox' }); useCal.checked = saved.useCal !== false;
+  // ARC eggs weigh 55-63 g each; the slider sets every egg mass component in the file to the eggs actually flying.
+  const eggOn = el('input', { type: 'checkbox' }); eggOn.checked = saved.eggOn !== false;
+  const egg = el('input', { type: 'range', min: 55, max: 63, step: 0.5, value: saved.eggG ?? 59, class: 'ld-range', style: { width: '100%' } });
+  const eggVal = el('b', {}, '');
+  const showEgg = () => { eggVal.textContent = eggOn.checked ? `${(+egg.value).toFixed(1)} g each (${(2 * egg.value).toFixed(0)} g for two)` : 'as in the file'; egg.disabled = !eggOn.checked; };
+  egg.addEventListener('input', showEgg); eggOn.addEventListener('change', showEgg);
   const calHint = el('span', { class: 'ld-hint' }, '');
   const calRow = el('label', { class: 'ld-checkrow', style: { display: 'none' } }, useCal, ' Use the flight-log calibration ', calHint);
   const checkCal = async () => {
@@ -2666,8 +2697,8 @@ function launchDayTab() {
 
   const save = () => store.set('ld', { rocket: rocket.value, rocketLabel: rocket.selectedOptions[0] ? rocket.selectedOptions[0].textContent : '', massG: mass.value, motor, motorDia: dia, delayS: delay.value, site, here, windAvg: wAvg.value, windGust: wGust.value, windDir: wDir.value,
     tempC: temp.value, pressureMbar: press.value, rodAngleDeg: rod.value, apogeeFt: tFt.value, timeMinS: tMin.value, timeMaxS: tMax.value,
-    solve: solve.checked, flights: flights.value, wx: wxStatus.textContent, useCal: useCal.checked });
-  [rocket, mass, useCal, delay, wAvg, wGust, wDir, temp, press, rod, tFt, tMin, tMax, solve, flights].forEach((i) => i.addEventListener('change', save));
+    solve: solve.checked, flights: flights.value, wx: wxStatus.textContent, useCal: useCal.checked, eggOn: eggOn.checked, eggG: egg.value });
+  [rocket, mass, egg, eggOn, useCal, delay, wAvg, wGust, wDir, temp, press, rod, tFt, tMin, tMax, solve, flights].forEach((i) => i.addEventListener('change', save));
 
   // Run
   const out = el('div', { class: 'ld-out' });
@@ -2697,7 +2728,7 @@ function launchDayTab() {
     go.textContent = 'Cancel';
     const body = {
       path, options: { ...(motor ? { motor: motor.spec } : {}), ...(delay.value !== '' ? { delayS: +delay.value } : {}) }, calibrated: useCal.checked, solveBallast: solve.checked, flights: +flights.value, rodAngleDeg: +rod.value || 0,
-      massG: mass.value.trim() ? +mass.value : undefined, weather, targets,
+      massG: mass.value.trim() ? +mass.value : undefined, eggMassG: eggOn.checked ? +egg.value : undefined, weather, targets,
     };
     try {
       const j = await Jobs.start('/api/jobs/launchday', body, (u) => {
@@ -2740,7 +2771,9 @@ function launchDayTab() {
       stat('Stability', `${fx(p.stability, 2)} cal`, 'at rail exit'));
     const card = el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, `${r.rocket} at ${r.site}`),
       r.motor ? el('div', { class: 'ld-hint' }, 'Motor: ' + r.motor) : null,
-      el('div', { class: 'ld-hint' }, r.calibration ? 'Calibrated from a flight log: ' + r.calibration : 'Flown as drawn (no flight-log calibration).'), ...big, grid, driftArrow(p.driftBearing, r.windDir));
+      el('div', { class: 'ld-hint' }, r.calibration ? 'Calibrated from a flight log: ' + r.calibration : 'Flown as drawn (no flight-log calibration).'),
+      r.eggs ? el('div', { class: 'ld-hint' }, `Eggs: ${r.eggs}`) : null,
+      el('div', { class: 'ld-hint' }, r.windsAloft ? r.windsAloft : 'Winds above 10 m: power law (no winds-aloft forecast).'), ...big, grid, driftArrow(p.driftBearing, r.windDir));
     const checks = el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, 'Go / no-go'),
       ...r.checks.map((c) => el('div', { class: 'ld-check ' + c.level }, el('i'), el('span', {}, c.text))));
     const a = r.asWeighed;
@@ -2750,22 +2783,69 @@ function launchDayTab() {
     const skip = new Set(['Rail exit', 'Stability', 'Landing', 'Deployment', 'Top speed', 'Launch guide']);
     const rules = r.safety ? el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, 'Rules and structure'),
       ...r.safety.items.filter((c) => !skip.has(c.title)).map((c) => el('div', { class: 'ld-check ' + c.level }, el('i'), el('span', {}, el('b', {}, c.title + ': '), c.text)))) : null;
+    // Save this prediction; once it flies, the real apogee and time go next to it in the scorecard below.
+    const saveBtn = el('button', { type: 'button', class: 'ld-btn' }, 'Save to scorecard');
+    saveBtn.addEventListener('click', async () => {
+      const d = r.withBallast && r.hasBallast ? r.ballastSolvedG - r.ballastMatchedG : 0;
+      try {
+        await api('/api/scorecard/add', { body: { prediction: { rocket: r.rocket, motor: r.motor || '', site: r.site, apogeeFt: p.apogeeFt, apogeeSdFt: p.apogeeSdFt, timeS: p.timeS, timeSdS: p.timeSdS, score: p.score, targetFt: r.targets.apogeeFt,
+          ballast: r.withBallast && r.hasBallast ? (Math.abs(d) < 0.5 ? 'as weighed' : `${d > 0 ? '+' : ''}${d.toFixed(1)} g`) : '',
+          conditions: `${r.windAvg.toFixed(1)} m/s from ${compass(r.windDir)}, ${r.tempC.toFixed(1)} C` } } });
+        saveBtn.textContent = 'Saved: enter the flight below after it lands'; saveBtn.disabled = true;
+        drawScore();
+      } catch (e) { /* api shows the error */ }
+    });
+    card.append(el('div', { class: 'buttonrow left' }, saveBtn));
     out.append(card, checks, ...(rules ? [rules] : []), asIs);
     out.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  drawSites(); showWind(); loadRockets();
+  // Model scorecard: predictions against what flew, and the model's bias per rocket over the season.
+  const scoreBox = el('div', {}, el('div', { class: 'ld-hint' }, 'Loading...'));
+  const signed = (v, d, u) => (v === null || v === undefined ? '-' : `${v >= 0 ? '+' : ''}${v.toFixed(d)}${u}`);
+  const drawScore = async () => {
+    let sc;
+    try { sc = await api('/api/scorecard', { quiet: true }); } catch { scoreBox.innerHTML = ''; scoreBox.append(el('div', { class: 'ld-hint' }, 'Scorecard needs the server.')); return; }
+    scoreBox.innerHTML = '';
+    if (!sc.entries.length) { scoreBox.append(el('div', { class: 'ld-hint' }, 'Nothing yet. After a check, press "Save to scorecard"; after the flight, enter what the altimeter read.')); return; }
+    for (const k of sc.rockets) {
+      scoreBox.append(el('div', { class: 'ld-stat' }, el('span', { class: 'ld-label' }, `${k.rocket}: ${k.flights} flight${k.flights === 1 ? '' : 's'} scored`),
+        el('b', {}, `Apogee bias ${signed(k.apogeeBiasFt, 0, ' ft')} (${signed(k.apogeeBiasPct, 1, '%')}), time bias ${signed(k.timeBiasS, 1, ' s')}`),
+        el('span', { class: 'ld-hint' }, `Miss spread: ${k.apogeeSpreadFt === null ? '-' : '+/- ' + k.apogeeSpreadFt.toFixed(0) + ' ft'}, ${k.timeSpreadS === null ? '-' : '+/- ' + k.timeSpreadS.toFixed(1) + ' s'}.`
+          + (k.withinSdShare === null ? '' : ` ${(100 * k.withinSdShare).toFixed(0)}% of flights landed inside the predicted +/- (about 68% if the spread is honest).`)
+          + (k.flights >= 3 && k.apogeeBiasPct !== null && Math.abs(k.apogeeBiasPct) > 5 ? ' A steady bias like this is worth a flight-log calibration.' : ''))));
+    }
+    const rows = sc.entries.map((e) => {
+      const ap = num(e.actualApogeeFt ?? '', 1, 'ft'), tt = num(e.actualTimeS ?? '', 0.01, 's');
+      ap.style.width = tt.style.width = '70px';
+      const logIn = el('input', { type: 'file', accept: '.csv,.txt,.tsv,.pf2,.log', style: { display: 'none' } });
+      const send = async (body) => { try { await api('/api/scorecard/actual', { body: { id: e.id, ...body } }); drawScore(); } catch { /* shown */ } };
+      logIn.addEventListener('change', () => { const f = logIn.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => send({ logName: f.name, logText: rd.result }); rd.readAsText(f); });
+      const pred = `${e.apogeeFt === null ? '-' : e.apogeeFt.toFixed(0)} +/- ${e.apogeeSdFt === null ? '-' : e.apogeeSdFt.toFixed(0)} ft, ${e.timeS === null ? '-' : e.timeS.toFixed(1)} s`;
+      const miss = e.apogeeErrFt !== undefined || e.timeErrS !== undefined ? `${signed(e.apogeeErrFt, 0, ' ft')} / ${signed(e.timeErrS, 1, ' s')}` : '-';
+      return el('tr', {}, el('td', {}, e.when), el('td', {}, e.rocket + (e.motor ? ' · ' + e.motor : '') + (e.ballast ? ' · ballast ' + e.ballast : '')), el('td', {}, pred),
+        el('td', {}, ap, ' ft ', tt, ' s'), el('td', {}, miss),
+        el('td', {}, el('button', { type: 'button', class: 'ld-btn', onclick: () => send({ apogeeFt: ap.value, timeS: tt.value }) }, 'Save'),
+          el('button', { type: 'button', class: 'ld-btn', title: 'Read apogee and flight time from an altimeter log', onclick: () => logIn.click() }, 'Log...'), logIn,
+          el('button', { type: 'button', class: 'ld-btn', title: 'Delete this entry', onclick: async () => { await api('/api/scorecard/delete', { body: { id: e.id } }); drawScore(); } }, 'x')));
+    });
+    scoreBox.append(el('div', { style: { overflowX: 'auto' } }, el('table', { class: 'grid' },
+      el('tr', {}, ...['When', 'Rocket', 'Predicted', 'Flew', 'Miss (flew - predicted)', ''].map((h) => el('th', {}, h))), ...rows)));
+  };
+
+  drawSites(); showWind(); showEgg(); loadRockets(); drawScore();
   const card = (title, ...kids) => el('div', { class: 'ld-card' }, el('div', { class: 'ld-title' }, title), ...kids);
   return el('div', { class: 'ld' },
     card('Rocket', field('Rocket file', rocket),
       field('Motor', motorBtn), motorPanel, field('Ejection delay', delay),
-      field('Weighed mass (g)', mass, 'Ready to fly with this motor, eggs, wadding, everything. Leave blank to trust the file.'), calRow),
+      field('Weighed mass (g)', mass, 'Ready to fly with this motor, eggs, wadding, everything. Leave blank to trust the file.'),
+      field('Egg mass', el('div', {}, egg, el('label', { class: 'ld-checkrow' }, eggOn, ' Set the eggs: ', eggVal)), 'Weigh the eggs you are flying (ARC: 55-63 g each). Sets each egg mass in the file, so the CG and, with no weighed mass, the total follow.'), calRow),
     card('Conditions', siteBtns, el('button', { type: 'button', class: 'ld-btn', onclick: pullWeather }, 'Pull weather here'), wxStatus,
       el('div', { class: 'ld-row' }, field('Wind (m/s)', wAvg), field('Gust (m/s)', wGust), field('From (deg)', wDir)), windLine,
       el('div', { class: 'ld-row' }, field('Temp (C)', temp), field('Pressure (mbar)', press), field('Rail tilt (deg)', rod))),
     card('Targets', el('div', { class: 'ld-row' }, field('Altitude (ft)', tFt), field('Time min (s)', tMin), field('Time max (s)', tMax)),
       el('label', { class: 'ld-checkrow' }, solve, ' Find the ballast for the altitude target'), field('Accuracy', flights)),
-    go, prog, out);
+    go, prog, out, card('Model scorecard', scoreBox));
 }
 
 /**

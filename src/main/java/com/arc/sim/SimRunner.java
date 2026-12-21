@@ -78,6 +78,8 @@ public class SimRunner {
         SimRunner c = new SimRunner(doc);
         c.calibration = calibration;
         c.seed = seed;
+        c.windsAloft = windsAloft;
+        c.nominalDeployment = nominalDeployment;
         return c;
     }
 
@@ -297,7 +299,7 @@ public class SimRunner {
         if (seed != null) {
             opt.setRandomSeed(WindSeeder.mix(seed, 0));
         }
-        applyWindShearProfile(opt, env, seed);
+        applyWindShearProfile(opt, env, seed, windsAloft != null ? windsAloft : WindsAloft.forSite(env.site));
 
         FlightCal cal = calibration;
         Variation v = variation;
@@ -314,6 +316,7 @@ public class SimRunner {
         double kTemp = Variation.motorTemperature() ? Variation.temperatureFactor(env.temperatureC) : 1;
         double kForce = kTemp * (v != null ? v.impulse : 1);
         if (Math.abs(kForce - 1) > 1e-12 || Math.abs(kTemp - 1) > 1e-12) extra.add(new Variation.ThrustScale(kForce, kTemp));
+        if (ChuteOpening.enabled()) extra.add(new ChuteOpening(seed != null ? seed : 0L, !nominalDeployment));
         if (extra.isEmpty() && Math.abs(chuteK - 1) <= 1e-12 && (v == null || !v.changesMass())) {
             simulateWith(sim, fast);
             return sim.getSimulatedData();
@@ -366,17 +369,56 @@ public class SimRunner {
         sim.simulate(all);
     }
 
-    private static void applyWindShearProfile(SimulationOptions opt, EnvironmentPoint env, Long seed) {
+    private volatile WindsAloft.Profile windsAloft;
+
+    private volatile boolean nominalDeployment;
+
+    /**
+     * Ejection charges fire on the label's delay (canopies still fill). For fitting a flight log, whose own ejection
+     * happened when it happened, and for comparisons against OpenRocket's own flight.
+     */
+    public void setNominalDeployment(boolean on) {
+        nominalDeployment = on;
+    }
+
+    public boolean nominalDeployment() {
+        return nominalDeployment;
+    }
+
+    /**
+     * Forecast winds aloft for this runner's flights (null = the power-law profile). The profile's shape and turning
+     * with height are kept; it is scaled to each flight's surface wind and turned to its surface direction, so weather
+     * sweeps still vary the wind around the forecast.
+     */
+    public void setWindsAloft(WindsAloft.Profile p) {
+        windsAloft = p;
+    }
+
+    public WindsAloft.Profile windsAloft() {
+        return windsAloft;
+    }
+
+    private static void applyWindShearProfile(SimulationOptions opt, EnvironmentPoint env, Long seed, WindsAloft.Profile aloft) {
         MultiLevelPinkNoiseWindModel shear = opt.getMultiLevelWindModel();
         shear.clearLevels();
         shear.setAltitudeReference(WindModel.AltitudeReference.AGL);
         double directionRad = Math.toRadians(env.windDirectionDeg);
-        for (double altitude : WIND_SHEAR_LEVELS_M) {
-            double speed = altitude <= 0.0 ? 0.0
-                    : env.windSpeedAvgMs * Math.pow(altitude / WIND_SHEAR_REFERENCE_HEIGHT_M, WIND_SHEAR_EXPONENT);
+        java.util.TreeSet<Double> levels = new java.util.TreeSet<>();
+        for (double a : WIND_SHEAR_LEVELS_M) levels.add(a);
+        if (aloft != null) for (double h : aloft.heightM) if (h > 0 && h <= WIND_SHEAR_LEVELS_M[WIND_SHEAR_LEVELS_M.length - 1]) levels.add(h);
+        double surf = aloft == null ? 0 : aloft.surfaceSpeed(), surfDir = aloft == null ? 0 : aloft.surfaceDir();
+        for (double altitude : levels) {
+            double speed, dirRad = directionRad;
+            if (altitude <= 0.0) speed = 0.0;
+            else if (aloft == null) speed = env.windSpeedAvgMs * Math.pow(altitude / WIND_SHEAR_REFERENCE_HEIGHT_M, WIND_SHEAR_EXPONENT);
+            else {
+                double[] w = aloft.at(altitude);
+                speed = surf >= 1.0 ? w[0] * env.windSpeedAvgMs / surf : Math.max(0, w[0] + env.windSpeedAvgMs - surf);
+                dirRad = Math.toRadians(w[1] + env.windDirectionDeg - surfDir);
+            }
             double stddev = speed * env.turbulenceIntensity;
             // OpenRocket's signature is addWindLevel(altitude, speed, direction, stddev).
-            shear.addWindLevel(altitude, speed, directionRad, stddev);
+            shear.addWindLevel(altitude, speed, dirRad, stddev);
         }
         if (seed != null) {
             WindSeeder.seedLevels(shear, seed);

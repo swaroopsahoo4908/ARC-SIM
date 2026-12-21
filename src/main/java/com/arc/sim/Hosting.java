@@ -192,6 +192,7 @@ public final class Hosting {
             if (bool(KEEP_AWAKE, true)) keepAwake(true);
             startWatchdog();
             System.out.println("Hosting on " + (link != null ? link : link2) + (link != null && link2 != null ? " and " + link2 : ""));
+            com.arc.sim.web.Alerts.hostingStarted(link, link2);
             return link != null ? link : link2;
         } catch (Exception e) {
             lastError = e.getMessage();
@@ -222,6 +223,7 @@ public final class Hosting {
                     if (wantCf && !Tunnel.isRunning()) {
                         System.out.println("Hosting: the Cloudflare tunnel stopped; starting it again.");
                         link = WebServer.startCloudflareFixed(WebServer.DEFAULT_PORT, cfTunnel(), cfHostname());
+                        com.arc.sim.web.Alerts.watchdog("Cloudflare tunnel had stopped; restarted it");
                         changed();
                     }
                     if (wantNg && !Ngrok.isRunning()) {
@@ -229,6 +231,7 @@ public final class Hosting {
                         String l = WebServer.startNgrok(WebServer.DEFAULT_PORT);
                         if (a == Provider.BOTH) link2 = l;
                         else link = l;
+                        com.arc.sim.web.Alerts.watchdog("ngrok had stopped; restarted it" + (a == Provider.BOTH || l == null ? "" : " (address " + l + ")"));
                         changed();
                     }
                 } catch (Exception e) {
@@ -261,6 +264,7 @@ public final class Hosting {
             watchdog = null;
         }
         WebServer.stopHosting();
+        com.arc.sim.web.Alerts.hostingStopped();
         keepAwake(false);
         link = link2 = null;
         System.out.println("Hosting stopped.");

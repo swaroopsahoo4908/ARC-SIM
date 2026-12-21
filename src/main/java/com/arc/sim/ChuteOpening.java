@@ -1,0 +1,130 @@
+package com.arc.sim;
+
+import info.openrocket.core.rocketcomponent.Parachute;
+import info.openrocket.core.rocketcomponent.RecoveryDevice;
+import info.openrocket.core.simulation.FlightEvent;
+import info.openrocket.core.simulation.SimulationStatus;
+import info.openrocket.core.simulation.listeners.AbstractSimulationListener;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+
+/**
+ * How a parachute actually opens, which OpenRocket treats as instant:
+ * <ul>
+ * <li>Ejection timing scatter. A motor's delay grain burns long or short. NFPA 1125 certification allows a measured
+ * delay to be off the label by 1.5 s or 20% (whichever is greater, at most 3 s); that bound is taken as 3 standard
+ * deviations, so a 6 s delay scatters with sd 0.5 s. Each flight's seed draws its own offset.</li>
+ * <li>Canopy fill. From deployment the canopy's drag area grows as (t/t_f)^2 from 5% to full over the filling time
+ * t_f = n D0 / V (Knacke's fill-distance form, n = 8 for a solid flat circular canopy), with V the speed at
+ * deployment. A 24 in canopy opened at 15 m/s takes about 0.33 s.</li>
+ * </ul>
+ * Electronics-triggered deployments keep their timing; they still fill.
+ */
+public final class ChuteOpening extends AbstractSimulationListener {
+
+    public static final String SETTING = "chute.opening";
+    /** Knacke's filling-distance constant for solid flat circular canopies. */
+    static final double FILL_N = 8.0;
+    static final double FILL_START = 0.05;
+
+    public static boolean enabled() {
+        return Boolean.parseBoolean(AppConfig.get().getField(SETTING, "true"));
+    }
+
+    /** The standard deviation of a motor delay's actual burn, from the NFPA 1125 tolerance as a 3-sigma bound. */
+    static double delaySd(double delayS) {
+        return Math.min(3.0, Math.max(1.5, 0.2 * Math.max(0, delayS))) / 3.0;
+    }
+
+    /** Filling time of a canopy of nominal diameter {@code d0} opened at {@code v} m/s. */
+    static double fillTime(double d0, double v) {
+        return Math.min(1.5, FILL_N * d0 / Math.max(3.0, v));
+    }
+
+    private final Random rnd;
+    private final Set<FlightEvent> shifted = new HashSet<>();
+    private final Map<Parachute, double[]> filling = new IdentityHashMap<>();
+    private final Map<Parachute, Object[]> original = new IdentityHashMap<>();
+
+    private final boolean scatter;
+
+    ChuteOpening(long seed, boolean scatter) {
+        rnd = new Random(WindSeeder.mix(seed, 77));
+        this.scatter = scatter;
+    }
+
+    @Override
+    public boolean preStep(SimulationStatus status) {
+        double t = status.getSimulationTime();
+        // Ejection charges are queued at burnout + delay; move each once by its own draw.
+        List<FlightEvent> todo = null;
+        for (FlightEvent e : scatter ? status.getEventQueue() : List.<FlightEvent>of()) {
+            if (e.getType() == FlightEvent.Type.EJECTION_CHARGE && !shifted.contains(e)) {
+                if (todo == null) todo = new ArrayList<>();
+                todo.add(e);
+            }
+        }
+        if (todo != null) {
+            for (FlightEvent e : todo) {
+                double delay = e.getTime() - t;
+                double at = Math.max(t + 0.001, e.getTime() + rnd.nextGaussian() * delaySd(delay));
+                FlightEvent moved = new FlightEvent(e.getType(), at, e.getSource(), e.getData());
+                status.getEventQueue().remove(e);
+                shifted.add(moved);
+                status.getEventQueue().add(moved);
+            }
+        }
+        if (!filling.isEmpty()) {
+            List<Parachute> done = new ArrayList<>();
+            for (Map.Entry<Parachute, double[]> f : filling.entrySet()) {
+                double[] s = f.getValue();
+                double x = (t - s[0]) / s[1];
+                double frac = x >= 1 ? 1 : Math.max(FILL_START, x * x);
+                f.getKey().setCD(s[2] * frac);
+                if (frac >= 1) done.add(f.getKey());
+            }
+            for (Parachute p : done) {
+                filling.remove(p);
+                restore(p);
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public boolean recoveryDeviceDeployment(SimulationStatus status, RecoveryDevice device) {
+        if (device instanceof Parachute p && !original.containsKey(p)) {
+            original.put(p, new Object[]{p.getCD(), p.isCDAutomatic()});
+            double cd = p.getCD();
+            double tf = fillTime(p.getDiameter(), status.getRocketVelocity().length());
+            filling.put(p, new double[]{status.getSimulationTime(), tf, cd});
+            p.setCDAutomatic(false);
+            p.setCD(cd * FILL_START);
+        }
+        return true;
+    }
+
+    private void restore(Parachute p) {
+        Object[] o = original.get(p);
+        if (o == null) return;
+        p.setCD((Double) o[0]);
+        p.setCDAutomatic((Boolean) o[1]);
+    }
+
+    @Override
+    public void endSimulation(SimulationStatus status, info.openrocket.core.simulation.exception.SimulationException e) {
+        for (Parachute p : original.keySet()) restore(p);
+        filling.clear();
+    }
+
+    @Override
+    public boolean isSystemListener() {
+        return true;
+    }
+}

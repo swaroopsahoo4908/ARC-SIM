@@ -265,6 +265,18 @@ public final class FlightCal {
      */
     public static Fit fit(SimRunner runner, EnvironmentPoint env, FlightLog log, FlightLog.Mapping mapping, double measuredMassKg,
                           ProgressListener progress) throws Exception {
+        // The log's ejection fired when it fired: fit with the charge on its label, not a random draw.
+        boolean nominal = runner.nominalDeployment();
+        runner.setNominalDeployment(true);
+        try {
+            return fitNominal(runner, env, log, mapping, measuredMassKg, progress);
+        } finally {
+            runner.setNominalDeployment(nominal);
+        }
+    }
+
+    private static Fit fitNominal(SimRunner runner, EnvironmentPoint env, FlightLog log, FlightLog.Mapping mapping, double measuredMassKg,
+                                  ProgressListener progress) throws Exception {
         Fit fit = new Fit();
         int total = 26, done[] = {0};
         Runnable tick = () -> {

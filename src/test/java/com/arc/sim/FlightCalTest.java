@@ -52,6 +52,7 @@ class FlightCalTest {
         EnvironmentPoint env = new EnvironmentPoint(2.0, 0.5, 0.10, 270, 12, 1015, LaunchSite.MDRA_SOD_FARM);
         SimRunner truth = new SimRunner(ork);
         truth.setCalibration(new FlightCal(1.30, 0.80, null));
+        truth.setNominalDeployment(true);
         SimRunner.Series s = truth.series(env, 777);
         assertNotNull(s);
 
@@ -84,6 +85,7 @@ class FlightCalTest {
         fit.cal.save(copy);
         SimRunner again = new SimRunner(copy);
         assertNotNull(again.calibration());
+        again.setNominalDeployment(true);
         assertEquals(fit.cal.dragFactor, again.calibration().dragFactor, 1e-9);
         assertEquals(fit.simApogeeAfterM, again.series(env, 101).apogeeM, 3.0);
         File prepared = com.arc.sim.lib.RocketOptions.fromJson(com.arc.sim.lib.Json.map("ballastG", 10.0)).prepare(copy, tmp.toFile(), null);

@@ -60,6 +60,7 @@ class WebFlightLogTest {
         EnvironmentPoint env = new EnvironmentPoint(2.0, 0.4, 0.10, 270, 15, 1013.25, LaunchSite.MDRA_SOD_FARM);
         SimRunner truth = new SimRunner(ork);
         truth.setCalibration(new FlightCal(1.2, 1.0, null));
+        truth.setNominalDeployment(true);
         SimRunner.Series s = truth.series(env, 9);
         StringBuilder csv = new StringBuilder("Time (s),Altitude (ft)\n");
         for (double t = 0; t <= s.t[s.t.length - 1]; t += 0.1) csv.append(String.format(Locale.ROOT, "%.1f,%.1f%n", t, FlightLog.interp(s.t, s.alt, t) / FlightLog.FT));

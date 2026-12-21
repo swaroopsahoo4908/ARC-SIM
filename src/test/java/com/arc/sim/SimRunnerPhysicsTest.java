@@ -43,7 +43,13 @@ class SimRunnerPhysicsTest {
 
     @Test
     void noTurbulenceMeansTheSeedDoesNotMatter() {
-        assertEquals(apogee(8, 0, 0, 100, 1), apogee(8, 0, 0, 100, 2), 0.05);
+        // The seed also draws the ejection timing; this is about the wind, so the charge fires on its label.
+        runner.setNominalDeployment(true);
+        try {
+            assertEquals(apogee(8, 0, 0, 100, 1), apogee(8, 0, 0, 100, 2), 0.05);
+        } finally {
+            runner.setNominalDeployment(false);
+        }
     }
 
     /** Regression test for the swapped (speed, direction) arguments to addWindLevel. */

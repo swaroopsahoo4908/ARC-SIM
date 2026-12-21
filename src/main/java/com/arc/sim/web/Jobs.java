@@ -169,6 +169,7 @@ public final class Jobs {
                 if (mine >= PER_USER) {
                     throw new IllegalStateException("You already have " + mine + " jobs queued or running. Wait for one to finish or cancel one.");
                 }
+                RateLimit.jobStart(owner);
             }
             j = new Job(counter.incrementAndGet(), jobName, kind, owner, estimateMb(kind));
             pending.put(j.id, work);

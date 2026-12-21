@@ -26,6 +26,7 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.nio.file.Files;
 import java.time.Instant;
 import java.util.*;
@@ -402,6 +403,14 @@ public final class WebServer {
             REMOTE.set(!r.local);
             // The sign-in page shows the app icon before anyone has signed in.
             if (!r.local && !("icon.png".equals(r.part(0)) && "GET".equals(r.method))) {
+                // Signed in (a session, or a program with the right key) gets the roomy bucket; anyone else the small one.
+                boolean known = Users.byToken(cookie(ex, "arcsim_session")) != null
+                        || (shareKey != null && keyMatches(ex.getRequestHeaders().getFirst("X-ArcSim-Key"), shareKey));
+                double wait = RateLimit.request(Access.clientId(ex), known);
+                if (wait > 0) {
+                    ex.getResponseHeaders().set("Retry-After", String.valueOf((long) Math.ceil(wait)));
+                    throw new HttpError(429, "Too many requests from this address. Wait a few seconds.");
+                }
                 admitRemote(ex, r);
                 Users.User u = USER.get();
                 if (u != null && u.admin) {
@@ -674,10 +683,34 @@ public final class WebServer {
             sendAdminPage(ex, 429, "Too many wrong tries. Wait " + Math.max(1, wait / 60) + " min and try again.");
             return;
         }
-        String pw = null;
+        String pw = null, code = null;
         for (String kv : new String(r.bytes(), StandardCharsets.UTF_8).split("&")) {
             int i = kv.indexOf('=');
             if (i > 0 && kv.substring(0, i).equals("password")) pw = URLDecoder.decode(kv.substring(i + 1), StandardCharsets.UTF_8);
+            if (i > 0 && kv.substring(0, i).equals("code")) code = URLDecoder.decode(kv.substring(i + 1), StandardCharsets.UTF_8);
+        }
+        if (code != null) {
+            // Step 2 of two-factor: the code pushed to the host's phone, for the sign-in that passed step 1.
+            String pending = cookie(ex, "arcsim_2fa");
+            Object[] p = pending == null ? null : PENDING_2FA.get(pending);
+            if (p == null || System.currentTimeMillis() > (Long) p[2] || !address.equals(p[0])) {
+                if (pending != null) PENDING_2FA.remove(pending);
+                sendAdminPage(ex, 401, "That code has expired. Sign in again.");
+                return;
+            }
+            if (!MessageDigest.isEqual(code.trim().getBytes(StandardCharsets.UTF_8), ((String) p[1]).getBytes(StandardCharsets.UTF_8))) {
+                Access.recordFailure(address);
+                int tries = (Integer) p[3] + 1;
+                p[3] = tries;
+                if (tries >= 5) PENDING_2FA.remove(pending);
+                sendCodePage(ex, 401, tries >= 5 ? "Wrong code 5 times. Sign in again for a new one." : "Wrong code.");
+                return;
+            }
+            PENDING_2FA.remove(pending);
+            ex.getResponseHeaders().add("Set-Cookie", "arcsim_2fa=; Path=/admin; Max-Age=0");
+            finishAdminLogin(ex, address);
+            Alerts.send("Arc-Sim: admin signed in", "Admin sign-in from " + address + ".", 2, "unlock");
+            return;
         }
         if (!Access.checkAdmin(pw)) {
             Access.recordFailure(address);
@@ -689,6 +722,31 @@ public final class WebServer {
             sendAdminPage(ex, 401, "Wrong admin password.");
             return;
         }
+        if (Alerts.twoFactor()) {
+            String c;
+            try {
+                c = Alerts.sendCode(address, via(ex));
+            } catch (IllegalStateException e) {
+                // No way to reach the phone: refuse rather than fall back to the password alone. The Mac itself still works.
+                sendAdminPage(ex, 503, "Couldn't send the sign-in code to your phone (" + e.getMessage() + "). Try again, or sign in on the Mac itself.");
+                return;
+            }
+            String pending = Users.newToken();
+            PENDING_2FA.entrySet().removeIf(en -> System.currentTimeMillis() > (Long) en.getValue()[2]);
+            PENDING_2FA.put(pending, new Object[]{address, c, System.currentTimeMillis() + 5 * 60_000L, 0});
+            ex.getResponseHeaders().add("Set-Cookie", "arcsim_2fa=" + pending + "; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=300"
+                    + (byName(ex) ? "; Secure" : ""));
+            sendCodePage(ex, 200, null);
+            return;
+        }
+        Access.recordSuccess(address);
+        finishAdminLogin(ex, address);
+    }
+
+    /** Two-factor sign-ins that passed the password and wait for the phone code: token -> {address, code, expires, tries}. */
+    private static final Map<String, Object[]> PENDING_2FA = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void finishAdminLogin(HttpExchange ex, String address) throws IOException {
         Access.recordSuccess(address);
         Users.User u = Users.signInAdmin(address, ex.getRequestHeaders().getFirst("User-Agent"));
         u.via = via(ex);
@@ -696,6 +754,15 @@ public final class WebServer {
                 + (byName(ex) ? "; Secure" : ""));
         ex.getResponseHeaders().set("Location", "/");
         ex.sendResponseHeaders(303, -1);
+    }
+
+    private static void sendCodePage(HttpExchange ex, int code, String message) throws IOException {
+        String html = page("/admin", "Two-factor: a 6-digit code was pushed to your phone (ntfy).",
+                "<label for=\"c\">Code:</label><input id=\"c\" name=\"code\" inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\" autocomplete=\"one-time-code\" autofocus required>",
+                "It works for 5 minutes, from this browser only. No notification? Check the ntfy app is subscribed to the topic on the Hosting tab.",
+                message, "Verify");
+        ex.getResponseHeaders().set("X-ArcSim-Login", "1");
+        send(ex, code, "text/html; charset=utf-8", html.getBytes(StandardCharsets.UTF_8), null);
     }
 
     /** The host's sign-in from anywhere: the admin password only. */
@@ -860,6 +927,7 @@ public final class WebServer {
             case "jobs" -> jobs(r);
             case "weather" -> weather(r);
             case "flightlog" -> flightLog(r);
+            case "scorecard" -> scorecard(r);
             case "quick" -> {
                 // The model a browser flies by itself (quick.js): one OpenRocket flight's tables.
                 Map<String, Object> b = r.json();
@@ -1813,6 +1881,16 @@ public final class WebServer {
                 case "cores" -> Jobs.setAtOnce((int) Json.num(b, "n", CpuLimit.webCores()));
                 case "memory" -> Jobs.setMemoryBudgetMb((int) Math.round(Json.num(b, "gb", Jobs.memoryBudgetMb() / 1024.0) * 1024));
                 case "converge" -> com.arc.sim.Resolution.setWebSetting(Json.bool(b, "on", true));
+                case "alerts" -> {
+                    if (Json.bool(b, "newTopic", false)) Alerts.newTopic();
+                    if (Json.bool(b, "clearTopic", false)) Alerts.clearTopic();
+                    if (b.containsKey("twoFactor")) Alerts.setTwoFactor(Json.bool(b, "twoFactor", false));
+                    if (b.containsKey("healthcheckUrl")) Alerts.setHealthcheckUrl(Json.str(b, "healthcheckUrl", ""));
+                    if (Json.bool(b, "test", false)) {
+                        String err = Alerts.sendNow("Arc-Sim test", "Alerts from Arc-Sim reach this phone.", 3, "bell");
+                        if (err != null) throw new HttpError(502, err);
+                    }
+                }
                 case "job" -> {
                     int id = (int) Json.num(b, "id", -1);
                     Map<String, Object> j = Jobs.job(id);
@@ -1860,7 +1938,8 @@ public final class WebServer {
                 "passwordSet", Access.hasPassword(), "cores", CpuLimit.webCores(), "maxCores", CpuLimit.TOTAL,
                 "memoryMb", Jobs.memoryBudgetMb(), "memoryInUseMb", Jobs.memoryInUseMb(), "heapMb", rt.maxMemory() / 1048576,
                 "heapUsedMb", (rt.totalMemory() - rt.freeMemory()) / 1048576, "users", Users.list(), "blocked", Users.blockedIds(),
-                "connected", Users.connectedCount(), "jobs", jobs, "stopWhenConverged", com.arc.sim.Resolution.webSetting());
+                "connected", Users.connectedCount(), "jobs", jobs, "stopWhenConverged", com.arc.sim.Resolution.webSetting(),
+                "alerts", Alerts.json());
     }
 
     /** Launch Day (phone tab): ballast for the target in today's weather, ARC score +/-, go/no-go checks. */
@@ -1926,6 +2005,22 @@ public final class WebServer {
             as.add(Math.round(alt[n - 1] / ArcScore.FT * 10) / 10.0);
         }
         return Json.map("t", ts, "ft", as);
+    }
+
+    /** Launch Day's model scorecard: the host's in the app folder, each web user's in their own folder. */
+    private Object scorecard(Req r) throws Exception {
+        File f = REMOTE.get() ? new File(userRoot(), "scorecard.json") : new File(appDir, "arc-sim-scorecard.json");
+        Scorecard s = new Scorecard(f);
+        return switch (r.part(2)) {
+            case "" -> s.list();
+            case "add" -> s.add(r.json());
+            case "actual" -> s.actual(r.json());
+            case "delete" -> {
+                s.delete(Json.str(r.json(), "id", ""));
+                yield s.list();
+            }
+            default -> throw new HttpError(404, "No scorecard route " + r.part(2));
+        };
     }
 
     private FlightLog readLog(String path) throws IOException {

@@ -31,6 +31,7 @@ public final class EngineRuns {
         Map<String, Object> env = Json.obj(b.get("env"));
         Map<String, Object> t = Json.obj(b.get("targets"));
         LaunchSite site = WebServer.parseSite(env.getOrDefault("site", "MDRA_SOD_FARM"));
+        WindsAloft.ensure(site, null);
         DesignSolver.Bounds bd = WebServer.bounds(b);
         SimRunner runner = new SimRunner(ork);
         DesignSolver.ComponentSelection sel = WebServer.selection(b, runner.getDocument().getRocket());
@@ -58,6 +59,7 @@ public final class EngineRuns {
         Map<String, Object> w = Json.obj(b.get("weather"));
         Map<String, Object> t = Json.obj(b.get("targets"));
         LaunchSite site = WebServer.parseSite(w.getOrDefault("site", "MDRA_SOD_FARM"));
+        WindsAloft.ensure(site, null);
         WeatherClient.Reading reading = new WeatherClient.Reading(Json.str(w, "location", site.label), Json.num(w, "windAvg", 0),
                 Json.num(w, "windGust", Json.num(w, "windAvg", 0)), Json.num(w, "windDir", 0), Json.num(w, "tempC", 15),
                 Json.num(w, "pressureMbar", 1013.25), Json.str(w, "condition", "entered in browser mode"), Instant.now());
@@ -102,6 +104,7 @@ public final class EngineRuns {
         Map<String, Object> w = Json.obj(b.get("weather"));
         Map<String, Object> t = Json.obj(b.get("targets"));
         LaunchSite site = WebServer.parseSite(w.getOrDefault("site", "MDRA_SOD_FARM"));
+        WindsAloft.Profile aloft = WindsAloft.ensure(site, null);
         double avg = Json.num(w, "windAvg", 0), gust = Math.max(avg, Json.num(w, "windGust", avg));
         // Gusts as a turbulence intensity for the multi-level wind model: a gust is about 2.5 sd above the mean.
         double turbIn = Json.num(w, "turbulencePct", Double.NaN);
@@ -117,6 +120,12 @@ public final class EngineRuns {
         String picked = Json.str(b, "path", "");
         String name = (picked.isBlank() ? ork.getName() : new File(picked).getName()).replaceFirst("(?i)\\.ork$", "");
         SimRunner runner = new SimRunner(ork);
+        double eggG = Json.num(b, "eggMassG", Double.NaN);
+        String eggs = null;
+        if (!Double.isNaN(eggG)) {
+            eggs = LaunchDay.setEggMass(runner.getDocument().getRocket(), Math.max(50, Math.min(70, eggG)) / 1000);
+            if (eggs == null) eggs = "none in the file (name a mass component \"Egg\" to set them)";
+        }
         LaunchDay.Result r = LaunchDay.run(runner, env, targets, Double.isNaN(massG) ? Double.NaN : massG / 1000, solve, flights, l);
         Map<String, Object> safety = null;
         try {
@@ -133,7 +142,7 @@ public final class EngineRuns {
                 "hasBallast", r.hasBallast, "ballastFileG", r.ballastFileKg * 1000, "ballastMatchedG", r.ballastMatchedKg * 1000,
                 "ballastSolvedG", r.ballastSolvedKg * 1000, "solved", r.solved, "cannotReach", r.cannotReach,
                 "asWeighed", WebServer.predictionJson(r.asWeighed), "withBallast", r.withBallast == null ? null : WebServer.predictionJson(r.withBallast),
-                "checks", checks, "flights", flights,
+                "checks", checks, "flights", flights, "eggs", eggs, "windsAloft", aloft == null ? null : aloft.describe(),
                 "calibration", runner.calibration() == null || runner.calibration().isIdentity() ? null : runner.calibration().describe(),
                 "safety", safety);
     }

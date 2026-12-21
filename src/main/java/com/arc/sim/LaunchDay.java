@@ -27,7 +27,6 @@ public final class LaunchDay {
     /** Faster than this at ejection risks zippering the body tube or breaking the shock cord. */
     public static final double MAX_DEPLOY_MS = 12.0;
 
-    private static final int SOLVE_FLIGHTS = 4;
     private static final double MAX_ADD_KG = 0.5;
 
     private LaunchDay() {
@@ -61,6 +60,22 @@ public final class LaunchDay {
     }
 
     /**
+     * Sets every egg mass component (a MassComponent named "egg...", "Egg 1", "2 eggs") to {@code kgEach} per egg.
+     * Returns a short description, or null if the file has no eggs.
+     */
+    public static String setEggMass(info.openrocket.core.rocketcomponent.Rocket rocket, double kgEach) {
+        int eggs = 0;
+        for (info.openrocket.core.rocketcomponent.RocketComponent c : rocket) {
+            if (c instanceof MassComponent mc && mc.getName() != null && mc.getName().toLowerCase(java.util.Locale.ROOT).contains("egg")) {
+                int n = mc.getName().matches("(?i).*\\b(2|two)\\b.*eggs?.*") ? 2 : 1;
+                mc.setComponentMass(n * kgEach);
+                eggs += n;
+            }
+        }
+        return eggs == 0 ? null : String.format(java.util.Locale.ROOT, "%d at %.1f g each (%.0f g)", eggs, kgEach * 1000, eggs * kgEach * 1000);
+    }
+
+    /**
      * @param measuredMassKg the rocket weighed ready to fly (motor in, eggs in), or NaN to trust the file
      * @param flights        flights per spread (12 is a good phone-friendly default)
      */
@@ -72,7 +87,7 @@ public final class LaunchDay {
         res.hasBallast = ballast != null;
         res.ballastFileKg = ballast == null ? 0 : ballast.getCurrentTotalKg();
         long base = 7919L;
-        int total = flights * 2 + (solveBallast ? 12 * SOLVE_FLIGHTS : 0) + 1;
+        int total = flights * 2 + (solveBallast ? 12 * flights : 0) + 1;
         int[] done = {0};
         Runnable tick = () -> {
             done[0]++;
@@ -109,19 +124,19 @@ public final class LaunchDay {
         if (solveBallast && ballast != null && !Thread.currentThread().isInterrupted()) {
             double targetM = t.targetFt() * ArcScore.FT;
             double lo = 0, hi = res.ballastMatchedKg + MAX_ADD_KG;
-            double aLo = meanApogee(runner, ballast, lo, env, base, tick);
+            double aLo = meanApogee(runner, ballast, lo, env, base, flights, tick);
             if (aLo < targetM) {
                 res.cannotReach = true;
                 res.ballastSolvedKg = 0;
             } else {
-                double aHi = meanApogee(runner, ballast, hi, env, base, tick);
+                double aHi = meanApogee(runner, ballast, hi, env, base, flights, tick);
                 if (aHi > targetM) {
                     res.cannotReach = true;
                     res.ballastSolvedKg = hi;
                 } else {
                     for (int i = 0; i < 10 && hi - lo > 0.0005 && !Thread.currentThread().isInterrupted(); i++) {
                         double mid = (lo + hi) / 2;
-                        if (meanApogee(runner, ballast, mid, env, base, tick) > targetM) lo = mid;
+                        if (meanApogee(runner, ballast, mid, env, base, flights, tick) > targetM) lo = mid;
                         else hi = mid;
                     }
                     res.ballastSolvedKg = (lo + hi) / 2;
@@ -138,13 +153,17 @@ public final class LaunchDay {
         return res;
     }
 
+    /**
+     * Mean apogee over the same wind draws and seeds the prediction then flies, so the solved ballast puts the
+     * prediction's mean on the target. (A smaller set drifted: ejection timing scatter makes apogee skew low.)
+     */
     private static double meanApogee(SimRunner runner, RocketComponents.BallastControl ballast, double kg, EnvironmentPoint env,
-                                     long base, Runnable tick) {
+                                     long base, int flights, Runnable tick) {
         ballast.setTotalKg(kg);
-        double[] scales = ArcScore.windScales(SOLVE_FLIGHTS, base);
+        double[] scales = ArcScore.windScales(flights, base);
         double sum = 0;
         int n = 0;
-        for (int i = 0; i < SOLVE_FLIGHTS; i++) {
+        for (int i = 0; i < flights; i++) {
             SimRunner.FlightResult r = runner.run(ArcScore.scaled(env, scales[i]), base + 1000L * (i + 1));
             tick.run();
             if (r.ok) {

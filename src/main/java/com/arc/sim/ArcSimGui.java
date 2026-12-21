@@ -800,6 +800,7 @@ public class ArcSimGui extends JFrame {
             Thread t = new Thread(() -> {
                 try {
                     WeatherClient.Reading r = weatherClient.getCurrent(site.latitudeDeg, site.longitudeDeg);
+                    WindsAloft.ensure(site, null);
                     SwingUtilities.invokeLater(() -> {
                         applyReading.accept(r);
                         long cooldownMin = weatherClient.msUntilNextAllowedFetch() / 60000;
@@ -852,6 +853,7 @@ public class ArcSimGui extends JFrame {
             Thread t = new Thread(() -> {
                 try {
                     WeatherClient.Reading r = weatherClient.getForecast(site.latitudeDeg, site.longitudeDeg, date, hour);
+                    WindsAloft.ensure(site, date.atTime(hour, 0));
                     SwingUtilities.invokeLater(() -> {
                         applyReading.accept(r);
                         fetchForecastButton.setEnabled(true);
@@ -2189,6 +2191,18 @@ public class ArcSimGui extends JFrame {
             AppConfig.get().setField(Variation.MOTOR_TEMPERATURE, String.valueOf(tempItem.isSelected()));
             AppConfig.get().save();
         });
+        JCheckBoxMenuItem aloftItem = new JCheckBoxMenuItem("Use Forecast Winds Aloft", WindsAloft.enabled());
+        aloftItem.setToolTipText("When weather is fetched, flights use Open-Meteo's forecast wind at 10-180 m and the 1000-800 hPa levels, scaled to the surface wind, instead of a power law above 10 m.");
+        aloftItem.addActionListener(e -> {
+            AppConfig.get().setField(WindsAloft.SETTING, String.valueOf(aloftItem.isSelected()));
+            AppConfig.get().save();
+        });
+        JCheckBoxMenuItem chuteItem = new JCheckBoxMenuItem("Model Parachute Opening", ChuteOpening.enabled());
+        chuteItem.setToolTipText("Motor-delay scatter (NFPA 1125 tolerance as 3 sd) and canopy fill time (Knacke, n = 8) in every flight.");
+        chuteItem.addActionListener(e -> {
+            AppConfig.get().setField(ChuteOpening.SETTING, String.valueOf(chuteItem.isSelected()));
+            AppConfig.get().save();
+        });
         JMenuItem exitItem = new JMenuItem("Exit");
         exitItem.addActionListener(e -> quit());
         JMenuItem hostingItem = new JMenuItem("Hosting...");
@@ -2196,6 +2210,8 @@ public class ArcSimGui extends JFrame {
         hostingItem.addActionListener(e -> showHostingTab());
         fileMenu.add(prefsItem);
         fileMenu.add(tempItem);
+        fileMenu.add(aloftItem);
+        fileMenu.add(chuteItem);
         fileMenu.add(webItem);
         fileMenu.add(hostingItem);
         fileMenu.add(shareItem);
