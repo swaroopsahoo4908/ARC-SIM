@@ -62,11 +62,10 @@ public final class HostingPanel extends JPanel {
         double maxGb = Math.max(1, Runtime.getRuntime().maxMemory() / 1024.0 / 1024 / 1024);
         memory = new JSpinner(new SpinnerNumberModel(Math.round(Jobs.memoryBudgetMb() / 1024.0 * 2) / 2.0, 0.5, 64.0, 0.5));
 
-        JPanel top = new JPanel(new GridLayout(1, 4, 8, 0));
+        JPanel top = new JPanel(new GridLayout(1, 3, 8, 0));
         top.add(addressBox());
         top.add(limitsBox(maxGb));
         top.add(backgroundBox());
-        top.add(alertsBox());
         add(top, BorderLayout.NORTH);
 
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, usersBox(), jobsBox());
@@ -273,68 +272,6 @@ public final class HostingPanel extends JPanel {
         return p;
     }
 
-    private final JTextField ntfyTopic = new JTextField(16);
-    private final JTextField hcUrl = new JTextField(16);
-    private final JLabel alertStatus = new JLabel(" ");
-
-    /** ntfy pushes to the phone (link down/up, hosting on/off) and the healthchecks.io check that notices a dead Mac. */
-    private JComponent alertsBox() {
-        JPanel p = titled("Phone Alerts");
-        ntfyTopic.setEditable(false);
-        JButton newTopic = new JButton("New Topic");
-        newTopic.addActionListener(e -> {
-            if (com.arc.sim.web.Alerts.topic() != null && JOptionPane.showConfirmDialog(this,
-                    "Make a new topic? The phone has to subscribe to the new one, and the old one stops getting alerts.", "New Topic",
-                    JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
-            com.arc.sim.web.Alerts.newTopic();
-            refreshAlerts();
-        });
-        JButton test = new JButton("Send Test");
-        test.addActionListener(e -> new Thread(() -> {
-            String err = com.arc.sim.web.Alerts.sendNow("Arc-Sim test", "Alerts from Arc-Sim reach this phone.", 3, "bell");
-            SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, err == null ? "Sent. It should be on your phone now." : err,
-                    "Send Test", err == null ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE));
-        }, "ntfy-test").start());
-        JButton save = new JButton("Save");
-        save.addActionListener(e -> {
-            try {
-                com.arc.sim.web.Alerts.setHealthcheckUrl(hcUrl.getText());
-            } catch (IllegalArgumentException ex) {
-                JOptionPane.showMessageDialog(this, ex.getMessage(), "healthchecks.io", JOptionPane.WARNING_MESSAGE);
-            }
-        });
-        JPanel r1 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        r1.add(new JLabel("ntfy topic:"));
-        r1.add(ntfyTopic);
-        JPanel r2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        r2.add(newTopic);
-        r2.add(test);
-        JPanel r3 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        r3.add(new JLabel("healthchecks.io ping URL:"));
-        r3.add(hcUrl);
-        r3.add(save);
-        p.add(r1);
-        p.add(r2);
-        p.add(row(note("<html>Install the ntfy app on your phone and subscribe to this topic (server ntfy.sh). Anyone who knows "
-                + "the name can read it, so keep it to yourself.</html>")));
-        p.add(r3);
-        p.add(row(note("<html>Arc-Sim checks the public link each minute and pings this URL while it answers. On healthchecks.io make "
-                + "a check (period 1 min, grace 5 min) with the ntfy integration on this topic, so a Mac that is off or asleep still "
-                + "reaches your phone.</html>")));
-        p.add(row(alertStatus));
-        return p;
-    }
-
-    private void refreshAlerts() {
-        String t = com.arc.sim.web.Alerts.topic();
-        ntfyTopic.setText(t == null ? "(none yet: press New Topic)" : t);
-        if (!hcUrl.isFocusOwner()) {
-            String u = com.arc.sim.web.Alerts.healthcheckUrl();
-            hcUrl.setText(u == null ? "" : u);
-        }
-        alertStatus.setText(com.arc.sim.web.Alerts.status());
-    }
-
     private void updateMemoryNote() {
         double heapGb = Runtime.getRuntime().maxMemory() / 1024.0 / 1024 / 1024;
         double want = ((Number) memory.getValue()).doubleValue();
@@ -479,7 +416,6 @@ public final class HostingPanel extends JPanel {
     void refresh() {
         updating = true;
         try {
-            refreshAlerts();
             boolean on = Hosting.isOn();
             String err = Hosting.lastError();
             boolean cf = Hosting.provider() != Hosting.Provider.NGROK;

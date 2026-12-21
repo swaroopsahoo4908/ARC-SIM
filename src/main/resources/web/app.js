@@ -2270,21 +2270,6 @@ function hostingTab() {
   const converge = W.cb('Web runs stop when converged', true, { tip: 'Finite volume runs from the web stop once Cd is projected within 0.5% of its final value.' });
   converge.addEventListener('toggle', () => post('converge', { on: converge.checked }));
   const convergeNote = W.hint('Finite volume runs from the web stop once Cd is projected within 0.5% of its final value (continuity residual below 1e-4) instead of running to the full criterion. Runs in the window always go to the full criterion.');
-  // Phone alerts: ntfy pushes (link down/up) and the healthchecks.io check that notices a dead Mac.
-  const ntfyTopic = W.tf(0, '', { grow: true }); ntfyTopic.readOnly = true;
-  const hcUrl = W.tf(0, '', { grow: true }); hcUrl.placeholder = 'https://hc-ping.com/...';
-  const alertStatus = W.hint('');
-  const alertsBox = el('div', { class: 'pad6 col' },
-    el('div', { class: 'flow' }, 'ntfy topic:', ntfyTopic),
-    el('div', { class: 'flow' }, W.button('New Topic', async () => {
-      if (H && H.alerts && H.alerts.topic && (await D.confirm('New topic', 'Make a new topic? The phone has to subscribe to the new one, and the old one stops getting alerts.', ['Cancel', 'New Topic'])) !== 1) return;
-      post('alerts', { newTopic: true });
-    }), W.button('Send Test', async () => { try { await api('/api/hosting/alerts', { body: { test: true } }); D.message('Sent', 'A test alert went to the topic. It should be on your phone now.', 'info'); } catch { /* shown */ } }),
-    W.button('Copy', () => { if (ntfyTopic.value) navigator.clipboard.writeText(ntfyTopic.value).catch(() => {}); })),
-    W.hint('On your phone: install the ntfy app, tap +, and subscribe to this topic (server ntfy.sh). Anyone who knows the name can read it, so keep it to yourself.'),
-    el('div', { class: 'flow' }, 'healthchecks.io ping URL:', hcUrl, W.button('Save', () => post('alerts', { healthcheckUrl: hcUrl.value }))),
-    W.hint('Arc-Sim checks the public link each minute and pings this URL while it answers. On healthchecks.io: make a check (period 1 min, grace 5 min) and add the ntfy integration with this topic, so a Mac that is off or asleep still reaches your phone.'),
-    alertStatus);
   const usersTitle = el('div', { class: 'tblhead' }, 'Users');
   const users = W.table([{ name: 'User ID', w: 130 }, { name: 'Status', w: 80 }, { name: 'Looking at', w: 170 }, { name: 'Address', w: 120 }, { name: 'Via', w: 90 }, { name: 'Signed in', w: 80 }, { name: 'Last seen', w: 80 }, { name: 'Browsers', w: 60 }, { name: 'Jobs' }], { sortable: false });
   const jobsTitle = el('div', { class: 'tblhead' }, 'Web jobs');
@@ -2317,11 +2302,6 @@ function hostingTab() {
     cores.setEnabled(true); cores.value = h.cores; coresOf.textContent = `of ${h.maxCores}`;
     mem.value = Math.round(h.memoryMb / 512) / 2;
     converge.checked = h.stopWhenConverged !== false;
-    if (h.alerts) {
-      ntfyTopic.value = h.alerts.topic || '(none yet: press New Topic)';
-      if (document.activeElement !== hcUrl) hcUrl.value = h.alerts.healthcheckUrl || '';
-      alertStatus.textContent = h.alerts.status || '';
-    }
     memNote.innerHTML = `Java can use ${(h.heapMb / 1024).toFixed(1)} GB in all (${(h.heapUsedMb / 1024).toFixed(1)} GB in use). Web jobs together use at most this many threads, so this many cores at full load. Jobs wait in the queue (highest priority first) until cores and memory free up; each user may have 3 going.`;
     const jobsOf = (id) => { let r = 0, q = 0; for (const j of h.jobs) if (String(j.owner).toLowerCase() === String(id).toLowerCase()) { if (j.state === 'running') r++; else if (j.state === 'queued') q++; } return r + q === 0 ? '' : r === 0 ? `${q} queued` : `${r} running${q ? `, ${q} queued` : ''}`; };
     users.setRows(h.users.map((u) => ({ key: u.id, item: u, cells: [u.id + (u.admin ? ' (host)' : ''), u.connected ? 'Connected' : 'Away', u.tab || '', u.address || '', u.via || (u.admin ? '' : 'this Mac'), time(u.signedIn), ago(u.lastSeen), u.sessions, jobsOf(u.id)] })));
@@ -2335,8 +2315,7 @@ function hostingTab() {
   }
   const top = el('div', { class: 'hostgrid' },
     W.titled('Public Address', el('div', { class: 'pad6 col' }, status, link, link2, el('div', { class: 'flow' }, startStop, copy, openB, restart), addrNote)),
-    W.titled('Web Limits', el('div', { class: 'pad6 col' }, el('div', { class: 'flow' }, 'CPU cores for the web:', cores, coresOf), el('div', { class: 'flow' }, 'Memory for the web (GB):', mem), memNote, converge, convergeNote)),
-    W.titled('Phone Alerts', alertsBox));
+    W.titled('Web Limits', el('div', { class: 'pad6 col' }, el('div', { class: 'flow' }, 'CPU cores for the web:', cores, coresOf), el('div', { class: 'flow' }, 'Memory for the web (GB):', mem), memNote, converge, convergeNote)));
   const box = el('div', { class: 'pad fill col hosting' }, top,
     W.split(el('div', { class: 'fill col' }, usersTitle, users, ub), el('div', { class: 'fill col' }, jobsTitle, jobs, jb), { weight: 0.4, key: 'hosting' }));
   const poll = () => { if (box.isConnected && box.offsetParent) api('/api/hosting', { quiet: true }).then(render).catch(() => {}); };
