@@ -1,0 +1,48 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  Written by ARC-SIM CFD (OpenFOAM dictionary format)
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volScalarField;
+    location    "0";
+    object      nuTilda;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+dimensions      [0 2 -1 0 0 0 0];
+internalField   uniform 4.3977313e-05;
+boundaryField
+{
+    inlet
+    {
+        type            fixedValue;
+        value           uniform 4.3977313e-05;
+    }
+    outlet
+    {
+        type            inletOutlet;
+        inletValue      uniform 4.3977313e-05;
+        value           uniform 4.3977313e-05;
+    }
+    top
+    {
+        type            slip;
+    }
+    rocket
+    {
+        type            fixedValue;
+        value           uniform 0;
+    }
+    front
+    {
+        type            wedge;
+    }
+    back
+    {
+        type            wedge;
+    }
+}
+
+// ************************************************************************* //

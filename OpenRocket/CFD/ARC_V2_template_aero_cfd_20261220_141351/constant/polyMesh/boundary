@@ -1,0 +1,53 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  Written by ARC-SIM CFD (OpenFOAM dictionary format)
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       polyBoundaryMesh;
+    location    "constant/polyMesh";
+    object      boundary;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+6
+(
+    inlet
+    {
+        type            patch;
+        nFaces          104;
+        startFace       73315;
+    }
+    outlet
+    {
+        type            patch;
+        nFaces          104;
+        startFace       73419;
+    }
+    top
+    {
+        type            patch;
+        nFaces          413;
+        startFace       73523;
+    }
+    rocket
+    {
+        type            wall;
+        inGroups        List<word> 1(wall);
+        nFaces          275;
+        startFace       73936;
+    }
+    front
+    {
+        type            wedge;
+        nFaces          36928;
+        startFace       74211;
+    }
+    back
+    {
+        type            wedge;
+        nFaces          36928;
+        startFace       111139;
+    }
+)
