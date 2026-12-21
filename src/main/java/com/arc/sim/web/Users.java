@@ -55,13 +55,6 @@ public final class Users {
     /** Session tokens the host ended, so that browser's next visit says why. */
     private static final Map<String, String> kickedTokens = new ConcurrentHashMap<>();
     private static final SecureRandom RNG = new SecureRandom();
-
-    /** A random URL-safe token (256 bits). */
-    static String newToken() {
-        byte[] b = new byte[32];
-        RNG.nextBytes(b);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(b);
-    }
     private static final List<Runnable> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     /** What to stop when someone is kicked: their jobs, pages and open rockets. */
     static volatile java.util.function.Consumer<String> onKick = id -> { };

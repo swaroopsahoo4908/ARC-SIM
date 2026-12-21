@@ -2270,10 +2270,8 @@ function hostingTab() {
   const converge = W.cb('Web runs stop when converged', true, { tip: 'Finite volume runs from the web stop once Cd is projected within 0.5% of its final value.' });
   converge.addEventListener('toggle', () => post('converge', { on: converge.checked }));
   const convergeNote = W.hint('Finite volume runs from the web stop once Cd is projected within 0.5% of its final value (continuity residual below 1e-4) instead of running to the full criterion. Runs in the window always go to the full criterion.');
-  // Phone alerts: ntfy pushes (sign-in codes, link down/up) and the healthchecks.io check that notices a dead Mac.
+  // Phone alerts: ntfy pushes (link down/up) and the healthchecks.io check that notices a dead Mac.
   const ntfyTopic = W.tf(0, '', { grow: true }); ntfyTopic.readOnly = true;
-  const twoFa = W.cb('Two-factor /admin: a code to my phone after the password', false, { tip: 'After the admin password, /admin asks for a 6-digit code pushed to the ntfy topic. The Mac itself never asks.' });
-  twoFa.addEventListener('toggle', () => post('alerts', { twoFactor: twoFa.checked }));
   const hcUrl = W.tf(0, '', { grow: true }); hcUrl.placeholder = 'https://hc-ping.com/...';
   const alertStatus = W.hint('');
   const alertsBox = el('div', { class: 'pad6 col' },
@@ -2284,7 +2282,6 @@ function hostingTab() {
     }), W.button('Send Test', async () => { try { await api('/api/hosting/alerts', { body: { test: true } }); D.message('Sent', 'A test alert went to the topic. It should be on your phone now.', 'info'); } catch { /* shown */ } }),
     W.button('Copy', () => { if (ntfyTopic.value) navigator.clipboard.writeText(ntfyTopic.value).catch(() => {}); })),
     W.hint('On your phone: install the ntfy app, tap +, and subscribe to this topic (server ntfy.sh). Anyone who knows the name can read it, so keep it to yourself.'),
-    twoFa,
     el('div', { class: 'flow' }, 'healthchecks.io ping URL:', hcUrl, W.button('Save', () => post('alerts', { healthcheckUrl: hcUrl.value }))),
     W.hint('Arc-Sim checks the public link each minute and pings this URL while it answers. On healthchecks.io: make a check (period 1 min, grace 5 min) and add the ntfy integration with this topic, so a Mac that is off or asleep still reaches your phone.'),
     alertStatus);
@@ -2322,7 +2319,6 @@ function hostingTab() {
     converge.checked = h.stopWhenConverged !== false;
     if (h.alerts) {
       ntfyTopic.value = h.alerts.topic || '(none yet: press New Topic)';
-      twoFa.checked = !!h.alerts.twoFactor; twoFa.setEnabled(!!h.alerts.topic);
       if (document.activeElement !== hcUrl) hcUrl.value = h.alerts.healthcheckUrl || '';
       alertStatus.textContent = h.alerts.status || '';
     }

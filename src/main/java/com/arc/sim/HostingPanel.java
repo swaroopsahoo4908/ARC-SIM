@@ -274,11 +274,10 @@ public final class HostingPanel extends JPanel {
     }
 
     private final JTextField ntfyTopic = new JTextField(16);
-    private final JCheckBox twoFactor = new JCheckBox("Two-factor /admin (code to my phone)");
     private final JTextField hcUrl = new JTextField(16);
     private final JLabel alertStatus = new JLabel(" ");
 
-    /** ntfy pushes to the phone (sign-in codes, link down/up) and the healthchecks.io check that notices a dead Mac. */
+    /** ntfy pushes to the phone (link down/up, hosting on/off) and the healthchecks.io check that notices a dead Mac. */
     private JComponent alertsBox() {
         JPanel p = titled("Phone Alerts");
         ntfyTopic.setEditable(false);
@@ -296,15 +295,6 @@ public final class HostingPanel extends JPanel {
             SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, err == null ? "Sent. It should be on your phone now." : err,
                     "Send Test", err == null ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE));
         }, "ntfy-test").start());
-        twoFactor.setToolTipText("After the admin password, /admin asks for a 6-digit code pushed to the ntfy topic. The Mac itself never asks.");
-        twoFactor.addActionListener(e -> {
-            try {
-                com.arc.sim.web.Alerts.setTwoFactor(twoFactor.isSelected());
-            } catch (IllegalStateException ex) {
-                twoFactor.setSelected(false);
-                JOptionPane.showMessageDialog(this, ex.getMessage(), "Two-factor", JOptionPane.WARNING_MESSAGE);
-            }
-        });
         JButton save = new JButton("Save");
         save.addActionListener(e -> {
             try {
@@ -327,7 +317,6 @@ public final class HostingPanel extends JPanel {
         p.add(r2);
         p.add(row(note("<html>Install the ntfy app on your phone and subscribe to this topic (server ntfy.sh). Anyone who knows "
                 + "the name can read it, so keep it to yourself.</html>")));
-        p.add(row(twoFactor));
         p.add(r3);
         p.add(row(note("<html>Arc-Sim checks the public link each minute and pings this URL while it answers. On healthchecks.io make "
                 + "a check (period 1 min, grace 5 min) with the ntfy integration on this topic, so a Mac that is off or asleep still "
@@ -339,8 +328,6 @@ public final class HostingPanel extends JPanel {
     private void refreshAlerts() {
         String t = com.arc.sim.web.Alerts.topic();
         ntfyTopic.setText(t == null ? "(none yet: press New Topic)" : t);
-        twoFactor.setEnabled(t != null);
-        twoFactor.setSelected(com.arc.sim.web.Alerts.twoFactor());
         if (!hcUrl.isFocusOwner()) {
             String u = com.arc.sim.web.Alerts.healthcheckUrl();
             hcUrl.setText(u == null ? "" : u);

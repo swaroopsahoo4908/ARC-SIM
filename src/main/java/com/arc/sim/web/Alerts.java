@@ -17,7 +17,6 @@ import java.util.Map;
  * Pushes to Sky's phone through ntfy (the ntfy app subscribed to a secret topic), and keeps a healthchecks.io check fed
  * so an outage is reported even when this Mac can't say anything (asleep, off, no internet).
  * <ul>
- * <li>Admin sign-in codes for two-factor /admin.</li>
  * <li>Offline alerts: once a minute the public link(s) are fetched from outside through the tunnel; all up pings the
  * healthchecks URL, any down twice in a row pings its /fail and pushes "down" (and "back up" later). If pings stop
  * altogether, healthchecks.io raises the alarm itself through its own ntfy integration.</li>
@@ -31,7 +30,6 @@ public final class Alerts {
     private static final String TOPIC = "alerts.ntfyTopic";
     private static final String HC_URL = "alerts.healthcheckUrl";
     private static final String SERVER = "alerts.ntfyServer";
-    public static final String TWO_FACTOR = "web.admin2fa";
 
     private static final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.NORMAL).build();
@@ -66,8 +64,6 @@ public final class Alerts {
 
     public static void clearTopic() {
         Secrets.set(TOPIC, null);
-        AppConfig.get().setField(TWO_FACTOR, "false");
-        AppConfig.get().save();
     }
 
     public static String healthcheckUrl() {
@@ -81,17 +77,6 @@ public final class Alerts {
             throw new IllegalArgumentException("That doesn't look like a ping URL (e.g. https://hc-ping.com/1f2e...).");
         }
         Secrets.set(HC_URL, url.isEmpty() ? null : url);
-    }
-
-    /** Two-factor /admin: on only with a topic to send codes to. */
-    public static boolean twoFactor() {
-        return topic() != null && Boolean.parseBoolean(AppConfig.get().getField(TWO_FACTOR, "false"));
-    }
-
-    public static void setTwoFactor(boolean on) {
-        if (on && topic() == null) throw new IllegalStateException("Make an ntfy topic and subscribe to it on your phone first.");
-        AppConfig.get().setField(TWO_FACTOR, String.valueOf(on));
-        AppConfig.get().save();
     }
 
     /** Sends now; returns null when ntfy took it, else what went wrong. */
@@ -123,17 +108,6 @@ public final class Alerts {
 
     private static String ascii(String s) {
         return s.replaceAll("[^\\x20-\\x7e]", "-");
-    }
-
-    // ------------------------------------------------------------------ two-factor codes
-
-    /** A 6-digit code for an admin sign-in from {@code address}; pushed to the phone. Returns the code, or throws. */
-    static String sendCode(String address, String via) {
-        String code = String.format("%06d", rnd.nextInt(1_000_000));
-        String err = sendNow("Arc-Sim admin code " + code, "Code " + code + " signs in on /admin" + (via != null ? " (" + via + ")" : "")
-                + " from " + address + ". It works for 5 minutes. If this wasn't you, someone has the admin password: change it.", 5, "key");
-        if (err != null) throw new IllegalStateException(err);
-        return code;
     }
 
     // ------------------------------------------------------------------ offline alerts
@@ -242,6 +216,6 @@ public final class Alerts {
     public static Map<String, Object> json() {
         String t = topic();
         return com.arc.sim.lib.Json.map("topic", t, "server", server(), "subscribe", t == null ? null : server() + "/" + t,
-                "twoFactor", twoFactor(), "healthcheckUrl", healthcheckUrl(), "status", status);
+                "healthcheckUrl", healthcheckUrl(), "status", status);
     }
 }
