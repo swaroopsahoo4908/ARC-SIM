@@ -64,7 +64,7 @@ public final class LaunchPanel extends JPanel {
     private final JSpinner temperature = spinner(15, -20, 45, 1);
     private final JSpinner pressure = spinner(1013, 800, 1100, 1);
     private final JSpinner rodAngle = spinner(0, 0, 20, 1);
-    private final JComboBox<String> site = new JComboBox<>(new String[]{"MDRA (Maryland)", "Lancaster (Pennsylvania)"});
+    private final com.arc.sim.LaunchSiteBox site = new com.arc.sim.LaunchSiteBox();
     private final JSpinner interval = spinner(0.25, 0.1, 5, 0.05);
     private final JSpinner speedStep = spinner(8, 0, 50, 1);
     private final JComboBox<CfdStudy.Density> density = new JComboBox<>(CfdStudy.Density.values());
@@ -283,7 +283,7 @@ public final class LaunchPanel extends JPanel {
     // ------------------------------------------------------------------------------------------------ run
 
     private EnvironmentPoint environment() {
-        LaunchSite s = site.getSelectedIndex() == 1 ? LaunchSite.SPAAR_LANCASTER : LaunchSite.MDRA_SOD_FARM;
+        LaunchSite s = site.site();
         double w = num(wind);
         return new EnvironmentPoint(w, num(gust), w > 0 ? num(gust) / Math.max(w, 0.1) : 0, 0, num(temperature),
                 num(pressure), num(rodAngle), s);

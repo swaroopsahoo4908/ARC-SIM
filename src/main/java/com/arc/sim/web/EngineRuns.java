@@ -30,8 +30,8 @@ public final class EngineRuns {
     public static Map<String, Object> design(File ork, Map<String, Object> b, File out, ProgressListener l, Ctx c) throws Exception {
         Map<String, Object> env = Json.obj(b.get("env"));
         Map<String, Object> t = Json.obj(b.get("targets"));
-        LaunchSite site = WebServer.parseSite(env.getOrDefault("site", "MDRA_SOD_FARM"));
-        WindsAloft.ensure(site, null);
+        LaunchSite site = WebServer.parseSite(env.getOrDefault("site", LaunchSite.DEFAULT.id));
+        if (!Json.bool(b, "lateMarch", false)) WindsAloft.ensure(site, null);
         DesignSolver.Bounds bd = WebServer.bounds(b);
         SimRunner runner = new SimRunner(ork);
         DesignSolver.ComponentSelection sel = WebServer.selection(b, runner.getDocument().getRocket());
@@ -58,8 +58,8 @@ public final class EngineRuns {
     public static Weather weather(File ork, Map<String, Object> b, File out, ProgressListener l, Ctx c, boolean withReport) throws Exception {
         Map<String, Object> w = Json.obj(b.get("weather"));
         Map<String, Object> t = Json.obj(b.get("targets"));
-        LaunchSite site = WebServer.parseSite(w.getOrDefault("site", "MDRA_SOD_FARM"));
-        WindsAloft.ensure(site, null);
+        LaunchSite site = WebServer.parseSite(w.getOrDefault("site", LaunchSite.DEFAULT.id));
+        if (!Json.bool(b, "lateMarch", false)) WindsAloft.ensure(site, null);
         WeatherClient.Reading reading = new WeatherClient.Reading(Json.str(w, "location", site.label), Json.num(w, "windAvg", 0),
                 Json.num(w, "windGust", Json.num(w, "windAvg", 0)), Json.num(w, "windDir", 0), Json.num(w, "tempC", 15),
                 Json.num(w, "pressureMbar", 1013.25), Json.str(w, "condition", "entered in browser mode"), Instant.now());
@@ -103,7 +103,7 @@ public final class EngineRuns {
     public static Map<String, Object> launchDay(File ork, Map<String, Object> b, ProgressListener l) throws Exception {
         Map<String, Object> w = Json.obj(b.get("weather"));
         Map<String, Object> t = Json.obj(b.get("targets"));
-        LaunchSite site = WebServer.parseSite(w.getOrDefault("site", "MDRA_SOD_FARM"));
+        LaunchSite site = WebServer.parseSite(w.getOrDefault("site", LaunchSite.DEFAULT.id));
         WindsAloft.Profile aloft = WindsAloft.ensure(site, null);
         double avg = Json.num(w, "windAvg", 0), gust = Math.max(avg, Json.num(w, "windGust", avg));
         // Gusts as a turbulence intensity for the multi-level wind model: a gust is about 2.5 sd above the mean.

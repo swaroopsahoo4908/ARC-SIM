@@ -904,13 +904,16 @@ public final class WebServer {
 
     private Object info() {
         List<Object> sites = new ArrayList<>();
-        sites.add(site("MDRA_SOD_FARM", LaunchSite.MDRA_SOD_FARM));
-        sites.add(site("SPAAR_LANCASTER", LaunchSite.SPAAR_LANCASTER));
+        for (LaunchSite s : LaunchSite.all()) sites.add(site(s.id, s));
+        LateMarch.Afternoon lm = LateMarch.typical();
         boolean remote = REMOTE.get();
         return Json.map("app", "Arc-Sim", "version", ArcSimGui.APP_VERSION, "appDir", remote ? "(host computer)" : appDir.getAbsolutePath(),
                 "libraryFile", remote ? "arc-sim-library.json" : Library.get().file().getAbsolutePath(), "motorCount", MotorLibrary.motorCount(),
                 "motorFolder", remote ? "motors" : MotorLibrary.motorDir().getAbsolutePath(), "localMotors", MotorLibrary.localReport(),
-                "weatherKeySet", !AppConfig.get().weatherApiKey.isBlank(), "sites", sites,
+                "weatherKeySet", !AppConfig.get().weatherApiKey.isBlank(), "sites", sites, "sitesNote", LaunchSite.NAR_NOTE,
+                "lateMarch", Json.map("label", LateMarch.LABEL, "windAvg", lm.windMs(), "windGust", lm.gustMs(), "windStdDev", Math.round(lm.windSdMs() * 100) / 100.0,
+                        "turbulencePct", Math.round(lm.turbulence() * 1000) / 10.0, "windDir", lm.fromDeg(), "tempC", lm.tempC(), "pressureMbar", lm.pressureMbar(),
+                        "location", LateMarch.LABEL, "condition", LateMarch.reading().conditionText),
                 "busy", Jobs.busy(), "meshUsesCad", MeshSource.useCad(), "shared", lan, "publicUrl", Tunnel.url() != null ? Tunnel.url() : Ngrok.url() != null ? Ngrok.url() : Funnel.url(), "remote", remote,
                 "passwordSet", Access.hasPassword(), "user", user(), "userFolder", remote && user() != null ? "OpenRocket/Web Users/" + user() : null,
                 "admin", USER.get() != null && USER.get().admin, "host", !remote,
@@ -1433,7 +1436,7 @@ public final class WebServer {
         SimRunner runner = new SimRunner(work);
         if (Json.bool(b, "calibrated", true) && s.file != null) runner.setCalibration(FlightCal.find(s.file));
         Map<String, Object> env = Json.obj(b.get("env"));
-        LaunchSite site = parseSite(env.getOrDefault("site", "MDRA_SOD_FARM"));
+        LaunchSite site = parseSite(env.getOrDefault("site", LaunchSite.DEFAULT.id));
         EnvironmentPoint p = new EnvironmentPoint(Json.num(env, "windAvg", 0), Json.num(env, "windStdDev", 0),
                 Json.num(env, "turbulencePct", 0) / 100.0, Json.num(env, "windDir", 0), Json.num(env, "tempC", 15),
                 Json.num(env, "pressureMbar", 1013.25), Json.num(env, "rodAngle", 0), site);
@@ -1745,6 +1748,7 @@ public final class WebServer {
         bd.maxHoleRadiusM = Json.num(m, "maxHoleRadiusIn", bd.maxHoleRadiusM / 0.0254) * 0.0254;
         bd.maxOuterIters = (int) Json.num(m, "maxPasses", bd.maxOuterIters);
         bd.varyBuild = Json.bool(b, "varyBuild", true);
+        bd.lateMarch = Json.bool(b, "lateMarch", false);
         return bd;
     }
 
@@ -1782,7 +1786,8 @@ public final class WebServer {
                 "fixedSweepMm", res.fixedSweepM * 1000, "apogeeM", res.flightResult == null ? null : res.flightResult.apogeeM,
                 "flightTimeS", res.flightResult == null ? null : res.flightResult.flightTimeS, "apogeeOk", res.apogeeOk,
                 "timeOk", res.timeOk, "savedOrk", res.savedOrkFile == null ? null : rel.apply(res.savedOrkFile),
-                "arcScore", res.arcScore, "arcFlights", res.arcFlights);
+                "arcScore", res.arcScore, "arcFlights", res.arcFlights,
+                "lateMarch", res.lateMarch == null ? null : res.lateMarch.text());
     }
 
     private final Map<String, Object[]> lastWeatherRuns = new ConcurrentHashMap<>();
@@ -2116,7 +2121,7 @@ public final class WebServer {
         FlightLog flog = readLog(logPath);
         FlightLog.Mapping m = mapping(Json.obj(b.get("mapping")), flog);
         Map<String, Object> w = Json.obj(b.get("weather"));
-        LaunchSite site = parseSite(w.getOrDefault("site", "MDRA_SOD_FARM"));
+        LaunchSite site = parseSite(w.getOrDefault("site", LaunchSite.DEFAULT.id));
         double avg = Json.num(w, "windAvg", 0), gust = Math.max(avg, Json.num(w, "windGust", avg));
         double turb = avg < 0.5 ? 10 : Math.max(5, Math.min(40, 100 * (gust - avg) / (2.5 * avg)));
         EnvironmentPoint env = new EnvironmentPoint(avg, Math.max(0, (gust - avg) / 2.5), turb / 100.0, Json.num(w, "windDir", 0),
@@ -2161,7 +2166,7 @@ public final class WebServer {
 
     /** A builder or Launch Day environment from {windAvg, windGust | windStdDev, turbulencePct, windDir, tempC, pressureMbar, rodAngle, site}. */
     static EnvironmentPoint envOf(Map<String, Object> w) {
-        LaunchSite site = parseSite(w.getOrDefault("site", "MDRA_SOD_FARM"));
+        LaunchSite site = parseSite(w.getOrDefault("site", LaunchSite.DEFAULT.id));
         double avg = Json.num(w, "windAvg", 0);
         double sd = w.containsKey("windGust") ? Math.max(0, (Json.num(w, "windGust", avg) - avg) / 2.5) : Json.num(w, "windStdDev", 0);
         double turb = w.containsKey("turbulencePct") ? Json.num(w, "turbulencePct", 10) : avg < 0.5 ? 10 : Math.max(5, Math.min(40, 100 * sd / avg));

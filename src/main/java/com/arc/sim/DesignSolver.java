@@ -53,6 +53,11 @@ public class DesignSolver {
          * was cut, and the hole radius to start from. NaN = take the parachute as it is and start without a hole.
          */
         public double chuteBaseDiameterM = Double.NaN, startHoleRadiusM = Double.NaN;
+        /**
+         * Tune for late March at SPAAR ({@link LateMarch}): solve on the typical afternoon, fly the design on every real one,
+         * and solve again aimed off by what the median day missed by, so the median of the real days hits the targets.
+         */
+        public boolean lateMarch = false;
 
         public static Bounds defaults() {
             return new Bounds();
@@ -81,6 +86,8 @@ public class DesignSolver {
         public int arcFlights;
         /** The parachute's diameter before the solver cut a hole in it. */
         public double chuteBaseDiameterM = Double.NaN;
+        /** The design over the real late-March afternoons, when it was solved for them; else null. */
+        public LateMarch.Check lateMarch;
 
         Result(double ballastKg, double finHeightM, double holeRadiusM, double fixedSweepM,
                SimRunner.FlightResult flightResult, boolean apogeeOk, boolean timeOk, File savedOrkFile) {
@@ -114,7 +121,7 @@ public class DesignSolver {
     public static void main(String[] args) {
         if (args.length < 11) {
             System.err.println("Usage: DesignSolver <input.ork> <targetApogeeM> <targetTimeMinS> <targetTimeMaxS> " +
-                    "<site: MDRA_SOD_FARM|SPAAR_LANCASTER|CUSTOM:lat|lon|alt> <windAvgMs> <windStdDevMs> <turbulencePct> <windDirDeg> <tempC> <pressureMbar>");
+                    "<site: SPAAR_LANCASTER|MDRA_SOD_FARM|NAR_<section>|CUSTOM:lat|lon|alt> <windAvgMs> <windStdDevMs> <turbulencePct> <windDirDeg> <tempC> <pressureMbar>");
             System.err.println("Example: DesignSolver CSWARCMOD1D.ork 243.84 37.5 39.5 MDRA_SOD_FARM 3.8 0.6 13.4 270 7.06 999.76");
             System.exit(1);
         }
@@ -154,6 +161,128 @@ public class DesignSolver {
     }
 
     public static Result run(SimRunner runner, File orkFile, double targetApogeeM, double targetTimeMinS, double targetTimeMaxS,
+                            LaunchSite site, double windAvg, double windStdDev, double turbulencePct,
+                            double windDir, double tempC, double pressureMbar,
+                            ComponentSelection selection, Bounds bounds, File outDir, ProgressListener listener,
+                            LeaderboardListener leaderboardListener) throws Exception {
+        if (bounds == null) bounds = Bounds.defaults();
+        if (!bounds.lateMarch) {
+            return solveOnce(runner, orkFile, targetApogeeM, targetTimeMinS, targetTimeMaxS, site, windAvg, windStdDev, turbulencePct,
+                    windDir, tempC, pressureMbar, selection, bounds, outDir, listener, leaderboardListener);
+        }
+        return solveForLateMarch(runner, orkFile, targetApogeeM, targetTimeMinS, targetTimeMaxS, selection, bounds, outDir, listener, leaderboardListener);
+    }
+
+    private static final int LATE_MARCH_ROUNDS = 3;
+    /** Close enough for the median day: 5 ft. */
+    private static final double LATE_MARCH_APOGEE_M = 5 * ArcScore.FT;
+
+    private static Result solveForLateMarch(SimRunner runner, File orkFile, double targetApogeeM, double targetTimeMinS, double targetTimeMaxS,
+                                            ComponentSelection selection, Bounds bounds, File outDir, ProgressListener listener,
+                                            LeaderboardListener leaderboardListener) throws Exception {
+        LateMarch.Afternoon day = LateMarch.typical();
+        ArcScore.Targets targets = ArcScore.Targets.of(targetApogeeM, targetTimeMinS, targetTimeMaxS);
+        double centreS = (targetTimeMinS + targetTimeMaxS) / 2, aimM = targetApogeeM, shiftS = 0;
+        double base0 = bounds.chuteBaseDiameterM, hole0 = bounds.startHoleRadiusM;
+        Rocket rocket = runner.getDocument().getRocket();
+        RocketComponents.BallastControl ballast = new RocketComponents.BallastControl(
+                selection != null && selection.ballastComponents != null && !selection.ballastComponents.isEmpty()
+                        ? selection.ballastComponents : RocketComponents.findBallastComponents(rocket));
+        TrapezoidFinSet fins = selection != null && selection.finSet != null ? selection.finSet : RocketComponents.findFinSet(rocket);
+        Parachute chute = selection != null && selection.parachute != null ? selection.parachute : RocketComponents.findMainParachute(rocket);
+        WindsAloft.Profile before = runner.windsAloft();
+        runner.setWindsAloft(LateMarch.profile());
+        System.out.printf("Conditions: %s. Typical day: wind %.1f m/s gusting %.1f from %.0f deg, turbulence %.0f%%, %.1f C, %.1f mbar at the pad.%n",
+                LateMarch.LABEL, day.windMs(), day.gustMs(), day.fromDeg(), 100 * day.turbulence(), day.tempC(), day.pressureMbar());
+        Result best = null, last = null;
+        double minFin0 = bounds.minFinHeightM;
+        try {
+            // Without this the solver trims the fins for altitude until the rocket tips over in real gusts.
+            bounds.minFinHeightM = stableFinHeight(runner, fins, minFin0, bounds.maxFinHeightM);
+            for (int round = 1; round <= LATE_MARCH_ROUNDS; round++) {
+                last = solveOnce(runner, orkFile, aimM, targetTimeMinS + shiftS, targetTimeMaxS + shiftS, LaunchSite.SPAAR_LANCASTER,
+                        day.windMs(), day.windSdMs(), 100 * day.turbulence(), day.fromDeg(), day.tempC(), day.pressureMbar(),
+                        selection, bounds, outDir, listener, leaderboardListener);
+                if (last == null || Thread.currentThread().isInterrupted()) break;
+                last.lateMarch = LateMarch.check(runner, targets);
+                if (last.lateMarch == null) break;
+                System.out.println(last.lateMarch.text());
+                Result worse = best == null || last.lateMarch.scoreP50 <= best.lateMarch.scoreP50 ? best : last;
+                if (worse != last) best = last;
+                if (worse != null && worse.savedOrkFile != null) dropSolve(worse.savedOrkFile);
+                if (last.lateMarch.railMarginCal < LateMarch.MIN_MARGIN_CAL - 0.02 && round < LATE_MARCH_ROUNDS) {
+                    double floor = stableFinHeight(runner, fins, bounds.minFinHeightM, bounds.maxFinHeightM);   // with the ballast it settled on
+                    if (floor > last.finHeightM) {
+                        bounds.minFinHeightM = floor;
+                        fins.setHeight(floor);
+                        bounds.chuteBaseDiameterM = last.chuteBaseDiameterM;
+                        bounds.startHoleRadiusM = last.holeRadiusM;
+                        if (last.savedOrkFile != null) dropSolve(last.savedOrkFile);
+                        best = null;
+                        continue;
+                    }
+                }
+                double missM = targetApogeeM - last.lateMarch.apogeeP50M, missS = centreS - last.lateMarch.timeP50S;
+                boolean timeFine = last.lateMarch.timeP50S >= targetTimeMinS && last.lateMarch.timeP50S <= targetTimeMaxS;
+                if (Math.abs(missM) <= LATE_MARCH_APOGEE_M && timeFine) break;
+                if (worse == last || !last.apogeeOk || round == LATE_MARCH_ROUNDS) break;    // it stopped helping, or the design can't reach
+                aimM += missM;
+                shiftS += timeFine ? 0 : missS;
+                bounds.chuteBaseDiameterM = last.chuteBaseDiameterM;
+                bounds.startHoleRadiusM = last.holeRadiusM;
+                System.out.printf("The median real day missed by %+.0f ft and %+.1f s, so solving again aimed at %.0f ft and %.1f s on the typical day.%n",
+                        -missM / ArcScore.FT, -missS, aimM / ArcScore.FT, centreS + shiftS);
+            }
+            if (best != null && best != last) {
+                // Leave the runner holding the design that is returned.
+                RocketComponents.ParachuteHoleControl hole = Double.isNaN(best.chuteBaseDiameterM)
+                        ? new RocketComponents.ParachuteHoleControl(chute) : new RocketComponents.ParachuteHoleControl(chute, best.chuteBaseDiameterM);
+                ballast.setTotalKg(best.ballastKg);
+                fins.setHeight(best.finHeightM);
+                fins.setSweep(best.fixedSweepM);
+                hole.setHoleRadiusM(best.holeRadiusM);
+                System.out.println("Kept the earlier solve, which does better on the real days: " + best.savedOrkFile.getName());
+            }
+            return best != null ? best : last;
+        } finally {
+            runner.setWindsAloft(before);
+            bounds.chuteBaseDiameterM = base0;
+            bounds.startHoleRadiusM = hole0;
+            bounds.minFinHeightM = minFin0;
+        }
+    }
+
+    /** The shortest fins, in mm steps from {@code lo}, that keep the least static margin off the rail; {@code lo} if none do. */
+    private static double stableFinHeight(SimRunner runner, TrapezoidFinSet fins, double lo, double hi) {
+        double before = fins.getHeight(), a = lo, b = hi;
+        try {
+            fins.setHeight(lo);
+            if (LateMarch.railMargin(runner) >= LateMarch.MIN_MARGIN_CAL) return lo;
+            fins.setHeight(hi);
+            if (!(LateMarch.railMargin(runner) >= LateMarch.MIN_MARGIN_CAL)) {
+                System.out.println("No fin height within the bounds gives " + LateMarch.MIN_MARGIN_CAL + " cal off the rail; the solve is not held to it.");
+                return lo;
+            }
+            while (b - a > 0.0005) {
+                double m = (a + b) / 2;
+                fins.setHeight(m);
+                if (LateMarch.railMargin(runner) >= LateMarch.MIN_MARGIN_CAL) b = m;
+                else a = m;
+            }
+            System.out.printf("Fins are held to %.1f mm or more, which keeps %.1f cal off the rail.%n", b * 1000, LateMarch.MIN_MARGIN_CAL);
+            return b;
+        } finally {
+            fins.setHeight(before);
+        }
+    }
+
+    /** Removes a solve this run has just superseded, and its calibration sidecar. */
+    private static void dropSolve(File ork) {
+        new File(ork.getParentFile(), ork.getName().replaceFirst("(?i)\\.ork$", "") + ".flightcal.json").delete();
+        ork.delete();
+    }
+
+    private static Result solveOnce(SimRunner runner, File orkFile, double targetApogeeM, double targetTimeMinS, double targetTimeMaxS,
                             LaunchSite site, double windAvg, double windStdDev, double turbulencePct,
                             double windDir, double tempC, double pressureMbar,
                             ComponentSelection selection, Bounds bounds, File outDir, ProgressListener listener,

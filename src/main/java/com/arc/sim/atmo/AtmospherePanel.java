@@ -41,7 +41,7 @@ public final class AtmospherePanel extends JPanel {
 
     private final CfdPanel.Host host;
     private final JTextField orkField = new JTextField(14);
-    private final JComboBox<String> site = new JComboBox<>(new String[]{"MDRA_SOD_FARM", "SPAAR_LANCASTER"});
+    private final com.arc.sim.LaunchSiteBox site = new com.arc.sim.LaunchSiteBox();
     private final JSpinner tempC = spinner(15, -20, 45, 0.5);
     private final JSpinner pressure = spinner(1013, 850, 1080, 0.5);
     private final JCheckBox seaLevel = new JCheckBox("Sea-level pressure (as in a weather report)", true);
@@ -75,9 +75,7 @@ public final class AtmospherePanel extends JPanel {
         bind("seeds", seeds);
         bind("seaLevel", seaLevel);
         bind("forecast", forecast);
-        String s = AppConfig.get().getField(KEY + "site", null);
-        if (s != null) site.setSelectedItem(s);
-        site.addActionListener(e -> AppConfig.get().setField(KEY + "site", String.valueOf(site.getSelectedItem())));
+        site.bind(KEY + "site");
         if (orkField.getText().isBlank()) orkField.setText(AppConfig.get().getField("cfd.orkFile", ""));
 
         JPanel plots = new JPanel(new GridLayout(2, 2, 6, 6));
@@ -196,7 +194,7 @@ public final class AtmospherePanel extends JPanel {
         o.forecast = forecast.isSelected();
         o.hoursAhead = ((Number) hours.getValue()).intValue();
         o.seeds = ((Number) seeds.getValue()).intValue();
-        LaunchSite ls = LaunchSite.parse(String.valueOf(site.getSelectedItem()));
+        LaunchSite ls = site.site();
         run.setEnabled(false);
         host.run("Atmosphere: " + ork.getName(), listener -> {
             try {

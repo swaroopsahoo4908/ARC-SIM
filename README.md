@@ -351,7 +351,7 @@ Six team rockets ship inside the jar and open from *ARC designs* in any engine's
 | MOD3A | Boattail layout, team mass model | Estes F15-4 |
 | MOD3B | MOD3A with PLA Basic skins and the MOD2B internal mounts | AeroTech F42T-4 (59.4 g ballast, 20.0 in chute), F20W-4, F15-4 |
 | MOD3C | MOD3B light build: 0.84 mm ribbed skins, 273.8 g printed, 15 in chute, no ballast | Estes F15-4, F20W-4, F42T-4 |
-| MOD3C-CAD | The default rocket in every tab. MOD3C as printed: masses from the MOD3C CAD (241.6 g), 50 mm fins, 18 in chute, no ballast; 762 ft, 39.5 s and 1.03 cal off the rail on the F15-4 | Estes F15-4 (default), F20W-4, F42T-4 |
+| MOD3C-CAD | The default rocket in every tab. MOD3C as printed: masses from the MOD3C CAD (241.6 g), 50 mm fins, 18 in chute, no ballast; on the F15-4, a median of 757 ft and 39.2 s over real late-March afternoons | Estes F15-4 (default), F20W-4, F42T-4 |
 
 The ballast and chute sizes in MOD2B and MOD3B were tuned in OpenRocket 24.12 for 800 ft on the F42T-4.
 
@@ -516,6 +516,14 @@ At 30% turbulence and 5 m/s wind, different seeds move apogee by about 6.5 m (st
 ## Settings file
 
 `.arc-sim-config.properties` holds your weather API key and absolute paths. It is in `.gitignore`; do not commit it.
+
+## Late-March weather and launch sites
+
+*Weather.* `src/main/resources/weather/late_march_2pm_lancaster.csv` holds the ERA5 weather (through Open-Meteo) at 18:00 UTC, 2 pm EDT, on 20 to 31 March 2007 to 2026 at the SPAAR field. `LateMarch` takes the median flyable afternoon as the typical day, turns gusts into a wind sd with ERA5's gust formula (a gust is mean + 7.71 u*, a wind sd 2.29 u*, so 3.37 sd), caps turbulence at 50%, and scales the wind above 10 m by the median 2 pm forecast profile of 2021 to 2026. ERA5 is a 25 km grid, so a real field will be gustier or calmer than it says.
+
+*Solving for it.* `DesignSolver.Bounds.lateMarch` solves on the typical day, flies the result on all 195 flyable afternoons (`LateMarch.check`), then solves again aimed off by what the median day missed by, up to three rounds. Fins never go below the height that keeps 1.0 cal off the rail in calm air.
+
+*Launch sites.* `LaunchSite.all()` is SPAAR (default), MDRA, then the 257 other clubs on NAR's club finder (nar.org/LocalClubs, read 22 Dec 2026) from `src/main/resources/sites/nar_clubs.csv`. Section numbers are their ids (`NAR_464`). Positions are the clubs' listed ones rounded to 0.01 degrees, not their launch fields; heights are the ground there.
 
 ## ARC V2 CAD template
 

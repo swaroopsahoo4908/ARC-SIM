@@ -121,7 +121,7 @@ public class Main {
         System.out.println();
         System.out.println("  Weather-Driven Design and the Geometry Exporter run in the desktop app or browser mode.");
         System.out.println();
-        System.out.println("  site = MDRA_SOD_FARM | SPAAR_LANCASTER");
+        System.out.println("  site = SPAAR_LANCASTER | MDRA_SOD_FARM | NAR_<section number>");
         System.out.println();
         System.out.println("  outputDir is optional -- defaults to the input .ork's own folder.");
         System.out.println("  All output filenames/foldernames are auto-generated as <orkName>_<simType>_<timestamp>");

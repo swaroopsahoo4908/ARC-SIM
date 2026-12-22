@@ -51,7 +51,7 @@ public final class AirframePanel extends JPanel {
     private final JSpinner rod = spinner(0, 0, 20, 1);
     private final JSpinner tempC = spinner(15, -20, 45, 1);
     private final JSpinner pressure = spinner(1013, 850, 1080, 1);
-    private final JComboBox<String> site = new JComboBox<>(new String[]{"MDRA_SOD_FARM", "SPAAR_LANCASTER"});
+    private final com.arc.sim.LaunchSiteBox site = new com.arc.sim.LaunchSiteBox();
     private final JSpinner gust = spinner(5, 0, 20, 0.5);
     private final JSpinner seed = new JSpinner(new SpinnerNumberModel(1, 1, 1_000_000, 1));
     private final JSpinner tubeStrength = spinner(35, 1, 500, 1);
@@ -84,9 +84,7 @@ public final class AirframePanel extends JPanel {
         bind("tubeWall", tubeWall);
         bind("finStrength", finStrength);
         bind("safety", safety);
-        String savedSite = AppConfig.get().getField(key + "site", null);
-        if (savedSite != null) site.setSelectedItem(savedSite);
-        site.addActionListener(e -> AppConfig.get().setField(key + "site", String.valueOf(site.getSelectedItem())));
+        site.bind(key + "site");
         if (orkField.getText().isBlank()) {
             String cfd = AppConfig.get().getField("cfd.orkFile", "");
             if (!cfd.isBlank()) orkField.setText(cfd);
@@ -226,7 +224,7 @@ public final class AirframePanel extends JPanel {
             return;
         }
         EnvironmentPoint env = new EnvironmentPoint(num(wind), 0, num(turbulence) / 100, 270, num(tempC), num(pressure), num(rod),
-                LaunchSite.parse(String.valueOf(site.getSelectedItem())));
+                site.site());
         AirframeAnalysis.Options o = new AirframeAnalysis.Options();
         o.gustMs = num(gust);
         o.seed = ((Number) seed.getValue()).longValue();

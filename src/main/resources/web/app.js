@@ -373,6 +373,12 @@ function moveToDefaultRocket() {
   S.info.defaultRocket = S.info.defaultRocket || { id: 'MOD3C-CAD', path: 'OpenRocket/Designs/CSWARCMOD3C_CAD.ork' }; // info cached by an older version
   const d = S.info.defaultRocket;
   const mark = d.id + ' 50 mm';
+  if (store.get('default.site', null) !== 'SPAAR_LANCASTER') {
+    // MDRA used to come first and was saved without being picked.
+    for (const k of ['engine2', 'engine3', 'builderenv', 'flightlog']) { const v = store.get('site.' + k, null); if (v && v.id === 'MDRA_SOD_FARM') store.set('site.' + k, null); }
+    const l2 = store.get('ld', {}); if (l2.site === 'MDRA_SOD_FARM') { l2.site = 'SPAAR_LANCASTER'; store.set('ld', l2); }
+    store.set('default.site', 'SPAAR_LANCASTER');
+  }
   if (store.get('default.rocket', null) === mark) return;
   for (const k of ['engine2', 'engine3', 'engine4', 'flightlog']) if (OLD_DEFAULT.test(store.get(`f.${k}.orkFile`, null) || '')) store.set(`f.${k}.orkFile`, d.path);
   const ld = store.get('ld', {});
@@ -1115,7 +1121,9 @@ const OptionPanels = [];
 /** SiteSelector: preset combo + lat/lon/alt + Use Current Location. */
 function siteSelector(prefix) {
   const sites = S.info.sites;
-  const combo = W.combo([...sites.map((s) => ({ value: s.id, label: s.label })), { value: 'CUSTOM', label: 'Custom...' }], sites[0].id);
+  const opt = (s) => ({ value: s.id, label: s.label });
+  const combo = W.combo([...sites.slice(0, 2).map(opt), { value: 'CUSTOM', label: 'Custom...' }, ...sites.slice(2).map(opt)], sites[0].id);
+  combo.title = S.info.sitesNote || '';
   combo.style.width = '275px';
   const lat = W.spin(39.0, -90, 90, 0.0001, { decimals: 5, width: 90 }), lon = W.spin(-76.1, -180, 180, 0.0001, { decimals: 5, width: 90 }), alt = W.spin(100, -500, 10000, 1, { decimals: 0, width: 70 });
   const locate = W.button('Use Current Location', async () => {
@@ -1139,19 +1147,24 @@ function siteSelector(prefix) {
   if (sv && sv.id === 'CUSTOM') { lat.value = sv.lat; lon.value = sv.lon; alt.value = sv.alt; }
   const box = el('div', { class: 'flow' }, combo, 'lat:', lat, 'lon:', lon, 'alt(m):', alt, locate);
   box.site = () => combo.value === 'CUSTOM' ? { id: 'CUSTOM', label: 'Custom site', lat: lat.value, lon: lon.value, altM: alt.value } : combo.value;
+  /** Late-March conditions belong to one field: show it and lock the choice. */
+  box.lock = (on) => { if (on) { combo.value = sites[0].id; sync(); } combo.setEnabled(!on); locate.disabled = on; };
   box.coords = () => combo.value === 'CUSTOM' ? { lat: lat.value, lon: lon.value, altM: alt.value } : sites.find((s) => s.id === combo.value);
   return box;
 }
 
-/** MultiSiteSelector: MDRA, SPAAR and Custom check boxes. */
+/** MultiSiteSelector: SPAAR, MDRA, one NAR club and Custom check boxes. */
 function multiSiteSelector() {
-  const sites = S.info.sites;
+  const sites = S.info.sites.slice(0, 2), clubs = S.info.sites.slice(2);
   const saved = store.get('sweep.sites2', { MDRA_SOD_FARM: true, SPAAR_LANCASTER: true, CUSTOM: false, lat: 39.0, lon: -76.1, alt: 100 });
   const boxes = sites.map((s) => { const c = W.cb(s.label, saved[s.id] !== false); c.siteId = s.id; return c; });
+  const nar = W.cb('NAR club:', !!saved.NAR && !!saved.NARID), club = W.combo(clubs.map((c) => ({ value: c.id, label: c.label })), saved.NARID || clubs[0].id);
+  club.style.width = '275px'; club.title = S.info.sitesNote || '';
   const custom = W.cb('Custom...', !!saved.CUSTOM);
   const lat = W.spin(saved.lat ?? 39.0, -90, 90, 0.0001, { decimals: 5, width: 90 }), lon = W.spin(saved.lon ?? -76.1, -180, 180, 0.0001, { decimals: 5, width: 90 }), alt = W.spin(saved.alt ?? 100, -500, 10000, 1, { decimals: 0, width: 70 });
-  const save = () => { const o = { CUSTOM: custom.checked, lat: lat.value, lon: lon.value, alt: alt.value }; boxes.forEach((b) => { o[b.siteId] = b.checked; }); store.set('sweep.sites2', o); };
-  const en = () => [lat, lon, alt].forEach((s) => s.setEnabled(custom.checked));
+  const save = () => { const o = { NAR: nar.checked, NARID: club.value, CUSTOM: custom.checked, lat: lat.value, lon: lon.value, alt: alt.value }; boxes.forEach((b) => { o[b.siteId] = b.checked; }); store.set('sweep.sites2', o); };
+  const en = () => { [lat, lon, alt].forEach((s) => s.setEnabled(custom.checked)); club.setEnabled(nar.checked); };
+  nar.addEventListener('toggle', () => { en(); save(); }); club.addEventListener('change', save);
   custom.addEventListener('toggle', () => { en(); save(); });
   boxes.forEach((b) => b.addEventListener('toggle', save));
   [lat, lon, alt].forEach((s) => s.addEventListener('change', save));
@@ -1162,12 +1175,12 @@ function multiSiteSelector() {
     catch (e) { logLine('Could not resolve current location: ' + e.message); D.message('Location unavailable', 'Could not resolve current location:\n' + e.message, 'warn'); }
     finally { locate.disabled = false; locate.textContent = 'Use Current Location'; }
   }, { tip: "Resolve this machine's current position (on-device fix if available, otherwise an IP-geolocation approximation), check Custom, and fill it in." });
-  const box = el('div', { class: 'flow' }, ...boxes, custom, 'lat:', lat, 'lon:', lon, 'alt(m):', alt, locate);
-  box.sites = () => { const out = boxes.filter((b) => b.checked).map((b) => b.siteId); if (custom.checked) out.push({ id: 'CUSTOM', label: 'Custom site', lat: lat.value, lon: lon.value, altM: alt.value }); return out; };
-  box.specs = () => { const out = boxes.filter((b) => b.checked).map((b) => b.siteId); if (custom.checked) out.push(`CUSTOM:${lat.value}|${lon.value}|${alt.value}`); return out; };
+  const box = el('div', { class: 'flow' }, ...boxes, nar, club, custom, 'lat:', lat, 'lon:', lon, 'alt(m):', alt, locate);
+  box.sites = () => { const out = boxes.filter((b) => b.checked).map((b) => b.siteId); if (nar.checked) out.push(club.value); if (custom.checked) out.push({ id: 'CUSTOM', label: 'Custom site', lat: lat.value, lon: lon.value, altM: alt.value }); return out; };
+  box.specs = () => { const out = boxes.filter((b) => b.checked).map((b) => b.siteId); if (nar.checked) out.push(club.value); if (custom.checked) out.push(`CUSTOM:${lat.value}|${lon.value}|${alt.value}`); return out; };
   box.setSites = (list) => {
-    boxes.forEach((b) => { b.checked = false; }); custom.checked = false;
-    for (const s of list) { const b = boxes.find((x) => x.siteId === s.id); if (b) b.checked = true; else { custom.checked = true; lat.value = s.lat; lon.value = s.lon; alt.value = s.altM; } }
+    boxes.forEach((b) => { b.checked = false; }); custom.checked = false; nar.checked = false;
+    for (const s of list) { const b = boxes.find((x) => x.siteId === s.id); if (b) b.checked = true; else if (clubs.some((c) => c.id === s.id) && !nar.checked) { nar.checked = true; club.value = s.id; } else { custom.checked = true; lat.value = s.lat; lon.value = s.lon; alt.value = s.altM; } }
     en(); save();
   };
   return box;
@@ -1217,6 +1230,16 @@ function requireFile(field, label) {
   return p;
 }
 
+/** Late March at SPAAR (the default) or the tab's own conditions; apply(true) for late March, now and on each change. */
+function conditionsBox(key, other, apply) {
+  const box = W.combo([{ value: 'march', label: S.info.lateMarch.label + ' (default)' }, { value: 'own', label: other }], store.get('f.' + key, 'march'));
+  box.march = () => box.value === 'march';
+  box.addEventListener('change', () => { store.set('f.' + key, box.value); apply(box.march()); });
+  apply(box.march());
+  return box;
+}
+const LATE_MARCH_HINT = 'Late March solves for the median of 195 real afternoons (dry, wind up to 20 mph) at 2 pm, 20 to 31 March 2007 to 2026, at the SPAAR field, then flies the design on every one of them and reports how often it scores.';
+
 // ================================================================== Design Solver (buildDesignTab)
 function engine2Tab() {
   const ork = P.ork('engine2.orkFile');
@@ -1226,6 +1249,12 @@ function engine2Tab() {
   const targetApogee = sp('targetApogee', 243.84, 0, 100000, 1), tMin = sp('targetTimeMin', 37.5, 0, 600, 0.5), tMax = sp('targetTimeMax', 39.5, 0, 600, 0.5);
   const windAvg = sp('windAvg', 3.8, 0, 20, 0.1), windStd = sp('windStdDev', 0.6, 0, 5, 0.1), turb = sp('turbulencePct', 17, 0, 50, 0.5), windDir = sp('windDir', 270, 0, 360, 0.5),
     tempC = sp('tempC', 7.06, -50, 60, 0.5), press = sp('pressureMbar', 999.76, 800, 1100, 0.5);
+  const conditions = conditionsBox('engine2.conditions', 'Entered below', (on) => {
+    const m = S.info.lateMarch;
+    site.lock(on);
+    if (on) { windAvg.setValue(m.windAvg); windStd.setValue(m.windStdDev); turb.setValue(m.turbulencePct); windDir.setValue(m.windDir); tempC.setValue(m.tempC); press.setValue(m.pressureMbar); }
+    [windAvg, windStd, turb, windDir, tempC, press].forEach((x) => x.setEnabled(!on));
+  });
   const maxBallast = sp('maxBallastKg', 5, 0, 1000, 0.5), maxFin = sp('maxFinHeightM', 0.5, 0.01, 10, 0.05), maxHole = sp('maxHoleRadiusIn', 3.5, 0, 4, 0.1),
     maxPasses = P.spin('engine2.maxSolverPasses', W.spin(1000, 1, 100000, 50, { decimals: 0, width: 100 }));
   [targetApogee, tMin, tMax, windAvg, windStd, turb, windDir, tempC, press, maxBallast, maxFin, maxHole, maxPasses].forEach((s) => { s.style.width = '100%'; });
@@ -1245,6 +1274,7 @@ function engine2Tab() {
   const tf = W.form();
   tf.row('Target apogee (m):', targetApogee); tf.row('Target flight time min (s):', tMin); tf.row('Target flight time max (s):', tMax); tf.row('Launch site:', site);
   const ef = W.form();
+  ef.row('Conditions:', conditions); ef.row('', W.hint(LATE_MARCH_HINT));
   ef.row('Wind average (m/s):', windAvg); ef.row('Wind std dev (m/s):', windStd); ef.row('Turbulence intensity (%):', turb); ef.row('Wind direction (deg):', windDir);
   ef.row('Temperature (C):', tempC); ef.row('Pressure (mbar):', press);
   const bf = W.form();
@@ -1253,14 +1283,14 @@ function engine2Tab() {
   bf.row('', el('div', {}, big));
   bf.row(`Output folder (blank = "${S.info.folders.solves}" next to the rocket file):`, dirRow(outDir));
   bf.row('CAD parts:', meshSourceCheck('Use the team CAD model (ARC V2, MOD3C) for the exported parts (unchecked = generated solids)'));
-  const grouped = el('div', {}, W.group('Rocket & components', rf), W.group('Targets & launch site', tf), W.group('Fixed environment (single condition)', ef), W.group('Search bounds', bf));
+  const grouped = el('div', {}, W.group('Rocket & components', rf), W.group('Targets & launch site', tf), W.group('Conditions to design for', ef), W.group('Search bounds', bf));
 
   const board = leaderboard('Closest simulation to target seen so far (live)', 'Error score');
   const run = W.button('Solve Ballast + Fin Height + Parachute Hole', () => {
     if (!ins.state.inspected) return D.message('Not inspected yet', "Click 'Inspect Rocket' first so the solver knows which ballast/parachute/fin set to use.", 'warn');
     board.clear();
     Jobs.start('/api/jobs/design', {
-      path: ork.value.trim(), options: opts.read(), selection: ins.selection(), outDir: outDir.value.trim(), useCad: S.info.meshUsesCad,
+      path: ork.value.trim(), options: opts.read(), selection: ins.selection(), outDir: outDir.value.trim(), useCad: S.info.meshUsesCad, lateMarch: conditions.march(),
       env: { site: site.site(), windAvg: windAvg.value, windStdDev: windStd.value, turbulencePct: turb.value, windDir: windDir.value, tempC: tempC.value, pressureMbar: press.value },
       targets: { apogeeM: targetApogee.value, timeMinS: tMin.value, timeMaxS: tMax.value },
       bounds: { maxBallastKg: maxBallast.value, maxFinHeightM: maxFin.value, maxHoleRadiusIn: maxHole.value, maxPasses: maxPasses.value },
@@ -1281,6 +1311,7 @@ function designSummary(title, r, extra) {
     r.flightTimeS == null ? 'Flight time: -' : `Flight time: ${r.flightTimeS.toFixed(2)} s${r.timeOk ? '' : '  -- outside the window'}`,
   ];
   if (r.arcScore) lines.push(`ARC score: ${r.arcScore} (one sd over ${r.arcFlights} re-flights with other gusts and +/-10% wind)`);
+  if (r.lateMarch) lines.push('', r.lateMarch);
   if (r.savedOrk) lines.push('', 'Saved: ' + r.savedOrk);
   if (r.partsDir) lines.push('Parts: ' + r.partsDir);
   if (extra && extra.runDir) lines.push('Run folder: ' + extra.runDir);
@@ -1330,7 +1361,19 @@ function engine3Tab() {
     catch (e) { status.textContent = 'Forecast fetch failed: ' + e.message; }
     finally { fetchFc.disabled = false; }
   });
+  const conditions = conditionsBox('engine4.conditions', 'Live weather or forecast', (on) => {
+    const m = S.info.lateMarch;
+    site.lock(on);
+    [windAvg, windGust, windStd, turb, windDir, temp, press].forEach((x) => x.setEnabled(!on));
+    fetchNow.disabled = on; fetchFc.disabled = on;
+    if (on) {
+      reading = { location: m.location, condition: m.condition };
+      windAvg.value = m.windAvg; windGust.value = m.windGust; windStd.value = m.windStdDev; turb.value = m.turbulencePct; windDir.value = m.windDir; temp.value = m.tempC; press.value = m.pressureMbar;
+      status.textContent = m.location + ': ' + m.condition;
+    } else { reading = null; turb.value = 17; status.textContent = 'Not fetched yet.'; if (S.info.weatherKeySet) setTimeout(() => fetchNow.click(), 50); }
+  });
   const wf = W.form();
+  wf.row('Weather to design for:', conditions); wf.row('', W.hint(LATE_MARCH_HINT));
   wf.row('Launch site (weather pulled for this location):', site);
   wf.row('', el('div', {}, fetchNow));
   wf.row('Or plan for a future launch time:', el('div', { class: 'flow' }, 'Date (yyyy-mm-dd):', date, 'Hour (0-23, local time):', hour, fetchFc));
@@ -1375,7 +1418,7 @@ function engine3Tab() {
   of.row(`Output folder (blank = "${S.info.folders.engine3}" next to the rocket file):`, dirRow(outDir));
   of.row('CAD export mesh:', meshSourceCheck('Use the team CAD model (ARC V2, MOD3C) for the main design and margin fin sets (unchecked = generated mesh)'));
   of.row('', W.hint('Each run gets its own new subfolder (&lt;rocketName&gt;_weatherdesign_&lt;timestamp&gt;/) inside the output folder above -- the solved .ork, both CAD exports, the local sweep .xlsx, and all four margin fin CAD pairs land together in that one run subfolder.'));
-  const grouped = el('div', {}, W.group('Live weather source', wf), W.group('Rocket & components', rf), W.group('Targets', tf),
+  const grouped = el('div', {}, W.group('Weather', wf), W.group('Rocket & components', rf), W.group('Targets', tf),
     W.group('Search bounds & local sweep settings', bf), W.group('Output', of));
 
   const mainBoard = leaderboard('Closest simulation to target seen so far -- main solve (live)', 'Error score');
@@ -1395,19 +1438,17 @@ function engine3Tab() {
         turbulencePct: turb.value, windDir: windDir.value, tempC: temp.value, pressureMbar: press.value },
       targets: { apogeeM: targetApogee.value, timeMinS: tMin.value, timeMaxS: tMax.value },
       bounds: { maxBallastKg: maxBallast.value, maxFinHeightM: maxFin.value, maxHoleRadiusIn: maxHole.value, maxPasses: maxPasses.value },
-      localSweepSamples: samples.value, varyBuild: varyBuild.checked,
+      localSweepSamples: samples.value, varyBuild: varyBuild.checked, lateMarch: conditions.march(),
     }, (j) => {
       mainBoard.update(j.boards && j.boards.main); localBoard.update(j.boards && j.boards.local);
       if (j.total > 0 && j.state === 'running') eta.textContent = `Progress: ${grp(j.processed)} / ${grp(j.total)} -- ETA ${j.eta || '--'}`;
     }, (j) => {
       eta.textContent = 'Done.';
       if (j.result && j.result.runKey) { lastKey = j.result.runKey; report.disabled = false; }
-      if (j.state === 'done' && j.result && j.result.main) designSummary('Weather-Driven Design: design for today\'s weather', j.result.main, j.result);
+      if (j.state === 'done' && j.result && j.result.main) designSummary('Weather-Driven Design: design for ' + (conditions.march() ? 'late March' : 'today\'s weather'), j.result.main, j.result);
     });
   }, { primary: true });
   const top = el('div', { class: 'fill' }, preview.box, el('div', { class: 'scroll fill' }, grouped));
-  // Fetches the current weather for the default site as soon as the tab is built, like the window does.
-  setTimeout(() => { if (S.info.weatherKeySet) fetchNow.click(); }, 50);
   return el('div', { class: 'pad fill' }, W.split(top, boards, { weight: 0.6, key: 'e3' }), eta, el('div', { class: 'buttonrow' }, run, report));
 }
 
@@ -2653,7 +2694,7 @@ function launchDayTab() {
 
   // Conditions
   const sites = S.info.sites || [];
-  let site = saved.site || (sites[0] && sites[0].id) || 'MDRA_SOD_FARM';
+  let site = saved.site || (sites[0] && sites[0].id) || 'SPAAR_LANCASTER';
   let here = saved.here || null;
   const siteBtns = el('div', { class: 'ld-seg' });
   const wAvg = num(saved.windAvg ?? 0, 0.1), wGust = num(saved.windGust ?? 0, 0.1), wDir = num(saved.windDir ?? 0, 1), temp = num(saved.tempC ?? 15, 0.5), press = num(saved.pressureMbar ?? 1013.25, 0.1), rod = num(saved.rodAngleDeg ?? 0, 1);
@@ -2661,10 +2702,13 @@ function launchDayTab() {
   const windLine = el('div', { class: 'ld-hint' });
   const showWind = () => { windLine.textContent = `${mph(+wAvg.value || 0)} mph, gusts ${mph(+wGust.value || 0)} mph, from ${compass(+wDir.value || 0)}`; };
   [wAvg, wGust, wDir].forEach((i) => i.addEventListener('input', showWind));
+  const clubSel = el('select', { class: 'ld-input', title: S.info.sitesNote || '' }, el('option', { value: '' }, 'Other NAR club...'), ...sites.slice(2).map((x) => el('option', { value: x.id }, x.label)));
+  clubSel.addEventListener('change', () => { if (clubSel.value) { site = clubSel.value; drawSites(); save(); } });
   const drawSites = () => {
     siteBtns.innerHTML = '';
-    const opts = [...sites.map((x) => ({ id: x.id, label: x.label.split(/[\/(]/)[0].trim() })), { id: 'HERE', label: here ? 'Here (GPS)' : 'Here (use GPS)' }];
+    const opts = [...sites.slice(0, 2).map((x) => ({ id: x.id, label: x.label.split(/[\/(]/)[0].trim() })), { id: 'HERE', label: here ? 'Here (GPS)' : 'Here (use GPS)' }];
     for (const o of opts) siteBtns.append(el('button', { type: 'button', class: 'ld-segbtn' + (site === o.id ? ' on' : ''), onclick: () => { if (o.id === 'HERE') locate(); else { site = o.id; drawSites(); save(); } } }, o.label));
+    clubSel.value = sites.slice(2).some((x) => x.id === site) ? site : '';
   };
   const coords = () => site === 'HERE' && here ? { lat: here.lat, lon: here.lon, altM: here.altM } : (sites.find((x) => x.id === site) || sites[0]);
   const siteSpec = () => site === 'HERE' && here ? { id: 'CUSTOM', label: 'Here (GPS)', lat: here.lat, lon: here.lon, altM: here.altM } : site;
@@ -2842,7 +2886,7 @@ function launchDayTab() {
       field('Egg mass', el('div', {}, egg, el('label', { class: 'ld-checkrow' }, eggOn, ' Set the eggs: ', eggVal)), 'Weigh the eggs you are flying (ARC: 55-63 g each). Sets each egg mass in the file, so the CG and, with no weighed mass, the total follow.'),
       field('Egg survival', el('div', { class: 'ld-row' }, el('label', {}, 'Breaks at ', eggLimit, ' N'), el('label', {}, ' Padding crush ', padding, ' mm')),
         '49 N is the average that cracked eggs pressed between flat plates (a hard contact); padding that spreads the load lets an egg take far more, so use your own number if you have tested your mount. Padding crush: how far the foam under an egg can squash at landing.'), calRow),
-    card('Conditions', siteBtns, el('button', { type: 'button', class: 'ld-btn', onclick: pullWeather }, 'Pull weather here'), wxStatus,
+    card('Conditions', siteBtns, clubSel, el('button', { type: 'button', class: 'ld-btn', onclick: pullWeather }, 'Pull weather here'), wxStatus,
       el('div', { class: 'ld-row' }, field('Wind (m/s)', wAvg), field('Gust (m/s)', wGust), field('From (deg)', wDir)), windLine,
       el('div', { class: 'ld-row' }, field('Temp (C)', temp), field('Pressure (mbar)', press), field('Rail tilt (deg)', rod))),
     card('Targets', el('div', { class: 'ld-row' }, field('Altitude (ft)', tFt), field('Time min (s)', tMin), field('Time max (s)', tMax)),

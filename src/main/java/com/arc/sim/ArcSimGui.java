@@ -510,6 +510,19 @@ public class ArcSimGui extends JFrame {
         bindPersistentSpinner("engine2.windDir", windDir);
         bindPersistentSpinner("engine2.tempC", tempC);
         bindPersistentSpinner("engine2.pressureMbar", pressureMbar);
+        LateMarch.Afternoon march = LateMarch.typical();
+        JComboBox<String> conditions = conditionsBox("engine2.conditions", "Entered below", on -> {
+            siteSelector.lockToSpaar(on);
+            if (on) {
+                windAvg.setValue(march.windMs());
+                windStdDev.setValue(march.windSdMs());
+                turbulencePct.setValue(100 * march.turbulence());
+                windDir.setValue(march.fromDeg());
+                tempC.setValue(march.tempC());
+                pressureMbar.setValue(march.pressureMbar());
+            }
+            for (JSpinner sp : new JSpinner[]{windAvg, windStdDev, turbulencePct, windDir, tempC, pressureMbar}) sp.setEnabled(!on);
+        });
         bindPersistentSpinner("engine2.maxBallastKg", maxBallastKg);
         bindPersistentSpinner("engine2.maxFinHeightM", maxFinHeightM);
         bindPersistentSpinner("engine2.maxHoleRadiusIn", maxHoleRadiusIn);
@@ -556,6 +569,8 @@ public class ArcSimGui extends JFrame {
         targetForm.addRow("Launch site:", siteSelector);
 
         FormBuilder envForm = new FormBuilder();
+        envForm.addRow("Conditions:", conditions);
+        envForm.addRow("", hintLabel(LATE_MARCH_HINT));
         envForm.addRow("Wind average (m/s):", windAvg);
         envForm.addRow("Wind std dev (m/s):", windStdDev);
         envForm.addRow("Turbulence intensity (%):", turbulencePct);
@@ -575,7 +590,7 @@ public class ArcSimGui extends JFrame {
         Box groupedForm = Box.createVerticalBox();
         groupedForm.add(titledGroup("Rocket & components", rocketForm.panel()));
         groupedForm.add(titledGroup("Targets & launch site", targetForm.panel()));
-        groupedForm.add(titledGroup("Fixed environment (single condition)", envForm.panel()));
+        groupedForm.add(titledGroup("Conditions to design for", envForm.panel()));
         groupedForm.add(titledGroup("Search bounds", boundsForm.panel()));
 
         LeaderboardPanel leaderboardPanel = new LeaderboardPanel(
@@ -603,6 +618,7 @@ public class ArcSimGui extends JFrame {
             bounds.maxFinHeightM = (Double) maxFinHeightM.getValue();
             bounds.maxHoleRadiusM = (Double) maxHoleRadiusIn.getValue() * 0.0254;
             bounds.maxOuterIters = (Integer) maxSolverPasses.getValue();
+            bounds.lateMarch = conditions.getSelectedIndex() == 0;
 
             SimRunner runner = inspectedRunner[0];
             File ork = new File(orkField.getText().trim());
@@ -648,6 +664,21 @@ public class ArcSimGui extends JFrame {
         panel.add(verticalSplit(top, leaderboardPanel, 0.6), BorderLayout.CENTER);
         panel.add(buttonRow(runButton), BorderLayout.SOUTH);
         return withPadding(panel);
+    }
+
+    private static final String LATE_MARCH_HINT = "Late March solves for the median of 195 real afternoons (dry, wind up to 20 mph) at 2 pm, "
+            + "20 to 31 March 2007 to 2026, at the SPAAR field, then flies the design on every one of them and logs how often it scores.";
+
+    /** Late March at SPAAR (the default, first) or the tab's own conditions; {@code apply} gets true for late March, now and on each change. */
+    private static JComboBox<String> conditionsBox(String key, String other, java.util.function.Consumer<Boolean> apply) {
+        JComboBox<String> box = new JComboBox<>(new String[]{LateMarch.LABEL + " (default)", other});
+        if ("own".equals(AppConfig.get().getField(key, "march"))) box.setSelectedIndex(1);
+        box.addActionListener(e -> {
+            AppConfig.get().setField(key, box.getSelectedIndex() == 0 ? "march" : "own");
+            apply.accept(box.getSelectedIndex() == 0);
+        });
+        apply.accept(box.getSelectedIndex() == 0);
+        return box;
     }
 
     private JPanel buildGeometryExportTab() {
@@ -824,8 +855,6 @@ public class ArcSimGui extends JFrame {
         };
         fetchButton.addActionListener(e -> doFetch[0].run());
 
-        SwingUtilities.invokeLater(() -> doFetch[0].run());
-
         JTextField forecastDateField = new JTextField(java.time.LocalDate.now().plusDays(1).toString());
         JSpinner forecastHourSpinner = new JSpinner(new SpinnerNumberModel(12, 0, 23, 1));
         JButton fetchForecastButton = new JButton("Fetch Forecast");
@@ -873,7 +902,31 @@ public class ArcSimGui extends JFrame {
             t.start();
         });
 
+        JSpinner[] weatherSpinners = {windAvgSpinner, windGustSpinner, windStdDevSpinner, turbulencePctSpinner, windDirSpinner, tempSpinner, pressureSpinner};
+        JComboBox<String> conditions = conditionsBox("engine4.conditions", "Live weather or forecast", on -> {
+            weatherSiteSelector.lockToSpaar(on);
+            for (JSpinner sp : weatherSpinners) sp.setEnabled(!on);
+            fetchButton.setEnabled(!on);
+            fetchForecastButton.setEnabled(!on);
+            if (on) {
+                LateMarch.Afternoon march = LateMarch.typical();
+                windAvgSpinner.setValue(march.windMs());
+                windGustSpinner.setValue(march.gustMs());
+                windStdDevSpinner.setValue(march.windSdMs());
+                turbulencePctSpinner.setValue(100 * march.turbulence());
+                windDirSpinner.setValue(march.fromDeg());
+                tempSpinner.setValue(march.tempC());
+                pressureSpinner.setValue(march.pressureMbar());
+                weatherStatusLabel.setText(LateMarch.LABEL + ": " + LateMarch.reading().conditionText);
+            } else {
+                turbulencePctSpinner.setValue(17.0);
+                SwingUtilities.invokeLater(() -> doFetch[0].run());
+            }
+        });
+
         FormBuilder weatherForm = new FormBuilder();
+        weatherForm.addRow("Weather to design for:", conditions);
+        weatherForm.addRow("", hintLabel(LATE_MARCH_HINT));
         weatherForm.addRow("Launch site (weather pulled for this location):", weatherSiteSelector);
         weatherForm.addRow("", fetchButton);
         weatherForm.addRow("Or plan for a future launch time:", forecastRow);
@@ -995,7 +1048,7 @@ public class ArcSimGui extends JFrame {
                 "four margin fin CAD pairs land together in that one run subfolder."));
 
         Box groupedForm = Box.createVerticalBox();
-        groupedForm.add(titledGroup("Live weather source", weatherForm.panel()));
+        groupedForm.add(titledGroup("Weather", weatherForm.panel()));
         groupedForm.add(titledGroup("Rocket & components", rocketForm.panel()));
         groupedForm.add(titledGroup("Targets", targetForm.panel()));
         groupedForm.add(titledGroup("Search bounds & local sweep settings", boundsForm.panel()));
@@ -1026,7 +1079,8 @@ public class ArcSimGui extends JFrame {
                         "ballast/parachute/fin set to use.", "Not inspected yet", JOptionPane.WARNING_MESSAGE);
                 return;
             }
-            if (!weatherClient.hasCached()) {
+            boolean march = conditions.getSelectedIndex() == 0;
+            if (!march && !weatherClient.hasCached()) {
                 JOptionPane.showMessageDialog(this, "No weather data yet -- wait for the fetch to finish (see status above).",
                         "Weather not ready", JOptionPane.WARNING_MESSAGE);
                 return;
@@ -1047,13 +1101,14 @@ public class ArcSimGui extends JFrame {
             bounds.maxHoleRadiusM = (Double) maxHoleRadiusIn.getValue() * 0.0254;
             bounds.maxOuterIters = (Integer) maxSolverPasses.getValue();
             bounds.varyBuild = varyBuild.isSelected();
+            bounds.lateMarch = march;
 
             SimRunner runner = inspectedRunner[0];
             File ork = new File(orkField.getText().trim());
             File outDir = resolveOutDir(outDirField, ork, OutputNaming.WEATHER_DESIGN_FOLDER);
             int sweepSamples = (Integer) localSweepSamples.getValue();
 
-            WeatherClient.Reading base = weatherClient.cachedReading();
+            WeatherClient.Reading base = march ? LateMarch.reading() : weatherClient.cachedReading();
             WeatherClient.Reading effective = new WeatherClient.Reading(
                     base.locationName, (Double) windAvgSpinner.getValue(), (Double) windGustSpinner.getValue(),
                     (Double) windDirSpinner.getValue(), (Double) tempSpinner.getValue(), (Double) pressureSpinner.getValue(),
@@ -1217,17 +1272,24 @@ public class ArcSimGui extends JFrame {
     }
 
     private class SiteSelector extends JPanel {
-        private final JComboBox<String> combo;
+        private final JComboBox<Object> combo;
         private final JSpinner latSpinner;
         private final JSpinner lonSpinner;
         private final JSpinner altSpinner;
         private final JButton locateButton;
 
+        private static final String CUSTOM = "Custom...";
+
         SiteSelector() {
             super(new FlowLayout(FlowLayout.LEFT, 6, 0));
-            combo = new JComboBox<>(new String[]{
-                    LaunchSite.MDRA_SOD_FARM.label, LaunchSite.SPAAR_LANCASTER.label, "Custom..."
-            });
+            combo = new JComboBox<>();
+            combo.addItem(LaunchSite.SPAAR_LANCASTER);
+            combo.addItem(LaunchSite.MDRA_SOD_FARM);
+            combo.addItem(CUSTOM);
+            for (LaunchSite s : LaunchSite.narClubs()) combo.addItem(s);
+            combo.setPrototypeDisplayValue(LaunchSite.SPAAR_LANCASTER);
+            combo.setMaximumRowCount(20);
+            combo.setToolTipText(LaunchSite.NAR_NOTE);
             latSpinner = new JSpinner(new SpinnerNumberModel(39.0, -90.0, 90.0, 0.0001));
             lonSpinner = new JSpinner(new SpinnerNumberModel(-76.1, -180.0, 180.0, 0.0001));
             altSpinner = new JSpinner(new SpinnerNumberModel(100.0, -500.0, 10000.0, 1.0));
@@ -1243,7 +1305,7 @@ public class ArcSimGui extends JFrame {
             setCustomFieldsEnabled(false);
             syncSpinnersToSelection();
             combo.addActionListener(e -> {
-                setCustomFieldsEnabled(combo.getSelectedIndex() == 2);
+                setCustomFieldsEnabled(combo.getSelectedItem() == CUSTOM);
                 syncSpinnersToSelection();
             });
             locateButton.addActionListener(e -> onLocateCurrentPosition());
@@ -1273,7 +1335,7 @@ public class ArcSimGui extends JFrame {
                     locateButton.setText("Use Current Location");
                     try {
                         DeviceLocation.Reading r = get();
-                        combo.setSelectedIndex(2);
+                        combo.setSelectedItem(CUSTOM);
                         latSpinner.setValue(r.latitudeDeg);
                         lonSpinner.setValue(r.longitudeDeg);
                         altSpinner.setValue(r.altitudeM);
@@ -1297,12 +1359,15 @@ public class ArcSimGui extends JFrame {
             altSpinner.setEnabled(enabled);
         }
 
+        /** Late-March conditions belong to one field: show it and lock the choice. */
+        void lockToSpaar(boolean lock) {
+            if (lock) combo.setSelectedItem(LaunchSite.SPAAR_LANCASTER);
+            combo.setEnabled(!lock);
+            locateButton.setEnabled(!lock);
+        }
+
         private void syncSpinnersToSelection() {
-            LaunchSite preset = switch (combo.getSelectedIndex()) {
-                case 0 -> LaunchSite.MDRA_SOD_FARM;
-                case 1 -> LaunchSite.SPAAR_LANCASTER;
-                default -> null;
-            };
+            LaunchSite preset = combo.getSelectedItem() instanceof LaunchSite l ? l : null;
             if (preset != null) {
                 latSpinner.setValue(preset.latitudeDeg);
                 lonSpinner.setValue(preset.longitudeDeg);
@@ -1311,17 +1376,16 @@ public class ArcSimGui extends JFrame {
         }
 
         LaunchSite getSelectedSite() {
-            switch (combo.getSelectedIndex()) {
-                case 0: return LaunchSite.MDRA_SOD_FARM;
-                case 1: return LaunchSite.SPAAR_LANCASTER;
-                default: return LaunchSite.custom((Double) latSpinner.getValue(), (Double) lonSpinner.getValue(), (Double) altSpinner.getValue());
-            }
+            if (combo.getSelectedItem() instanceof LaunchSite l) return l;
+            return LaunchSite.custom((Double) latSpinner.getValue(), (Double) lonSpinner.getValue(), (Double) altSpinner.getValue());
         }
     }
 
     private class MultiSiteSelector extends JPanel {
         private final JCheckBox mdraBox;
         private final JCheckBox spaarBox;
+        private final JCheckBox narBox;
+        private final JComboBox<LaunchSite> narCombo;
         private final JCheckBox customBox;
         private final JSpinner latSpinner;
         private final JSpinner lonSpinner;
@@ -1331,6 +1395,13 @@ public class ArcSimGui extends JFrame {
         MultiSiteSelector() {
             super(new FlowLayout(FlowLayout.LEFT, 6, 0));
             mdraBox = new JCheckBox(LaunchSite.MDRA_SOD_FARM.label, true);
+            narBox = new JCheckBox("NAR club:", false);
+            narCombo = new JComboBox<>(LaunchSite.narClubs().toArray(new LaunchSite[0]));
+            narCombo.setPrototypeDisplayValue(LaunchSite.SPAAR_LANCASTER);
+            narCombo.setMaximumRowCount(20);
+            narCombo.setToolTipText(LaunchSite.NAR_NOTE);
+            narCombo.setEnabled(false);
+            narBox.addActionListener(e -> narCombo.setEnabled(narBox.isSelected()));
             spaarBox = new JCheckBox(LaunchSite.SPAAR_LANCASTER.label, true);
             customBox = new JCheckBox("Custom...", false);
             latSpinner = new JSpinner(new SpinnerNumberModel(39.0, -90.0, 90.0, 0.0001));
@@ -1349,8 +1420,10 @@ public class ArcSimGui extends JFrame {
             customBox.addActionListener(e -> setCustomFieldsEnabled(customBox.isSelected()));
             locateButton.addActionListener(e -> onLocateCurrentPosition());
 
-            add(mdraBox);
             add(spaarBox);
+            add(mdraBox);
+            add(narBox);
+            add(narCombo);
             add(customBox);
             add(new JLabel("lat:"));
             add(latSpinner);
@@ -1403,8 +1476,9 @@ public class ArcSimGui extends JFrame {
 
         List<LaunchSite> getSelectedSites() {
             List<LaunchSite> sites = new java.util.ArrayList<>();
-            if (mdraBox.isSelected()) sites.add(LaunchSite.MDRA_SOD_FARM);
             if (spaarBox.isSelected()) sites.add(LaunchSite.SPAAR_LANCASTER);
+            if (mdraBox.isSelected()) sites.add(LaunchSite.MDRA_SOD_FARM);
+            if (narBox.isSelected()) sites.add((LaunchSite) narCombo.getSelectedItem());
             if (customBox.isSelected()) {
                 sites.add(LaunchSite.custom((Double) latSpinner.getValue(), (Double) lonSpinner.getValue(), (Double) altSpinner.getValue()));
             }
@@ -1414,6 +1488,8 @@ public class ArcSimGui extends JFrame {
         void setSelectedSites(List<LaunchSite> sites) {
             mdraBox.setSelected(false);
             spaarBox.setSelected(false);
+            narBox.setSelected(false);
+            narCombo.setEnabled(false);
             customBox.setSelected(false);
             setCustomFieldsEnabled(false);
             for (LaunchSite site : sites) {
@@ -1421,6 +1497,10 @@ public class ArcSimGui extends JFrame {
                     mdraBox.setSelected(true);
                 } else if (site.latitudeDeg == LaunchSite.SPAAR_LANCASTER.latitudeDeg && site.longitudeDeg == LaunchSite.SPAAR_LANCASTER.longitudeDeg) {
                     spaarBox.setSelected(true);
+                } else if (site.id.startsWith("NAR_") && !narBox.isSelected()) {
+                    narBox.setSelected(true);
+                    narCombo.setEnabled(true);
+                    narCombo.setSelectedItem(site);
                 } else {
                     customBox.setSelected(true);
                     setCustomFieldsEnabled(true);
@@ -1433,8 +1513,9 @@ public class ArcSimGui extends JFrame {
 
         List<String> getSelectedSiteSpecs() {
             List<String> specs = new java.util.ArrayList<>();
-            if (mdraBox.isSelected()) specs.add("MDRA_SOD_FARM");
-            if (spaarBox.isSelected()) specs.add("SPAAR_LANCASTER");
+            if (spaarBox.isSelected()) specs.add(LaunchSite.SPAAR_LANCASTER.id);
+            if (mdraBox.isSelected()) specs.add(LaunchSite.MDRA_SOD_FARM.id);
+            if (narBox.isSelected()) specs.add(((LaunchSite) narCombo.getSelectedItem()).id);
             if (customBox.isSelected()) {
                 specs.add(String.format("CUSTOM:%s|%s|%s", latSpinner.getValue(), lonSpinner.getValue(), altSpinner.getValue()));
             }

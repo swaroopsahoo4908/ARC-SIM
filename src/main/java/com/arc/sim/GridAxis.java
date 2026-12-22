@@ -94,7 +94,7 @@ public class GridAxis {
         cfg.rodAngle = axis(props, "rodAngle", 0, 6, 3.0);
 
         List<LaunchSite> sites = new ArrayList<>();
-        String sitesStr = props.getProperty("sites", "MDRA_SOD_FARM,SPAAR_LANCASTER");
+        String sitesStr = props.getProperty("sites", "SPAAR_LANCASTER,MDRA_SOD_FARM");
         for (String s : sitesStr.split(",")) {
             sites.add(LaunchSite.parse(s.trim()));
         }

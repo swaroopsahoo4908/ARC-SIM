@@ -66,6 +66,7 @@ public class WeatherDrivenDesign {
         double targetTimeCenterS = (targetTimeMinS + targetTimeMaxS) / 2.0;
 
         File runDir = OutputNaming.uniqueDir(orkFile, outDir, "weatherdesign");
+        if (bounds.lateMarch) runner.setWindsAloft(LateMarch.profile());   // the day-of sweep below flies it too
         final boolean useCadMesh = MeshSource.useCad();
 
         System.out.println("=== ENGINE 3: Weather-Driven Design ===");
@@ -187,6 +188,7 @@ public class WeatherDrivenDesign {
         return () -> {
             if (Thread.currentThread().isInterrupted()) return null;
             SimRunner marginRunner = new SimRunner(mainSolve.savedOrkFile);
+            if (bounds.lateMarch) marginRunner.setWindsAloft(LateMarch.profile());
             Rocket marginRocket = marginRunner.getDocument().getRocket();
             TrapezoidFinSet marginFinSet = RocketComponents.findFinSet(marginRocket);
 
@@ -386,6 +388,7 @@ public class WeatherDrivenDesign {
         b.maxHoleRadiusM = src.maxHoleRadiusM * BOUND_WIDEN_FACTOR;
         b.maxOuterIters = src.maxOuterIters;
         b.varyBuild = src.varyBuild;
+        b.lateMarch = src.lateMarch;
         b.chuteBaseDiameterM = src.chuteBaseDiameterM;
         b.startHoleRadiusM = src.startHoleRadiusM;
         return b;

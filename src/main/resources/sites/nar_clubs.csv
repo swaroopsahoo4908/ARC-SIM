@@ -1,0 +1,260 @@
+# NAR clubs from the club finder at nar.org/LocalClubs, read 2026-12-22. Position is the club's listed one, rounded to 0.01 deg,
+# not its launch field. Town and state are the nearest ones to it; height is Open-Meteo's ground elevation there.
+state|club|section|town|lat|lon|altM
+AK|Alaska NorthStars|726|Eagle River|61.26|-149.47|466
+AL|Birmingham Rocket Boys|665|Meadowbrook|33.40|-86.71|179
+AL|Civil Air Patrol - STaCE|1017|Huntsville|34.73|-86.60|188
+AL|Huntsville Area Rocket Association|403|Owens Cross Roads|34.63|-86.55|215
+AL|Propel Science Foundation|956|Littleville|34.55|-87.70|246
+AR|Batesville-Independence Rocketry Directorate|961|Batesville|35.78|-91.62|97
+AR|Central Arkansas Rocketry|909|Little Rock|34.75|-92.35|123
+AR|Reddie Rockets|777|Arkadelphia|34.13|-93.06|89
+AZ|Brophy Rocketry Club|924|Phoenix|33.51|-112.08|347
+AZ|Four Peaks Rocketeers|958|Apache Junction|33.46|-111.58|567
+AZ|Hopi Hawks|636|Scottsdale|33.49|-111.92|380
+AZ|Kingman Rocketeers|885|Dolan Springs|35.67|-114.05|840
+AZ|South Mountain Rocketeers|994|Guadalupe|33.35|-111.97|386
+AZ|South West Arizona Group Rocketry|940|Laveen|33.28|-112.19|309
+AZ|Southern Arizona Rocketry Association|545|Tanque Verde|32.30|-110.79|823
+AZ|Superstition Spacemodeling Society|506|Glendale|33.56|-112.13|371
+CA|AIAA OC Rocketry|718|Irvine|33.69|-117.81|21
+CA|ARLISS|801|Davis|38.55|-121.79|16
+CA|Civil Air Patrol East Bay Cadet Squadron 18|976|Fremont|37.54|-122.01|13
+CA|Diablo Aerospace Society|1030|Pacheco|37.97|-122.07|12
+CA|Diego Area Rocket Team|317|Fairbanks Ranch|32.92|-117.14|131
+CA|Gaucho Rocket Project|996|Isla Vista|34.42|-119.86|4
+CA|Livermore Unit of the NAR|534|Livermore|37.68|-121.74|169
+CA|Los Angeles Metro Model Rocket Society|915|Van Nuys|34.17|-118.45|209
+CA|Loyola High Rocketry Club|1033|Silver Lake|34.05|-118.30|60
+CA|Lucky Star Rocket Club|995|Irvine|33.69|-117.77|48
+CA|Master Arts Festival|1004|Aliso Viejo|33.57|-117.74|188
+CA|Mission Launch Rocketry|1002|Santa Clara|37.39|-121.98|7
+CA|Mojave Overachieving Rocketry Enthusiasts|919|Oak Hills|34.42|-117.41|1105
+CA|Ohlone Aerospace and Rocketry Club|1006|Fremont|37.53|-121.92|96
+CA|Pacific Academy Rocketry Club|975|Irvine|33.67|-117.80|33
+CA|Providence Rocketry Society|988|Rancho Cucamonga|34.14|-117.58|482
+CA|Rocketry Organization of California|538|Altadena|34.20|-118.13|529
+CA|Southern California Rocket Association|430|Fullerton|33.89|-117.93|88
+CA|Space Pickles Rocketry|1013|Union City|37.57|-122.02|15
+CA|Stanford Student Space Initiative|986|Stanford|37.43|-122.17|27
+CA|Temecula Rocket Group|690|Temecula|33.50|-117.10|377
+CA|UG Missiles, Ballistics, & Rocketry Association|881|Chino|34.01|-117.68|223
+CA|Vocational STEAM Works Rocketry|888|El Cajon|32.79|-116.97|135
+CO|CloudBusters|807|Durango|37.27|-107.87|2059
+CO|Colorado Rocketry Association of Space Hobbyists|482|Glendale|39.73|-104.91|1632
+CO|Colorado Springs Rocket Society|515|Colorado Springs|38.91|-104.80|2006
+CO|CSU Ram Rocketry|991|Fort Collins|40.58|-105.08|1525
+CO|Lost Mosquitos|874|Superior|39.96|-105.15|1652
+CO|Northern Colorado Rocketry|565|Boulder|40.02|-105.27|1623
+CO|San Luis Valley Rocketeers|774|Alamosa|37.47|-105.87|2301
+CO|Southern Colorado Rocketeers|632|Colorado City|38.15|-104.80|1656
+CO|W. Area Rec. Pursuits of CO's Rocketry Excellence|963|Grand Junction|39.06|-108.58|1388
+CT|American Rocketry Challenge CT Group|946|Tolland|41.87|-72.37|199
+CT|CATO Rocketry Club|581|Wallingford|41.46|-72.82|27
+DC|DC Model Rocketry Club|1010|Washington|38.95|-77.00|49
+FL|Advanced Rocketry Collegiate Society|964|Rockledge|28.28|-80.74|5
+FL|Cub Scout Pack 43|990|Pinecrest|25.67|-80.27|1
+FL|Florida Association of Spacemodeling Hobbyists|688|Pine Ridge|26.25|-81.76|6
+FL|Florida Spacemodeling Association|481|Royal Palm Beach|26.74|-80.24|7
+FL|Homestead Public Rocketry Club|745|Princeton|25.54|-80.40|4
+FL|Lake Nona High School Rocketry Team|1031|Buenaventura Lakes|28.38|-81.25|30
+FL|Public Youth Rocketry Organization|1026|Sunrise|26.15|-80.12|4
+FL|Regional Orlando Applied Rocketry|795|Christmas|28.56|-81.02|17
+FL|Rockets of Orlando's Community Kids|622|Oviedo|28.65|-81.21|21
+FL|Ruckus Rocketry|1027|Marathon|24.73|-81.04|2
+FL|Santa Fe Soaring Saints|904|Alachua|29.70|-82.40|59
+FL|South East Alabama Rocketry Society|572|Pretty Bayou|30.17|-85.71|0
+FL|Spaceport Rocketry Association|342|Grant-Valkaria|27.92|-80.67|7
+FL|St. Augustine Rocketeers|876|Fruit Cove|30.15|-81.57|10
+FL|Tampa Bay Rocketry Association|934|High Point|28.52|-82.54|5
+GA|Georgia Tech Ramblin' Rocket Club|701|Atlanta|33.78|-84.40|288
+GA|Georgia Wing CAP|1039|Fair Oaks|33.91|-84.54|336
+GA|Society of Tellus Amateur Rocketry|737|Cartersville|34.24|-84.77|255
+GA|Southern Area Rocketry|571|Roswell|34.04|-84.39|324
+GA|Thomasville Rocketry|1019|Moultrie|31.31|-83.93|112
+HI|Center for Aerospace Ed. Launch for Univ. Students|800|Kane'ohe|21.41|-157.81|46
+HI|Hawaii Rockets|782|Makakilo|21.35|-158.09|175
+HI|HPR and Aerospace for Waldorf K-12 Students|970|Makawao|20.87|-156.32|408
+IA|Fairfax Society of Rocketry|849|Fairfax|41.93|-91.77|235
+ID|High Desert Rocketry Association|923|Rigby|43.67|-111.94|1474
+IL|Central Illinois Aerospace|527|Savoy|40.06|-88.24|221
+IL|Chicago Certlings|922|Chicago|41.87|-87.65|185
+IL|Fox Valley Rocketeers|683|Lakewood|42.26|-88.40|280
+IL|Illinois Rocketry Society|708|Des Plaines|42.02|-87.87|205
+IL|NAR of the Quad Cities|678|Rock Falls|41.79|-89.68|204
+IL|Northern Illinois Rocketry Association|117|Glendale Heights|41.92|-88.06|232
+IL|Prairie State Rocketry|528|Aurora|41.73|-88.24|217
+IL|The Forgottonia Rocketry Group|875|Macomb|40.46|-90.68|215
+IN|A Method Of Reaching Extreme Altitudes|540|Zionsville|39.97|-86.26|274
+IN|Indiana Rocketry Society|711|West Lafayette|40.46|-86.95|214
+IN|Laünch Crüe|519|Dale|38.25|-87.07|159
+IN|Michiana Rocketry|721|Trail Creek|41.70|-86.87|194
+IN|Monroe County Rocketry Club|887|Bloomington|39.25|-86.51|178
+IN|Rocketeers of Central Indiana|625|Muncie|40.18|-85.33|294
+IN|Rose Rocketry|1007|Seelyville|39.48|-87.32|167
+IN|Summit City Aerospace Modelers|282|Avilla|41.37|-85.24|297
+IN|The Hyperon Project|897|Southport|39.68|-86.20|206
+KS|Air Capital STEM Club|842|Bellaire|37.70|-97.27|423
+KS|Emerald City Rocket Club|751|De Soto|38.95|-94.97|255
+KS|Jayhawk High Power Rocketry|900|Lawrence|38.96|-95.25|303
+KS|Kansas Organization for Space Modeling|427|Andover|37.75|-97.08|402
+KS|Mid America Rocket Society of Kansas City|944|Overland Park|38.96|-94.68|296
+KY|Patriot Rocket Club|1024|Scottsville|36.74|-86.21|246
+KY|Space Model Rocketry|928|Radcliff|37.83|-85.94|234
+LA|South Louisiana Rocketry|596|Luling|29.90|-90.35|2
+LA|STARBASE Louisiana Rocketry|936|Bossier City|32.50|-93.68|54
+LA|The Fighting Owls|938|Meraux|29.94|-89.95|1
+MA|Belmont Aerospace Student Society|920|Belmont|42.41|-71.20|74
+MA|Central Massachusetts Spacemodeling Society|464|Amesbury|42.87|-70.94|33
+MA|JP Rocketeers|845|Jamaica Plain|42.31|-71.11|25
+MA|Nite Owl Rocketry Gild|799|Salem|42.52|-70.89|4
+MA|Sci-Tech Rocketeers|846|Cochituate|42.32|-71.33|65
+MA|Tufts Rocketry|1000|Medford|42.41|-71.12|19
+MA|UMass Lowell Rocketry Club|932|Lowell|42.65|-71.33|22
+MA|Westboro Rocketry Association|914|Westborough|42.26|-71.62|113
+MD|FIRE Rockets|903|Westphalia|38.84|-76.80|67
+MD|Maryland Eastern Shore Rocketry Association|962|Severna Park|39.08|-76.56|26
+MD|NAR Headquarters Astromodeling Section, NARHAMS|139|Catonsville|39.28|-76.74|155
+ME|Pine Tree Model Rocketry|998|Richmond|44.15|-69.92|61
+MI|Huron Valley Rocket Society|463|Farmington|42.46|-83.41|274
+MI|Jackson Model Rocketry Club|620|Jackson|42.24|-84.45|306
+MI|Muskegon Michigan Area Rocketry|702|Roosevelt Park|43.20|-86.27|192
+MI|Northeast Michigan Rocket Association|889|East Tawas|44.30|-83.48|194
+MI|Northville High School TARC|859|Northville|42.43|-83.48|251
+MI|Oakland County 4-H Sport Rocket Club|980|Oxford|42.80|-83.34|317
+MI|SW MI Assoc. of Spacemodeling Hobbyists|500|Roosevelt Park|43.20|-86.27|192
+MI|Troy Model Rocketry Club|997|Sterling Heights|42.57|-83.09|197
+MI|Tuskegee Airmen Rocket Club|816|Highland Park|42.36|-83.10|194
+MN|Minnesota Amateur Spacemodelers Association|576|Mendota Heights|44.86|-93.11|269
+MO|Aluminet Eclipse|819|Columbia|38.97|-92.26|247
+MO|Columbia Aerospace Association ARC Team|969|Columbia|38.97|-92.26|247
+MO|FBCOF Rocket Club|1014|Cottleville|38.77|-90.68|188
+MO|Festus High School ARC|827|Festus|38.22|-90.41|146
+MO|MO Wing CAP Aerospace STEM Academy|770|Waynesville|37.80|-92.20|309
+MO|Saint Louis Rocketry Association|551|Wentzville|38.80|-90.85|162
+MO|Southwest Missouri Rocket Society|1016|Greenfield|37.29|-93.85|346
+MO|Warrensburg Area Rocket Pad|895|Warrensburg|38.74|-93.79|219
+MS|Magnolia State Rocketry Association|894|Eupora|33.55|-89.29|155
+MT|NAR Montana|623|Billings|45.77|-108.62|992
+NC|Oak City Rocketry Club|1025|West Raleigh|35.94|-78.67|109
+NC|Rocketry of Central Carolina|608|Charlotte|35.24|-80.77|218
+NC|Saturn Rocketry Club|705|Marion|35.67|-81.91|374
+NC|Triangle Rocketry Guild|981|Chapel Hill|35.92|-79.00|96
+ND|North Dakota Rocketry Association|628|Grand Forks|47.90|-97.04|257
+NE|Fillmore County 4H S.T.E.A.M. Punks|941|Geneva|40.53|-97.61|500
+NE|The Heartland Organization of Rocketry|562|Omaha|41.27|-96.00|362
+NH|Lake Winnipesaukee High Powered Rocketry|834|Gilford|43.60|-71.36|188
+NJ|Academy Space Technology Research Organization|999|Morris Plains|40.85|-74.50|202
+NJ|Bridgeton Area Rocket Club|775|Absecon|39.42|-74.50|0
+NJ|Central New Jersey Area Rocketry Society|698|Lakewood|40.12|-74.27|27
+NJ|Chatham Troop 8 Rocketry|966|Chatham|40.74|-74.38|74
+NJ|Garden State Spacemodeling Society of New Jersey|439|Bradley Gardens|40.58|-74.68|17
+NJ|Middlesex County 4-H|1037|Helmetta|40.40|-74.43|39
+NJ|Montgomery High School Aerospace Club|965|Princeton|40.42|-74.69|36
+NJ|Morristown High School ARC|861|Morristown|40.80|-74.49|106
+NJ|Pocono Area Rocketry Section|968|Oxford|40.92|-74.95|136
+NJ|Princeton Airport Aerospace|1005|Princeton|40.40|-74.66|40
+NM|Alamogordo Amateur Rocketry Society|917|La Luz|32.96|-105.98|1369
+NM|Albuquerque Rocket Society|573|Lee Acres|35.14|-106.70|1546
+NM|Civil Air Patrol Roswell Composite Squadron|947|Roswell|33.41|-104.52|1094
+NM|Cotton City Area Rocket Club|748|Lordsburg|32.05|-108.91|1295
+NM|Fellowship of Las Cruces Area Rocket Enthusiasts|577|Las Cruces|32.37|-106.74|1317
+NM|New Mexico State University Atomic Aggies|982|University Park|32.28|-106.75|1201
+NM|Pecos Valley Rocketeers|984|Artesia|32.84|-104.40|1032
+NM|TARC Star Destroyers|945|Sandia Heights|35.18|-106.51|1794
+NM|ZIA Spacemodelers|517|White Rock|35.82|-106.20|1937
+NV|Sierra Rocketry Association|728|Gardnerville Ranchos|38.91|-119.74|1469
+NY|Albany-Schenectady-Troy Rocket Enthusiasts|471|Delmar|42.62|-73.86|75
+NY|Army Rocketry and Engineering Sciences Team|948|Crompond|41.28|-73.89|119
+NY|Harlem Launch Alliance|989|New York|40.82|-73.95|55
+NY|Monroe Astronautical Rocket Society|136|Gasport|43.20|-78.57|157
+NY|NAR of Buffalo and Western New York|765|Keuka Park|42.69|-77.19|274
+NY|NYC Rocketeers|1038|Brooklyn|40.63|-73.96|16
+NY|Rensselaer Rocket Society|835|Troy|42.73|-73.68|69
+NY|RIT Launch Initiative|808|Rochester|43.09|-77.67|171
+NY|Rocky's Launch Project|978|Rochester|43.13|-77.63|169
+NY|Syracuse Rocket Club|566|Lyncourt|43.07|-76.11|156
+NY|Union College Rocket Club|1011|Schenectady|42.82|-73.93|82
+NY|Up & Above Space|1034|Manhattan|40.78|-73.98|43
+NY|Warriors Rocket Club|1035|Red Oaks Mill|41.67|-73.89|48
+NY|Washington Heights|1029|Inwood|40.85|-73.93|70
+NY|Western New York ARC|907|East Aurora|42.77|-78.60|288
+OH|Andromeda Xperimental Research|1028|Oakwood|39.74|-84.16|285
+OH|Case Rocket Team|926|Bratenahl|41.51|-81.61|207
+OH|Central Ohio Rocketry and Spacemodeling Alliance|787|Upper Arlington|39.95|-83.08|249
+OH|Columbus Society for the Advancement of Rocketry|113|Columbus|40.02|-82.99|264
+OH|Mantua Township Missile Agency|606|Chardon|41.58|-81.20|391
+OH|Ragnarök Launch Systems|1009|Cleveland|41.50|-81.67|201
+OH|Ripley Ohio Association of Rocketry|851|Ripley|38.75|-83.85|155
+OH|Skybusters|535|Strongsville|41.29|-81.82|313
+OH|Southwestern Ohio Rocketry Association|624|Lebanon|39.43|-84.17|236
+OH|Springboro High School Rocketry Club|863|Springboro|39.53|-84.24|268
+OH|Toledo High Power Rocketry|1020|Maumee|41.58|-83.65|195
+OH|W Virginia and SE Ohio Association of Rocketry|564|Jackson|39.00|-82.57|258
+OH|West Park Friends Rocketry|993|Lakewood|41.45|-81.79|237
+OH|Wright Stuff Rocketeers|703|Waynesville|39.54|-84.10|277
+OK|Tulsa Rocketry|812|Jenks|36.03|-96.00|196
+ON|Astronautical Society of Toronto|780|Burlington|43.33|-79.81|94
+ON|Cambridge Rocket Club|1008|Cambridge|43.44|-80.35|312
+ON|SW Ontario Association of Rocket Modelers|752|Walpole Island|42.43|-82.19|180
+OR|Cub Scout Pack 223|1032|Jennings Lodge|45.39|-122.63|10
+OR|Eugene Rocketry|733|Veneta|44.00|-123.22|143
+OR|Gorge Rocket Club|790|Odell|45.64|-121.56|235
+OR|Oregon Rocketry Enthusiasts Organization|555|Hillsboro|45.55|-123.02|57
+OR|Southern Oregon Rocketry|793|Williams|42.22|-123.28|433
+OR|Yamhill Carlton Rocketry|836|Yamhill|45.34|-123.19|55
+PA|Central Pennsylvania Rocketeers|659|Milton|41.01|-76.85|150
+PA|Lehigh University Rocketry Association|971|Fountain Hill|40.61|-75.38|81
+PA|Philadelphia Area Rocketry Association|520|Sellersville|40.36|-75.32|134
+PA|Pittsburgh Space Command|473|Brackenridge|40.60|-79.73|307
+RI|Rhode Island Model Rocket Association|755|East Greenwich|41.65|-71.47|32
+SC|G-BLAST Rocket Club|824|Elgin|34.13|-80.79|75
+SC|Rocketry Organization of South Carolina|648|East Sumter|33.94|-80.32|49
+SC|UofSC Rocketry Club|918|Columbia|33.99|-81.03|67
+SD|South Dakota Rocket Jockey's|785|Volga|44.51|-96.87|496
+SD|Tri-State Rocketry|1022|Dakota Dunes|42.49|-96.48|331
+TN|Bluegrass Rocketry Society|657|Farragut|35.93|-84.08|288
+TN|Mid-South Rocket Society|550|Bartlett|35.23|-89.85|97
+TN|MUS Rocket Science Program|979|Germantown|35.10|-89.85|107
+TN|Music City Missile Club|589|Columbia|35.67|-87.09|185
+TN|Scenic City Missile Works|833|Signal Mountain|35.15|-85.34|543
+TX|Alamo Rocketeers|661|Kerrville|30.07|-99.17|517
+TX|Austin Area Rocketry Group|585|Windemere|30.46|-97.63|229
+TX|Battle Rocketry|935|Wyldwood|30.10|-97.50|142
+TX|Dallas Area Rocket Society|308|Lake Dallas|33.12|-97.02|174
+TX|Horizon City Rocketry|798|Sparks|31.77|-106.30|1215
+TX|NASA/Houston Rocket Club|365|Webster|29.56|-95.13|9
+TX|Rio Grande Valley Rocket Club|604|McAllen|26.24|-98.21|33
+TX|South Texas Rocketry Group|921|Beeville|28.37|-97.80|86
+TX|South West Austin Rocket Modelers|911|Shady Hollow|30.21|-97.94|313
+TX|Space and Engineering Technologies Academy|570|Windcrest|29.50|-98.40|225
+TX|Sun City Summit Rocket Team|939|El Paso|31.77|-106.50|1195
+TX|Tripoli Houston Rocket Club|916|League City|29.52|-95.10|2
+TX|West Texas Space Vaqueres|896|San Angelo|31.47|-100.44|568
+TX|Western Tech Aerospace & Rocket Club|1021|Socorro|31.67|-106.32|1120
+UT|Lehi Experimental Aerospace Program|1012|Lehi|40.44|-111.89|1477
+UT|Southern Utah Rocket Club|831|Toquerville|37.24|-113.33|1080
+UT|Utah Rocket Club|523|Willard|40.74|-111.84|1409
+UT|Utah Tech Rocket Club|1036|Saint George|37.10|-113.56|815
+VA|John Champe High School Model Rocketry Club|905|Brambleton|38.93|-77.57|107
+VA|Mr. T's STREAMporium|868|Tuckahoe|37.60|-77.57|82
+VA|Northern Virginia Association of Rocketry|205|Fairfax Station|38.82|-77.32|126
+VA|South Eastern Virginia Rocketry Association|621|Chesapeake|36.80|-76.18|7
+VA|Valley AeroSpace Team|687|Monterey|38.38|-79.61|833
+VA|Vikings Rocket Society|203|Wyndham|37.86|-77.69|97
+VT|Champlain Region Model Rocket Club|643|Essex Junction|44.50|-73.09|133
+VT|Southern Vermont Rocketry Society|899|Vernon|42.75|-72.58|304
+WA|Boeing Employees Model Rocket Club|627|Lakeland North|47.33|-122.27|146
+WA|Lower Yakima Valley Rocket Clubs|972|Grandview|46.25|-119.90|252
+WA|S. Seattle College & Museum of Flight Consortium|848|White Center|47.54|-122.39|54
+WA|Tri-Cities Rocketeers|736|West Richland|46.29|-119.37|199
+WA|Washington Aerospace|578|Eastgate|47.61|-122.16|35
+WA|WSU Everett Rocket Team|912|Everett|47.99|-122.20|31
+WI|Civil Air Patrol, Wyalusing Composite Squadron|1023|Prairie du Chien|43.02|-91.12|200
+WI|Cool City Rocketeers|747|Two Rivers|44.17|-87.59|187
+WI|Lakeshore Area Rocket Society|692|Sheboygan|43.74|-87.72|193
+WI|Marshfield Aviation, Rocketry and Spaceflight Club|901|Marshfield|44.67|-90.18|395
+WI|Pioneer Rocketry|985|Platteville|42.72|-90.39|318
+WI|Wisconsin Organization of Spacemodeling Hobbyists|558|Waunakee|43.18|-89.45|282
+WV|West Virginia Rocketry Association|749|Monongah|39.43|-80.20|344
+WY|Wyoming High Flyers Rocket Club|753|Buffalo|44.31|-106.69|1452
