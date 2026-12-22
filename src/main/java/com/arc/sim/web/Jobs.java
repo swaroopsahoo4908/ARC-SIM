@@ -467,8 +467,21 @@ public final class Jobs {
         List<Object> list = new ArrayList<>();
         Job mineLatest = null;
         int run = 0, q = 0;
+        int hostRun = 0, hostQ = 0;
         for (Job j : rows) {
-            if (!mayTouch(j, viewer)) continue;
+            if (!mayTouch(j, viewer)) {
+                // A web user also sees the host's own jobs while they are queued or running (read-only), so a
+                // slow queue explains itself. Other users' jobs stay private.
+                if (j.owner == null && j.active()) {
+                    Map<String, Object> m = new LinkedHashMap<>(j.json());
+                    m.put("host", true);
+                    m.put("owner", "host");
+                    list.add(m);
+                    if (j.state.equals("running")) hostRun++;
+                    else hostQ++;
+                }
+                continue;
+            }
             list.add(j.json());
             mineLatest = j;
             if (j.state.equals("running")) run++;
@@ -479,7 +492,9 @@ public final class Jobs {
         else if (mineLatest != null) out.putAll(mineLatest.json());
         else out.putAll(Json.map("name", "", "state", "idle"));
         out.put("jobs", list);
-        out.put("summary", run == 0 && q == 0 ? "Idle" : run + " running" + (q > 0 ? ", " + q + " queued" : ""));
+        String summary = run == 0 && q == 0 ? "Idle" : run + " running" + (q > 0 ? ", " + q + " queued" : "");
+        if (hostRun + hostQ > 0) summary += "; host: " + (hostRun > 0 ? hostRun + " running" : "") + (hostRun > 0 && hostQ > 0 ? ", " : "") + (hostQ > 0 ? hostQ + " queued" : "");
+        out.put("summary", summary);
         out.put("atOnce", atOnce());
         out.put("maxAtOnce", maxAtOnce());
         out.put("logEnd", LogBuffer.end());

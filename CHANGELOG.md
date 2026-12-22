@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed (web)
+- A web user's job panel also lists the host's own jobs while they are queued or running, marked "[host]" with no Cancel button, and the summary adds "host: 1 running". A slow queue now explains itself. Other users' jobs stay private, and only the host can cancel host jobs. `HostJobsVisibleTest`.
+
 ### Added (tabs)
 - *Atmosphere* (window and web): the launch-day air and what each part does to the flight.
   - Pad pressure from a weather report's sea-level pressure (standard lapse).

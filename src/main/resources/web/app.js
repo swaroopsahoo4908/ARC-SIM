@@ -422,6 +422,7 @@ const Jobs = {
   seen: new Map(),
   notifyFinished(list) {
     for (const j of list) {
+      if (j.host) continue;
       const before = Jobs.seen.get(j.id);
       Jobs.seen.set(j.id, { state: j.state, ranMs: j.state === 'running' ? (before && before.ranMs ? before.ranMs : Date.now()) : (before ? before.ranMs : 0) });
       if (!before || before.state !== 'running' || j.state === 'running' || j.state === 'queued') continue;
@@ -446,10 +447,12 @@ const Jobs = {
       const bar = el('span', { class: 'pbar' + (j.state === 'running' && !(j.total > 0) ? ' ind' : '') }, el('i', { style: { width: (j.state === 'done' ? 100 : pct) + '%' } }), el('span', {}, text));
       const time = j.state === 'running' ? `elapsed ${j.elapsed}${j.eta ? '   ETA ' + j.eta : ''}` : (j.elapsed && j.state !== 'queued' ? 'took ' + j.elapsed : ' ');
       const active = j.state === 'queued' || j.state === 'running';
-      const b = W.button(active ? 'Cancel' : 'Dismiss', async () => { await api(active ? '/api/jobs/cancel' : '/api/jobs/dismiss', { body: { id: j.id } }); Jobs.poll(); }, { cls: 'small' });
-      if (j.stopping) b.disabled = true;
-      box.append(el('div', { class: 'jrow' }, el('span', { class: 'jstate', style: { color: colors[j.state] } }, names[j.state] || j.state),
-        el('span', { class: 'jname', title: j.name }, `${j.tag}  ${j.name}`), bar, el('span', { class: 'jtime' }, time), b));
+      // The host's own jobs show on a web user's list too, read-only: no Cancel, marked "host".
+      const b = j.host ? el('span', { class: 'jtime', title: 'Started on the Arc-Sim computer; only the host can cancel it' }, 'host')
+        : W.button(active ? 'Cancel' : 'Dismiss', async () => { await api(active ? '/api/jobs/cancel' : '/api/jobs/dismiss', { body: { id: j.id } }); Jobs.poll(); }, { cls: 'small' });
+      if (j.stopping && !j.host) b.disabled = true;
+      box.append(el('div', { class: 'jrow' + (j.host ? ' jhost' : '') }, el('span', { class: 'jstate', style: { color: colors[j.state] } }, names[j.state] || j.state),
+        el('span', { class: 'jname', title: j.host ? j.name + ' (the host\'s job)' : j.name }, `${j.tag}  ${j.host ? '[host] ' : ''}${j.name}`), bar, el('span', { class: 'jtime' }, time), b));
     }
   },
 };
