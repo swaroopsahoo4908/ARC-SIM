@@ -2439,6 +2439,8 @@ public final class WebServer {
             javax.swing.JComponent c = switch (kind) {
                 case "cfd" -> new com.arc.sim.cfd.CfdPanel(host);
                 case "finlab" -> new com.arc.sim.fin.FinLabPanel(host);
+                case "loads" -> new com.arc.sim.loads.AirframePanel(host, com.arc.sim.loads.AirframePanel.Mode.LOADS);
+                case "stability" -> new com.arc.sim.loads.AirframePanel(host, com.arc.sim.loads.AirframePanel.Mode.STABILITY);
                 case "launch" -> new com.arc.sim.cfd.LaunchPanel(host);
                 default -> throw new HttpError(400, "No panel " + kind);
             };

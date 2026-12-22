@@ -100,6 +100,8 @@ public class ArcSimGui extends JFrame {
         cfdTabs.addTab("Live Launch", new com.arc.sim.cfd.LaunchPanel(cfdHost));
         tabs.addTab("CFD", cfdTabs);
         tabs.addTab("Fin Lab", new com.arc.sim.fin.FinLabPanel(cfdHost));
+        tabs.addTab("Structural Loads", new com.arc.sim.loads.AirframePanel(cfdHost, com.arc.sim.loads.AirframePanel.Mode.LOADS));
+        tabs.addTab("Dynamic Stability", new com.arc.sim.loads.AirframePanel(cfdHost, com.arc.sim.loads.AirframePanel.Mode.STABILITY));
         hostingPanel = new HostingPanel(this::showPasswordDialog);
         tabs.addTab("Hosting", hostingPanel);
         mainTabs = tabs;
