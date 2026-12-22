@@ -2441,6 +2441,7 @@ public final class WebServer {
                 case "finlab" -> new com.arc.sim.fin.FinLabPanel(host);
                 case "loads" -> new com.arc.sim.loads.AirframePanel(host, com.arc.sim.loads.AirframePanel.Mode.LOADS);
                 case "stability" -> new com.arc.sim.loads.AirframePanel(host, com.arc.sim.loads.AirframePanel.Mode.STABILITY);
+                case "atmosphere" -> new com.arc.sim.atmo.AtmospherePanel(host);
                 case "launch" -> new com.arc.sim.cfd.LaunchPanel(host);
                 default -> throw new HttpError(400, "No panel " + kind);
             };

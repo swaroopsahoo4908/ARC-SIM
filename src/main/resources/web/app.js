@@ -2928,6 +2928,7 @@ async function init() {
     ['Fin Lab', finLabTab()],
     ['Structural Loads', remotePanel('loads')],
     ['Dynamic Stability', remotePanel('stability')],
+    ['Atmosphere', remotePanel('atmosphere')],
     ['Flight Logs', flightLogTab()],
     ['Launch Day', launchDayTab()],
     ...(S.info.host ? [['Hosting', hostingTab()]] : []),

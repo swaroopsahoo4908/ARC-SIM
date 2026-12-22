@@ -80,6 +80,7 @@ public class SimRunner {
         c.seed = seed;
         c.windsAloft = windsAloft;
         c.nominalDeployment = nominalDeployment;
+        c.powerLawOnly = powerLawOnly;
         return c;
     }
 
@@ -325,7 +326,7 @@ public class SimRunner {
         if (seed != null) {
             opt.setRandomSeed(WindSeeder.mix(seed, 0));
         }
-        applyWindShearProfile(opt, env, seed, windsAloft != null ? windsAloft : WindsAloft.forSite(env.site));
+        applyWindShearProfile(opt, env, seed, powerLawOnly ? null : windsAloft != null ? windsAloft : WindsAloft.forSite(env.site));
 
         FlightCal cal = calibration;
         Variation v = variation;
@@ -398,6 +399,13 @@ public class SimRunner {
     private volatile WindsAloft.Profile windsAloft;
 
     private volatile boolean nominalDeployment;
+
+    private volatile boolean powerLawOnly;
+
+    /** Winds above 10 m from the 1/7 power law even when a winds-aloft forecast is remembered for the site. */
+    public void setPowerLawOnly(boolean on) {
+        powerLawOnly = on;
+    }
 
     /**
      * Ejection charges fire on the label's delay (canopies still fill). For fitting a flight log, whose own ejection
