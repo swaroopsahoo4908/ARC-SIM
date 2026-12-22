@@ -36,7 +36,9 @@ import java.util.Map;
  * <ul>
  * <li>Axial: the part ahead of a station is pushed by the part behind it, N(x) = m_f(x) (T - D) / m + D_f(x), with m_f
  * the mass ahead of x and D_f the drag of the components ahead of x (compression positive).</li>
- * <li>Lateral: each component's normal force F_i = q A CNa_i alpha acts at its own centre of pressure. The rocket
+ * <li>Lateral: each component's normal force q A CN_i(alpha), OpenRocket's Barrowman value at that angle (body lift
+ * grows with sin^2 alpha and is a third of the total at 15 degrees), acts at its own centre of pressure, or spread
+ * along the tube for a body tube. The rocket
  * answers as a rigid body (a_n = sum F / m, pitch acceleration = moment about the CG / I), and each slice of mass
  * pushes back with its own acceleration. Shear and bending moment at x are the sums over everything ahead of x; they
  * return to zero at the tail, which the result checks.</li>
@@ -139,6 +141,106 @@ public final class AirframeAnalysis {
             double cd = Double.isNaN(f.getCD()) ? 0 : Math.max(0, f.getCD());
             double x0 = c.getComponentLocations()[0].x;
             out.add(new AeroPart(c.getName(), f.getCN() / Math.sin(a), f.getCP().x, cd, x0 + c.getLength() / 2, c));
+        }
+        return out;
+    }
+
+    /** Angles the normal forces are tabulated at, degrees; past the last one the last is used. */
+    static final double ALPHA_STEP_DEG = 2, ALPHA_MAX_DEG = 40;
+
+    /** Normal force coefficient on each station against angle of attack, and each fin set's total. */
+    static final class ForceTable {
+        double[][] cn;                       // [angle][station]
+        final List<FinSet> fins = new ArrayList<>();
+        final List<double[]> finCn = new ArrayList<>();
+
+        private static double[] weights(double alphaRad) {
+            double u = Math.min(ALPHA_MAX_DEG, Math.toDegrees(Math.abs(alphaRad))) / ALPHA_STEP_DEG;
+            int i = Math.min((int) u, (int) (ALPHA_MAX_DEG / ALPHA_STEP_DEG) - 1);
+            return new double[]{i, u - i};
+        }
+
+        void at(double alphaRad, double[] out) {
+            double[] w = weights(alphaRad);
+            double[] lo = cn[(int) w[0]], hi = cn[(int) w[0] + 1];
+            for (int k = 0; k < out.length; k++) out[k] = lo[k] + (hi[k] - lo[k]) * w[1];
+        }
+
+        double fin(int set, double alphaRad) {
+            double[] w = weights(alphaRad), c = finCn.get(set);
+            return c[(int) w[0]] + (c[(int) w[0] + 1] - c[(int) w[0]]) * w[1];
+        }
+    }
+
+    static ForceTable forceTable(FlightConfiguration cfg, double mach, double[] xs) {
+        ForceTable t = new ForceTable();
+        int n = (int) Math.round(ALPHA_MAX_DEG / ALPHA_STEP_DEG) + 1;
+        t.cn = new double[n][xs.length];
+        double dx = xs[1] - xs[0];
+        for (int i = 1; i < n; i++) {
+            FlightConditions fc = new FlightConditions(cfg);
+            fc.setMach(Math.max(0.05, mach));
+            fc.setAOA(Math.toRadians(i * ALPHA_STEP_DEG));
+            for (Map.Entry<RocketComponent, AerodynamicForces> e
+                    : new BarrowmanCalculator().getForceAnalysis(cfg, fc, new WarningSet()).entrySet()) {
+                RocketComponent c = e.getKey();
+                if (c instanceof ComponentAssembly || c instanceof Rocket) continue;
+                double cn = e.getValue().getCN(), x = e.getValue().getCP().x;
+                if (Double.isNaN(cn) || cn == 0 || Double.isNaN(x)) continue;
+                if (c instanceof info.openrocket.core.rocketcomponent.BodyTube) {
+                    double h = c.getLength() / 2;
+                    int parts = Math.max(1, (int) Math.round(2 * h / dx));
+                    for (int k = 0; k < parts; k++) place(t.cn[i], xs, dx, x - h + 2 * h * (k + 0.5) / parts, cn / parts);
+                } else {
+                    place(t.cn[i], xs, dx, x, cn);
+                }
+                if (c instanceof FinSet f) {
+                    int at = t.fins.indexOf(f);
+                    if (at < 0) {
+                        t.fins.add(f);
+                        t.finCn.add(new double[n]);
+                        at = t.fins.size() - 1;
+                    }
+                    t.finCn.get(at)[i] = cn;
+                }
+            }
+        }
+        return t;
+    }
+
+    /** Put a load on the two stations either side of x so its size and its moment are both kept. */
+    private static void place(double[] to, double[] xs, double dx, double x, double load) {
+        double u = Math.max(0, Math.min(xs.length - 1.000001, (x - xs[0]) / dx));
+        int i = (int) u;
+        to[i] += load * (1 - (u - i));
+        to[i + 1] += load * (u - i);
+    }
+
+    /**
+     * Bending moment along a free rigid beam: loads {@code f} (N) and masses {@code m} (kg) on evenly spaced stations
+     * {@code xs}. The beam answers with its own sideways and pitch acceleration, so nothing holds it up; the moment
+     * comes back to zero at the far end. (A uniform beam pushed at one end gives F x (1 - x/L)^2, at most 4 F L / 27.)
+     */
+    static double[] bending(double[] xs, double[] f, double[] m) {
+        int n = xs.length;
+        double ms = 0, cg = 0, fs = 0;
+        for (int k = 0; k < n; k++) {
+            ms += m[k];
+            cg += m[k] * xs[k];
+            fs += f[k];
+        }
+        cg /= Math.max(1e-12, ms);
+        double inertia = 0, moment = 0;
+        for (int k = 0; k < n; k++) {
+            inertia += m[k] * (xs[k] - cg) * (xs[k] - cg);
+            moment += f[k] * (cg - xs[k]);
+        }
+        double an = fs / Math.max(1e-12, ms), beta = moment / Math.max(1e-15, inertia);
+        double[] out = new double[n];
+        double shear = 0;
+        for (int k = 1; k < n; k++) {
+            shear += f[k - 1] - m[k - 1] * (an + beta * (cg - xs[k - 1]));
+            out[k] = out[k - 1] + shear * (xs[k] - xs[k - 1]);
         }
         return out;
     }
@@ -331,26 +433,22 @@ public final class AirframeAnalysis {
         }
 
         // Fins.
-        List<FinSet> finSets = new ArrayList<>();
-        List<Double> finCna = new ArrayList<>();
-        for (AeroPart p : parts) {
-            if (p.comp() instanceof FinSet f) {
-                finSets.add(f);
-                finCna.add(p.cnAlpha());
-                FinLoad fl = new FinLoad();
-                fl.name = f.getName();
-                fl.count = f.getFinCount();
-                fl.spanCentroidM = spanCentroid(f);
-                fl.rootChordM = f.getLength();
-                fl.thicknessM = f.getThickness();
-                r.fins.add(fl);
-            }
+        ForceTable table = forceTable(cfg, maxMach, xs);
+        List<FinSet> finSets = table.fins;
+        for (FinSet f : finSets) {
+            FinLoad fl = new FinLoad();
+            fl.name = f.getName();
+            fl.count = f.getFinCount();
+            fl.spanCentroidM = spanCentroid(f);
+            fl.rootChordM = f.getLength();
+            fl.thicknessM = f.getThickness();
+            r.fins.add(fl);
         }
 
         double gust = Math.max(0, o.gustMs);
         double worstMoment = 0, worstClosure = 0;
         double lastT = -1;
-        double[] m = new double[ns];
+        double[] m = new double[ns], load = new double[ns];
         for (int i = 0; i < t.length; i++) {
             if (t[i] > tEnd) break;
             if (lift != null && t[i] < lift.getTime()) continue;
@@ -393,25 +491,15 @@ public final class AirframeAnalysis {
             if (Double.isNaN(s.cg)) s.cg = cgL;
             if (Double.isNaN(s.inertia) || s.inertia <= 0) s.inertia = iL;
 
-            // Lateral: component forces, rigid-body response, then shear and moment from the nose back.
-            double fTot = 0, mCg = 0;
-            double[] fi = new double[parts.size()];
-            for (int k = 0; k < parts.size(); k++) {
-                fi[k] = s.q * r.refAreaM2 * parts.get(k).cnAlpha() * alpha;
-                fTot += fi[k];
-                mCg += fi[k] * (cgL - parts.get(k).xcp());
-            }
-            double an = fTot / Math.max(1e-9, mSum), beta = mCg / Math.max(1e-12, iL);
+            // Lateral: component forces at this angle, then the free beam's moments from the nose back.
+            table.at(alpha, load);
+            for (int k = 0; k < ns; k++) load[k] *= s.q * r.refAreaM2;
+            double[] bend = bending(xs, load, m);
             double axialPerKg = (s.thrust - s.drag) / Math.max(1e-9, mSum);
             double massAhead = 0;
             double maxM = 0, maxN = 0;
             for (int k = 0; k < ns; k++) {
-                double x = xs[k];
-                double bm = 0;
-                for (int j = 0; j < parts.size(); j++) if (parts.get(j).xcp() < x) bm += fi[j] * (x - parts.get(j).xcp());
-                double inertial = 0;
-                for (int j = 0; j < k; j++) inertial += m[j] * (an + beta * (cgL - xs[j])) * (x - xs[j]);
-                bm -= inertial;
+                double bm = bend[k];
                 double axial = massAhead * axialPerKg + s.drag * dragAhead[k];
                 massAhead += m[k];
                 Station st = r.stations.get(k);
@@ -452,7 +540,7 @@ public final class AirframeAnalysis {
             // Fins: one fin's share at its spanwise centroid.
             for (int k = 0; k < finSets.size(); k++) {
                 FinLoad fl = r.fins.get(k);
-                double fset = s.q * r.refAreaM2 * finCna.get(k) * alpha;
+                double fset = s.q * r.refAreaM2 * table.fin(k, alpha);
                 double share = fl.count >= 2 ? fset / (fl.count / 2.0) : fset;
                 double mr = share * fl.spanCentroidM;
                 double sig = fl.rootChordM > 0 && fl.thicknessM > 0 ? 6 * mr / (fl.rootChordM * fl.thicknessM * fl.thicknessM) / 1e6 : Double.NaN;

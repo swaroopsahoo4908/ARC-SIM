@@ -61,7 +61,7 @@ class LaunchDayTest {
                 p.openingGMax, p.openingGMean, r.eggOpeningN, p.landingSpeedMax, r.eggLandingStopMm, r.landingDropM);
         assertTrue(p.openingGMax > 1 && p.openingGMax < 200, "opening " + p.openingGMax);
         assertEquals(0.059 * 9.80665 * p.openingGMax, r.eggOpeningN, 1e-9);
-        assertEquals(1000 * 0.059 * p.landingSpeedMax * p.landingSpeedMax / (2 * 49), r.eggLandingStopMm, 1e-9);
+        assertEquals(1000 * p.landingSpeedMax * p.landingSpeedMax / (2 * (49 / 0.059 - 9.80665)), r.eggLandingStopMm, 1e-9);
         assertTrue(r.checks.stream().anyMatch(c -> c.text.startsWith("Chute opening")));
         assertTrue(r.checks.stream().anyMatch(c -> c.text.startsWith("Landing at")));
         // Canopy fill spreads the opening over time: the instant canopy pulls harder.

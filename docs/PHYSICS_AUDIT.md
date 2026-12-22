@@ -170,3 +170,30 @@ The same flight re-solved at the new default schedule (a frame every 0.25 s, ada
 ## Audit harness
 
 Scratch programs in the `com.arc.sim.cfd` package, run from copied class directories: `Audit cvCanopy N` (box and residual against the wall force), `Audit longCanopy DENSITY CHUNKS` (wall Cd and residual every 5,000 iterations), `Audit cvBody ORK` (box check, cold against warm), `Audit gci` (three canopy grids), `Fin`, `FinRef`, `FinRelax` (fin-section breakdown, leading-edge refinement, relaxation). The fast checks are permanent tests in `PhysicsTest` and `LaunchTest`.
+
+# Flight engines, Structural Loads, Dynamic Stability and Atmosphere (December 2026)
+
+The same approach applied to the models every engine flies with and to the three newer tabs. OpenRocket 24.12's sources were read alongside. The checks are permanent tests.
+
+| # | Model | Check | Result | Status |
+|---|---|---|---|---|
+| 23 | Canopy fill law | NSWC TR 86-142, solid cloth: drag area $\propto (t/t_f)^6$, as Live Launch uses | the flights used $(t/t_f)^2$ | fixed |
+| 24 | Canopy fill, time step | fine integration (10 µs) of the same law | OpenRocket's descent stepper took steps up to 85 ms across a 240 ms fill; now 1/60 of the fill, drag area at mid-step. Peak 16.55 N against 16.52 N (MOD3B), 12.75 N against 12.71 N (MOD2B) | fixed |
+| 25 | Canopy fill, speed | $t_f = nD_0/V$ is on airspeed | used ground velocity | fixed |
+| 26 | Finite-mass opening | Pflanz: $1/v = 1/v_0 + \rho C_DS\,t_f x^7/(14m)$ | matches to 0.001 m/s | pass |
+| 27 | Ejection scatter | reference time of the delay | OpenRocket queues the charge at burnout + delay, so the scatter is on the delay itself | pass |
+| 28 | Weather pressure | what WeatherAPI's `pressure_mb` is | sea-level pressure (its Denver page reads 1000 to 1030 mb at 1600 m), flown as pad pressure; 1.4% too dense at Lancaster (118 m), about 2 ft of apogee | fixed |
+| 29 | Sea level to pad | NWS Denver, 14 Dec 2026: 832.1 mb at 1655 m, altimeter setting 1016.3 mb | within 1 mb | pass |
+| 30 | Air density aloft | OpenRocket's `ExtendedISAModel` over a whole flight | within 0.03% | pass |
+| 31 | Normal force, Structural Loads | OpenRocket's total $C_N$ at 1° to 20° | a straight line from 1° missed body lift: 8% low at 5.5°, 21% low at 15°; now tabulated by angle, within 0.3% at 5.5° and up, centre of pressure within 0.4 mm | fixed |
+| 32 | Bending moment | free uniform beam pushed at one end: $M = Fx(1-x/L)^2$, peak $4FL/27$ at $L/3$ | within 0.02% of the peak; closes to zero at the tail | pass |
+| 33 | Body-tube lift | where it acts | was one point load at mid-tube; now spread along the tube | fixed |
+| 34 | Egg landing padding | work and energy with gravity: $d = v^2/2(F/m - g)$ | gravity was left out, 1 to 2% too little padding | fixed |
+| 35 | Shell buckling | NASA SP-8007 | the axial-compression knockdown is used for bending too, which is conservative | pass |
+| 36 | Jet damping, frequency, damping ratio | Barrowman's $C_1$, $C_{2A}$, $C_{2R}$ | formulas agree on reading | pass |
+
+What it changes on the team's rockets: apogee moves by about 2 ft at Lancaster after a weather pull. Peak bending moves under 3%, because the worst case for these rockets comes near burnout, where the angle of attack is small and extra tail lift offsets the body's. Opening loads rise by about 10% (MOD3B 15.1 to 16.6 N on the test flight).
+
+Not modelled, so read results with these in mind: couplers, threads, screws and glue joints (the tube wall is checked, the joints are not); canopy overinflation and the shock cord's snatch; gust correlation between altitude levels, which are drawn independently and so vary a little less between levels than real air; aeroelastic bending.
+
+Tests: `ChuteOpeningTest`, `AirframeAnalysisTest`, `AtmosphereStudyTest`, `LaunchDayTest`.

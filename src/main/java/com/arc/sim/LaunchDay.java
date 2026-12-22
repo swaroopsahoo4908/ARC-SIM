@@ -353,8 +353,8 @@ public final class LaunchDay {
     /**
      * Egg survival, from the worst flight of the spread. Opening: an egg of mass m is pushed into its mount with
      * m g0 G, G the peak drag-over-mass after the chute comes out. Landing: stopping from the touchdown speed v at a
-     * constant force F over a crush distance d needs d = m v^2 / (2 F), the least padding that keeps the force under
-     * the limit (real foam is not constant-force, so it needs more). The whole rocket is treated as one body: the
+     * constant force F over a crush distance d, with gravity still pulling, needs d = v^2 / (2 (F / m - g0)), the least
+     * padding that keeps the force under the limit (real foam is not constant-force, so it needs more). The whole rocket is treated as one body: the
      * shock cord's own snatch when it goes taut is not modelled, and neither is canopy overinflation, so read the
      * opening force as a lower bound.
      */
@@ -374,7 +374,7 @@ public final class LaunchDay {
         if (!Double.isNaN(p.landingSpeedMax)) {
             double v = p.landingSpeedMax;
             r.landingDropM = v * v / (2 * 9.80665);
-            r.eggLandingStopMm = 1000 * m * v * v / (2 * lim);
+            r.eggLandingStopMm = lim / m > 9.80665 ? 1000 * v * v / (2 * (lim / m - 9.80665)) : Double.POSITIVE_INFINITY;
             String base = String.format("Landing at up to %.1f m/s is like dropping the eggs %.1f m. Keeping each egg under %.0f N "
                     + "takes at least %.0f mm of padding crush", v, r.landingDropM, lim, r.eggLandingStopMm);
             if (Double.isNaN(r.paddingMm)) {

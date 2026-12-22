@@ -47,4 +47,30 @@ class AtmosphereStudyTest {
         assertTrue(r.steps.get(3).apogeeM < r.steps.get(2).apogeeM, "wind costs apogee");
         assertTrue(r.densityAltitudeM > 500, "hot humid day: density altitude well above the field");
     }
+
+    /** Weather pulls are sea-level pressure; the pad's own is what flies, and OpenRocket's air must match ours there. */
+    @Test
+    void padPressureFromAWeatherPull() throws Exception {
+        com.arc.sim.WeatherClient.Reading w = new com.arc.sim.WeatherClient.Reading("x", 0, 0, 0, 10, 1018, "clear", java.time.Instant.now());
+        double alt = com.arc.sim.LaunchSite.SPAAR_LANCASTER.altitudeM;
+        double pad = w.atPad(alt).pressureMbar;
+        assertEquals(1018 * Math.pow(1 - 0.0065 * alt / 288.15, 5.2559), pad, 0.01);
+        assertEquals(1018, w.atPad(0).pressureMbar, 0);
+        // NWS Denver, 14 Dec 2026: 832.1 mb at 1655.4 m, altimeter setting 1016.3 mb.
+        assertEquals(832.121, AtmosphereStudy.stationPressure(101625.6, 1655.37) / 100, 1.0);
+        com.arc.sim.SimRunner r = new com.arc.sim.SimRunner(com.arc.sim.lib.Designs.extract(com.arc.sim.lib.Designs.byId("MOD3B")));
+        r.setSeed(1L);
+        var b = r.simulateData(new com.arc.sim.EnvironmentPoint(0, 0, 0, 270, 10, pad, com.arc.sim.LaunchSite.SPAAR_LANCASTER)).getBranch(0);
+        var z = b.get(info.openrocket.core.simulation.FlightDataType.TYPE_ALTITUDE);
+        var p = b.get(info.openrocket.core.simulation.FlightDataType.TYPE_AIR_PRESSURE);
+        var tk = b.get(info.openrocket.core.simulation.FlightDataType.TYPE_AIR_TEMPERATURE);
+        double worst = 0;
+        for (int i = 0; i < z.size(); i++) {
+            if (Double.isNaN(p.get(i)) || Double.isNaN(tk.get(i))) continue;
+            double mine = AtmosphereStudy.densityAt(pad * 100, 283.15, Math.max(0, z.get(i)), 1), theirs = p.get(i) / (287.05 * tk.get(i));
+            worst = Math.max(worst, Math.abs(mine / theirs - 1));
+        }
+        System.out.printf("pad %.1f mbar; density against OpenRocket's over the flight: worst %.3f%%%n", pad, worst * 100);
+        assertTrue(worst < 0.003, "density " + worst);
+    }
 }

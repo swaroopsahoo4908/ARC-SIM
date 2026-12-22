@@ -64,4 +64,58 @@ class AirframeAnalysisTest {
             assertTrue(s.compressionAllowMPa <= o.tubeStrengthMPa + 1e-9);
         }
     }
+
+    /** A free uniform beam pushed at one end: M(x) = F x (1 - x/L)^2, 4 F L / 27 at L / 3. */
+    @Test
+    void freeBeamClosedForm() {
+        int n = 2001;
+        double length = 0.65, f0 = 10, total = 0.7;
+        double[] xs = new double[n], f = new double[n], m = new double[n];
+        for (int i = 0; i < n; i++) {
+            xs[i] = length * i / (n - 1);
+            m[i] = total / (n - 1) * (i == 0 || i == n - 1 ? 0.5 : 1);
+        }
+        f[0] = f0;
+        double[] b = AirframeAnalysis.bending(xs, f, m);
+        double peak = 0, at = 0;
+        for (int i = 0; i < n; i++) {
+            double x = xs[i];
+            assertEquals(f0 * x * Math.pow(1 - x / length, 2), b[i], 2e-3 * f0 * length);
+            if (b[i] > peak) {
+                peak = b[i];
+                at = x;
+            }
+        }
+        assertEquals(4 * f0 * length / 27, peak, 2e-3);
+        assertEquals(length / 3, at, 2e-3);
+        assertEquals(0, b[n - 1], 1e-9);
+    }
+
+    /** The station loads add up to OpenRocket's own total normal force and centre of pressure at every angle. */
+    @Test
+    void stationLoadsAddUpToOpenRocketsNormalForce() throws Exception {
+        SimRunner runner = new SimRunner(Designs.extract(Designs.byId("MOD3B")));
+        FlightConfiguration cfg = runner.getDocument().getRocket().getFlightConfiguration(runner.getDocument().getSimulation(0).getFlightConfigurationId());
+        double[] xs = new double[241], out = new double[241];
+        for (int i = 0; i < xs.length; i++) xs[i] = cfg.getLength() * i / 240;
+        AirframeAnalysis.ForceTable t = AirframeAnalysis.forceTable(cfg, 0.12, xs);
+        double slope = 0;
+        for (double deg : new double[]{1, 2, 5.5, 10, 15, 20}) {
+            FlightConditions fc = new FlightConditions(cfg);
+            fc.setMach(0.12);
+            fc.setAOA(Math.toRadians(deg));
+            var whole = new BarrowmanCalculator().getAerodynamicForces(cfg, fc, new WarningSet());
+            t.at(Math.toRadians(deg), out);
+            double cn = 0, cm = 0;
+            for (int i = 0; i < out.length; i++) {
+                cn += out[i];
+                cm += out[i] * xs[i];
+            }
+            if (deg == 1) slope = whole.getCN() / Math.toRadians(1);
+            System.out.printf("alpha %4.1f: CN stations %.4f, OpenRocket %.4f, straight line from 1 deg %.4f; CP %.1f vs %.1f mm%n",
+                    deg, cn, whole.getCN(), slope * Math.toRadians(deg), cm / cn * 1000, whole.getCP().x * 1000);
+            assertEquals(whole.getCN(), cn, 0.02 * whole.getCN());
+            assertEquals(whole.getCP().x, cm / cn, 0.004);
+        }
+    }
 }

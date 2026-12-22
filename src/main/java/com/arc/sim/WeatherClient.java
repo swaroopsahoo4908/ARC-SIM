@@ -42,6 +42,7 @@ public class WeatherClient {
         return String.format(Locale.ROOT, "%." + CACHE_KEY_DECIMALS + "f,%." + CACHE_KEY_DECIMALS + "f", lat, lon);
     }
 
+    /** One pull. {@code pressureMbar} is the service's sea-level pressure until {@link #atPad} is applied. */
     public static class Reading {
         public final String locationName;
         public final double windAvgMs;
@@ -62,6 +63,17 @@ public class WeatherClient {
             this.pressureMbar = pressureMbar;
             this.conditionText = conditionText;
             this.fetchedAt = fetchedAt;
+        }
+
+        /**
+         * This reading with the pressure at a pad {@code altM} above sea level. The service reports sea-level pressure
+         * at every height (Denver, at 1,600 m, reads 1,000-1,030 mb where a barometer there reads about 830), while the
+         * simulations want the pad's own: 118 m up, using it as it stands makes the air 1.4% too dense.
+         */
+        public Reading atPad(double altM) {
+            if (Double.isNaN(altM) || altM == 0) return this;
+            return new Reading(locationName, windAvgMs, windGustMs, windDirDeg, tempC,
+                    com.arc.sim.atmo.AtmosphereStudy.stationPressure(pressureMbar, altM), conditionText, fetchedAt);
         }
 
         public double estimatedWindStdDevMs() {

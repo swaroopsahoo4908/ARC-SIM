@@ -1122,7 +1122,7 @@ function siteSelector(prefix) {
   if (sv && sv.id === 'CUSTOM') { lat.value = sv.lat; lon.value = sv.lon; alt.value = sv.alt; }
   const box = el('div', { class: 'flow' }, combo, 'lat:', lat, 'lon:', lon, 'alt(m):', alt, locate);
   box.site = () => combo.value === 'CUSTOM' ? { id: 'CUSTOM', label: 'Custom site', lat: lat.value, lon: lon.value, altM: alt.value } : combo.value;
-  box.coords = () => combo.value === 'CUSTOM' ? { lat: lat.value, lon: lon.value } : sites.find((s) => s.id === combo.value);
+  box.coords = () => combo.value === 'CUSTOM' ? { lat: lat.value, lon: lon.value, altM: alt.value } : sites.find((s) => s.id === combo.value);
   return box;
 }
 
@@ -1298,7 +1298,7 @@ function engine3Tab() {
   const fetchNow = W.button('Fetch Weather Now', async () => {
     if (!S.info.weatherKeySet) return D.message('Weather API key required', 'No weather API key is configured yet. Set one under File > Preferences (a free key is available at weatherapi.com) to use live weather pulls.', 'warn');
     status.textContent = 'Fetching...'; fetchNow.disabled = true;
-    try { const c = site.coords(); apply(await api('/api/weather?' + q({ lat: c.lat, lon: c.lon }), { quiet: true })); }
+    try { const c = site.coords(); apply(await api('/api/weather?' + q({ lat: c.lat, lon: c.lon, alt: c.altM || 0 }), { quiet: true })); }
     catch (e) { status.textContent = 'Fetch failed: ' + e.message; }
     finally { fetchNow.disabled = false; }
   });
@@ -1309,7 +1309,7 @@ function engine3Tab() {
     if (!S.info.weatherKeySet) return D.message('Weather API key required', 'No weather API key is configured yet. Set one under File > Preferences.', 'warn');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value.trim())) return D.message('Bad date', 'Date must be in yyyy-mm-dd format.', 'warn');
     status.textContent = 'Fetching forecast...'; fetchFc.disabled = true;
-    try { const c = site.coords(); apply(await api('/api/weather?' + q({ lat: c.lat, lon: c.lon, date: date.value.trim(), hour: hour.value }), { quiet: true })); }
+    try { const c = site.coords(); apply(await api('/api/weather?' + q({ lat: c.lat, lon: c.lon, alt: c.altM || 0, date: date.value.trim(), hour: hour.value }), { quiet: true })); }
     catch (e) { status.textContent = 'Forecast fetch failed: ' + e.message; }
     finally { fetchFc.disabled = false; }
   });
@@ -1325,7 +1325,7 @@ function engine3Tab() {
   wf.row('Turbulence intensity (%, NOT from API -- typical default, override as needed):', turb);
   wf.row('Wind direction (deg, from API -- editable):', windDir);
   wf.row('Temperature (C, from API -- editable):', temp);
-  wf.row('Pressure (mbar, from API -- editable):', press);
+  wf.row("Pressure at the pad (mbar, from API and the site's height -- editable):", press);
   wf.row('', W.hint("Wind std dev isn't reported by the weather API -- it's estimated from the gust value ((gust - avg) / 2.5, a rough turbulence rule of thumb), pre-filled but editable. Turbulence intensity isn't reported either and defaults to 17% -- override both if you have better local knowledge (a nearby anemometer log, prior field experience, etc)."));
 
   const ork = P.text('engine4.orkFile', W.tf(0, ''));
@@ -2367,7 +2367,7 @@ function flightLogTab() {
     tempC = sp('tempC', 15, -40, 50, 0.5), press = sp('pressureMbar', 1013.25, 800, 1100, 0.5), rod = sp('rodAngleDeg', 0, 0, 30, 1);
   const pull = W.button('Pull Weather Now', async () => {
     const c = site.coords(); if (!c) return;
-    try { const r = await api('/api/weather?' + q({ lat: c.lat, lon: c.lon })); wAvg.setValue(+r.windAvg.toFixed(1)); wGust.setValue(+r.windGust.toFixed(1)); wDir.setValue(Math.round(r.windDir)); tempC.setValue(+r.tempC.toFixed(1)); press.setValue(+r.pressureMbar.toFixed(1)); } catch { /* shown */ }
+    try { const r = await api('/api/weather?' + q({ lat: c.lat, lon: c.lon, alt: c.altM || 0 })); wAvg.setValue(+r.windAvg.toFixed(1)); wGust.setValue(+r.windGust.toFixed(1)); wDir.setValue(Math.round(r.windDir)); tempC.setValue(+r.tempC.toFixed(1)); press.setValue(+r.pressureMbar.toFixed(1)); } catch { /* shown */ }
   }, { tip: 'Fills in the weather at the site right now. For an older flight, type in what it was that day.' });
 
   // The log and how to read its columns.
@@ -2648,7 +2648,7 @@ function launchDayTab() {
     const opts = [...sites.map((x) => ({ id: x.id, label: x.label.split(/[\/(]/)[0].trim() })), { id: 'HERE', label: here ? 'Here (GPS)' : 'Here (use GPS)' }];
     for (const o of opts) siteBtns.append(el('button', { type: 'button', class: 'ld-segbtn' + (site === o.id ? ' on' : ''), onclick: () => { if (o.id === 'HERE') locate(); else { site = o.id; drawSites(); save(); } } }, o.label));
   };
-  const coords = () => site === 'HERE' && here ? { lat: here.lat, lon: here.lon } : (sites.find((x) => x.id === site) || sites[0]);
+  const coords = () => site === 'HERE' && here ? { lat: here.lat, lon: here.lon, altM: here.altM } : (sites.find((x) => x.id === site) || sites[0]);
   const siteSpec = () => site === 'HERE' && here ? { id: 'CUSTOM', label: 'Here (GPS)', lat: here.lat, lon: here.lon, altM: here.altM } : site;
   const locate = () => {
     if (!navigator.geolocation) return D.message('No GPS', 'This browser has no location access. Pick a field instead.', 'warn');
@@ -2663,7 +2663,7 @@ function launchDayTab() {
     if (!c) return;
     wxStatus.textContent = 'Pulling weather...';
     try {
-      const r = await api('/api/weather?' + q({ lat: c.lat, lon: c.lon }), { quiet: true });
+      const r = await api('/api/weather?' + q({ lat: c.lat, lon: c.lon, alt: c.altM || 0 }), { quiet: true });
       wAvg.value = r.windAvg.toFixed(1); wGust.value = r.windGust.toFixed(1); wDir.value = Math.round(r.windDir); temp.value = r.tempC.toFixed(1); press.value = r.pressureMbar.toFixed(1);
       wxStatus.textContent = `${r.location}: "${r.condition}", fetched ${r.fetched}`;
       showWind(); save();
@@ -2905,7 +2905,7 @@ function isPhoneDevice() {
   if (/iPhone|iPod/.test(ua) || (/Android/.test(ua) && /Mobile/.test(ua))) return true;
   return window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
 }
-/** Phones get Launch Day only, with no way out, unless it's the host (on the Mac's own network, or signed in on /admin). */
+/** Phones get Launch Day only, with no way out, unless it's the host (a browser on the Mac itself, or signed in on /admin). */
 function phoneLocked() {
   const host = S.info && (S.info.admin || (S.info.host && !S.info.remote));
   return isPhoneDevice() && !host;

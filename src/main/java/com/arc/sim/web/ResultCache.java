@@ -36,7 +36,7 @@ final class ResultCache {
             if (cal.isFile()) md.update(Files.readAllBytes(cal.toPath()));
             md.update(canonical(request).getBytes());
             md.update(String.valueOf(com.arc.sim.Variation.motorTemperature()).getBytes());
-            md.update(("chute=" + com.arc.sim.ChuteOpening.enabled()).getBytes());
+            md.update(("chute=" + com.arc.sim.ChuteOpening.enabled() + com.arc.sim.ChuteOpening.MODEL).getBytes());
             // The winds-aloft forecast is fetched per hour, so a cached answer lasts at most to the top of the hour.
             md.update(("aloft=" + (com.arc.sim.WindsAloft.enabled()
                     ? java.time.LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS) : "off")).getBytes());

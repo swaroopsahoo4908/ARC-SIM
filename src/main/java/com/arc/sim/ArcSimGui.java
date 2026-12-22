@@ -802,7 +802,7 @@ public class ArcSimGui extends JFrame {
             LaunchSite site = weatherSiteSelector.getSelectedSite();
             Thread t = new Thread(() -> {
                 try {
-                    WeatherClient.Reading r = weatherClient.getCurrent(site.latitudeDeg, site.longitudeDeg);
+                    WeatherClient.Reading r = weatherClient.getCurrent(site.latitudeDeg, site.longitudeDeg).atPad(site.altitudeM);
                     WindsAloft.ensure(site, null);
                     SwingUtilities.invokeLater(() -> {
                         applyReading.accept(r);
@@ -855,7 +855,7 @@ public class ArcSimGui extends JFrame {
             LaunchSite site = weatherSiteSelector.getSelectedSite();
             Thread t = new Thread(() -> {
                 try {
-                    WeatherClient.Reading r = weatherClient.getForecast(site.latitudeDeg, site.longitudeDeg, date, hour);
+                    WeatherClient.Reading r = weatherClient.getForecast(site.latitudeDeg, site.longitudeDeg, date, hour).atPad(site.altitudeM);
                     WindsAloft.ensure(site, date.atTime(hour, 0));
                     SwingUtilities.invokeLater(() -> {
                         applyReading.accept(r);
@@ -886,7 +886,7 @@ public class ArcSimGui extends JFrame {
         weatherForm.addRow("Turbulence intensity (%, NOT from API -- typical default, override as needed):", turbulencePctSpinner);
         weatherForm.addRow("Wind direction (deg, from API -- editable):", windDirSpinner);
         weatherForm.addRow("Temperature (C, from API -- editable):", tempSpinner);
-        weatherForm.addRow("Pressure (mbar, from API -- editable):", pressureSpinner);
+        weatherForm.addRow("Pressure at the pad (mbar, from API and the site's height -- editable):", pressureSpinner);
         weatherForm.addRow("", hintLabel("Wind std dev isn't reported by the weather API -- it's estimated from the " +
                 "gust value ((gust - avg) / 2.5, a rough turbulence rule of thumb), pre-filled but editable. " +
                 "Turbulence intensity isn't reported either and defaults to 17% -- override both if you have better " +

@@ -2240,9 +2240,11 @@ public final class WebServer {
                 + "(a free key is available at weatherapi.com) to use live weather pulls.");
         weatherClient.setApiKey(key);
         double lat = Double.parseDouble(r.q("lat", "39.000443")), lon = Double.parseDouble(r.q("lon", "-76.105813"));
+        double alt = Double.parseDouble(r.q("alt", "0"));
         WeatherClient.Reading w = r.q("date", null) != null
                 ? weatherClient.getForecast(lat, lon, java.time.LocalDate.parse(r.q("date", "")), Integer.parseInt(r.q("hour", "12")))
                 : weatherClient.getCurrent(lat, lon);
+        w = w.atPad(alt);
         return Json.map("location", w.locationName, "windAvg", w.windAvgMs, "windGust", w.windGustMs, "windDir", w.windDirDeg,
                 "tempC", w.tempC, "pressureMbar", w.pressureMbar, "condition", w.conditionText, "fetched", w.formattedFetchTime(),
                 "windStdDevEstimate", w.estimatedWindStdDevMs());

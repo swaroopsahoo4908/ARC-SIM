@@ -2,8 +2,14 @@
 
 ## Unreleased
 
+### Fixed (physics audit; docs/PHYSICS_AUDIT.md, checks 23-36)
+- Weather pressure. WeatherAPI reports sea-level pressure at every height, and it was flown as the pad's. It is now brought to the pad's height (window, browser, Launch Day, forecasts). At Lancaster that is 14 mbar, 1.4% in density, about 2 ft of apogee. A pressure you type is still the pad's own.
+- Parachute opening. Drag area now grows as the sixth power of time (solid cloth, NSWC TR 86-142, as Live Launch already did; it was the square), the filling time uses airspeed instead of ground speed, and flights take 60 steps per filling time. OpenRocket's own steps were up to a third of the whole fill. Peak load is within 0.3% of a fine integration. Launch Day answers saved in memory from the old model are not reused.
+- *Structural Loads*: normal force per part comes from OpenRocket at the actual angle of attack instead of a straight line from 1 degree, which left out body lift (21% low at 15 degrees). Body-tube lift is spread along the tube. Bending is checked against the free-beam closed form.
+- Launch Day's landing padding allows for gravity while the egg stops.
+
 ### Changed (web)
-- Phones are locked to Launch Day. A phone means the browser reports itself as mobile, or it's a touch screen whose short side is under 600 px. That covers iPhones, Android phones, Galaxy Fold inner screens and the Surface Duo; iPads and Android tablets keep the full site. The "Full app" link is gone on locked phones. The host keeps it on a phone when signed in on /admin (or on the Mac's own network), so Hosting stays reachable. The /admin page itself works on any screen.
+- Phones are locked to Launch Day. A phone means the browser reports itself as mobile, or it's a touch screen whose short side is under 600 px. That covers iPhones, Android phones, Galaxy Fold inner screens and the Surface Duo; iPads and Android tablets keep the full site. The "Full app" link is gone on locked phones. The host keeps it on a phone when signed in on /admin, so Hosting stays reachable (being on the Mac's own Wi-Fi is not enough; only a browser on the Mac itself counts as the host). The /admin page itself works on any screen.
 - A web user's job panel also lists the host's own jobs while they are queued or running, marked "[host]" with no Cancel button, and the summary adds "host: 1 running". A slow queue now explains itself. Other users' jobs stay private, and only the host can cancel host jobs. `HostJobsVisibleTest`.
 
 ### Added (tabs)
