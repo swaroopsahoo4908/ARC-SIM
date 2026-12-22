@@ -2893,15 +2893,34 @@ function driftArrow(bearing, windFrom) {
   return el('div', { class: 'ld-compasswrap' }, svg, el('span', { class: 'ld-hint' }, 'Blue: where it lands. Grey: wind from.'));
 }
 
-/** Phone mode: a narrow screen (or #launchday) gets just Launch Day, full width, without the desktop window around it. */
+/**
+ * A phone, folds and the Surface Duo included, but not an iPad or other tablet: the browser says it's mobile
+ * (Client Hints, or "iPhone" / "Android ... Mobile" in the user agent), or it's a touch screen whose short side is under
+ * 600 px. iPads report a Mac user agent and a short side of 744 px or more, so they stay out.
+ */
+function isPhoneDevice() {
+  const ua = navigator.userAgent || '';
+  if (/iPad/.test(ua)) return false;
+  if (navigator.userAgentData && navigator.userAgentData.mobile) return true;
+  if (/iPhone|iPod/.test(ua) || (/Android/.test(ua) && /Mobile/.test(ua))) return true;
+  return window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
+}
+/** Phones get Launch Day only, with no way out, unless it's the host (on the Mac's own network, or signed in on /admin). */
+function phoneLocked() {
+  const host = S.info && (S.info.admin || (S.info.host && !S.info.remote));
+  return isPhoneDevice() && !host;
+}
+/** Phone mode: a phone or narrow screen (or #launchday) gets just Launch Day, full width, without the desktop window around it. */
 function phoneMode() {
+  if (phoneLocked()) return true;
   if (store.get('phone.off', false) && location.hash !== '#launchday') return false;
   return location.hash === '#launchday' || window.matchMedia('(max-width: 760px)').matches;
 }
 function phoneShell() {
   document.body.classList.add('phone');
   document.documentElement.classList.add('phone');
-  const full = el('a', { href: '#', onclick: (e) => { e.preventDefault(); store.set('phone.off', true); location.hash = ''; location.reload(); } }, 'Full app');
+  // Locked phones have no way to the full app; the host (signed in on /admin) keeps the link.
+  const full = phoneLocked() ? null : el('a', { href: '#', onclick: (e) => { e.preventDefault(); store.set('phone.off', true); location.hash = ''; location.reload(); } }, 'Full app');
   const who = S.info.user ? el('span', {}, S.info.user, ' · ', el('a', { href: '/logout' }, 'Sign out')) : null;
   document.body.append(el('div', { id: 'phone' }, el('div', { class: 'ph-bar' }, el('img', { src: '/icon.png', alt: '' }), el('b', {}, 'Launch Day'), el('span', { class: 'ph-sp' }), who, full), launchDayTab()));
   setInterval(Jobs.poll, 1000);

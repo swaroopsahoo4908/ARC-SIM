@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed (web)
+- Phones are locked to Launch Day. A phone means the browser reports itself as mobile, or it's a touch screen whose short side is under 600 px. That covers iPhones, Android phones, Galaxy Fold inner screens and the Surface Duo; iPads and Android tablets keep the full site. The "Full app" link is gone on locked phones. The host keeps it on a phone when signed in on /admin (or on the Mac's own network), so Hosting stays reachable. The /admin page itself works on any screen.
 - A web user's job panel also lists the host's own jobs while they are queued or running, marked "[host]" with no Cancel button, and the summary adds "host: 1 running". A slow queue now explains itself. Other users' jobs stay private, and only the host can cancel host jobs. `HostJobsVisibleTest`.
 
 ### Added (tabs)
