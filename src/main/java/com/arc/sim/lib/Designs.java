@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The CSW ARC design history bundled with the app (src/main/resources/designs/index.json): MOD1E through MOD3C. Each
+ * The CSW ARC design history bundled with the app (src/main/resources/designs/index.json): MOD1E through MOD3C-CAD. Each
  * entry extracts to {@code OpenRocket/Designs/} next to the app on first use, so engines can run on it like any
  * other .ork and the user can open it in OpenRocket.
  */
@@ -40,9 +40,17 @@ public final class Designs {
             date = Json.str(m, "date", "");
         }
 
+        public boolean isDefault() {
+            return id.equals(DefaultRocket.ID);
+        }
+
+        public String menuLabel() {
+            return id + " - " + title + (isDefault() ? " (default)" : "");
+        }
+
         public Map<String, Object> toJson() {
             return Json.map("id", id, "file", file, "title", title, "summary", summary, "layout", layout,
-                    "massModel", massModel, "motors", motors, "date", date);
+                    "massModel", massModel, "motors", motors, "date", date, "label", menuLabel());
         }
 
         @Override
@@ -69,6 +77,13 @@ public final class Designs {
         }
         cache = List.copyOf(out);
         return cache;
+    }
+
+    /** For menus: the default rocket on top, then the design history in order. */
+    public static List<Design> defaultFirst() {
+        List<Design> out = new ArrayList<>(all());
+        out.sort(java.util.Comparator.comparing(d -> !d.isDefault()));   // stable sort
+        return out;
     }
 
     public static Design byId(String id) {

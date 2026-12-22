@@ -47,7 +47,7 @@ public class RocketPreviewPanel extends JPanel {
         add(cadToggle);
         materialBox.setFocusable(false);
         materialBox.setSelectedItem(PrintMaterial.current());
-        materialBox.setToolTipText("Print material: sets the printed mass shown here and the template New Rocket starts from.");
+        materialBox.setToolTipText("Print material of the ARC V2 rocket, for the printed mass shown here.");
         materialBox.addActionListener(e -> {
             PrintMaterial m = (PrintMaterial) materialBox.getSelectedItem();
             if (m != null) PrintMaterial.setCurrent(m);
@@ -153,10 +153,12 @@ public class RocketPreviewPanel extends JPanel {
         cadScene = null;
         renderer = null;
         cadFallbackReason = null;
+        materialBox.setVisible(false);
         if (geometry == null || !MeshSource.useCad()) return;
         try {
             CadModel model = CadModel.match(geometry);
             if (model != null) {
+                materialBox.setVisible(model == CadModel.get());   // only V2 was weighed in both filaments
                 cadName = model.name();
                 cadMass = model.massNote(geometry);
                 cadScene = model.build(geometry, false);
@@ -191,6 +193,11 @@ public class RocketPreviewPanel extends JPanel {
             this.geometry = geometry;
             this.showPointMasses = showPointMasses;
         }
+    }
+
+    /** True while the print material changes what is shown (the ARC V2 CAD). */
+    public boolean usesPrintMaterial() {
+        return materialBox.isVisible();
     }
 
     /** The scene for a browser to draw (call on the EDT). Null geometry gives an empty scene. */

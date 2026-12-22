@@ -42,6 +42,7 @@ public class ArcSimGui extends JFrame {
 
     public ArcSimGui() {
         super("Arc-Sim -- Rocket Simulation Toolkit");
+        com.arc.sim.lib.DefaultRocket.apply(); // before the tabs read their saved rocket files
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         addWindowListener(new java.awt.event.WindowAdapter() {
             @Override
@@ -1981,11 +1982,11 @@ public class ArcSimGui extends JFrame {
             buttonsPanel.add(browse);
             if (open && "ork".equals(ext)) {
                 JButton arc = new JButton("ARC designs \u25BE");
-                arc.setToolTipText("Use a bundled ARC rocket: the V2 CAD template or one of the CSW designs MOD1E to MOD3C");
+                arc.setToolTipText("Use a bundled ARC rocket: MOD3C-CAD (the default), another of the CSW designs from MOD1E on, or the V2 CAD template");
                 arc.addActionListener(e -> {
                     javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
-                    for (com.arc.sim.lib.Designs.Design d : com.arc.sim.lib.Designs.all()) {
-                        javax.swing.JMenuItem item = new javax.swing.JMenuItem(d.id + " - " + d.title);
+                    for (com.arc.sim.lib.Designs.Design d : com.arc.sim.lib.Designs.defaultFirst()) {
+                        javax.swing.JMenuItem item = new javax.swing.JMenuItem(d.menuLabel());
                         item.setToolTipText("<html><div style='width:360px'>" + d.summary + "<br><i>" + d.motors + "</i></div></html>");
                         item.addActionListener(ev -> {
                             try {

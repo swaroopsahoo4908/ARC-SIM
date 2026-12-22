@@ -61,16 +61,12 @@ public class RocketBuilderModel {
         return new RocketBuilderModel(doc, fcid);
     }
 
-    /** The ARC V2 template (CAD airframe, MOD1E motor / parachute / payload / ballast). Falls back to a blank rocket. */
-    public static RocketBuilderModel newFromCadTemplate() {
-        return newFromCadTemplate(PrintMaterial.current());
-    }
-
-    public static RocketBuilderModel newFromCadTemplate(PrintMaterial material) {
+    /** A copy of the default rocket (MOD3C-CAD, {@link com.arc.sim.lib.DefaultRocket}). Falls back to a blank rocket. */
+    public static RocketBuilderModel newFromDefault() {
         try {
-            return loadFromOrk(CadTemplate.extractBundled(material));
+            return loadFromOrk(com.arc.sim.lib.DefaultRocket.tempCopy());
         } catch (Exception e) {
-            System.err.println("Could not load the bundled ARC V2 template (" + e.getMessage() + "); starting blank.");
+            System.err.println("Could not load the default rocket (" + e.getMessage() + "); starting blank.");
             return newRocket();
         }
     }

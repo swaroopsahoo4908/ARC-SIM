@@ -49,7 +49,7 @@ public class RocketBuilderPanel extends JPanel {
     public RocketBuilderPanel() {
         super(new BorderLayout(8, 8));
         setBorder(new EmptyBorder(12, 12, 12, 12));
-        this.model = RocketBuilderModel.newFromCadTemplate();
+        this.model = RocketBuilderModel.newFromDefault();
         buildUi();
         refreshAll();
     }
@@ -59,7 +59,7 @@ public class RocketBuilderPanel extends JPanel {
 
         JPanel toolbar = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 4));
         JButton newButton = new JButton("New Rocket");
-        newButton.setToolTipText("Starts from the ARC V2 CAD template (airframe and fins from the CAD, motor, parachute and ballast from CSWARCMOD1E). Printed in the material picked in the preview: PLA Basic or PLA Aero");
+        newButton.setToolTipText("Starts from a copy of MOD3C-CAD, the default rocket (40 mm fins, printed masses from its CAD). The other designs and the ARC V2 template are under Library and ARC designs");
         JButton openButton = new JButton("Open .ork...");
         JButton saveButton = new JButton("Save");
         JButton saveAsButton = new JButton("Save As...");
@@ -168,7 +168,7 @@ public class RocketBuilderPanel extends JPanel {
 
     private void doNew() {
         if (!confirmDiscardIfDirty()) return;
-        model = RocketBuilderModel.newFromCadTemplate();
+        model = RocketBuilderModel.newFromDefault();
         currentFile = null;
         dirty = false;
         refreshAll();
@@ -1253,8 +1253,8 @@ public class RocketBuilderPanel extends JPanel {
     private void showLibraryMenu(JComponent anchor) {
         JPopupMenu menu = new JPopupMenu();
         JMenu designs = new JMenu("Open ARC design");
-        for (com.arc.sim.lib.Designs.Design d : com.arc.sim.lib.Designs.all()) {
-            JMenuItem it = new JMenuItem(d.id + " - " + d.title);
+        for (com.arc.sim.lib.Designs.Design d : com.arc.sim.lib.Designs.defaultFirst()) {
+            JMenuItem it = new JMenuItem(d.menuLabel());
             it.setToolTipText(d.summary);
             it.addActionListener(e -> {
                 try {

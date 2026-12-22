@@ -1,0 +1,48 @@
+package com.arc.sim.lib;
+
+import com.arc.sim.CadModel;
+import com.arc.sim.RocketBuilderModel;
+import com.arc.sim.RocketGeometryExtractor;
+import org.junit.jupiter.api.Test;
+
+import java.util.HashMap;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Every tab starts on MOD3C-CAD, and the switch from the V2 default leaves other choices alone. */
+class DefaultRocketTest {
+
+    @Test
+    void emptyAndV2FieldsMoveOnceOtherPicksStay() {
+        Map<String, String> f = new HashMap<>();
+        f.put("cfd.orkFile", "/Users/x/OpenRocket/ARC_V2_template_aero.ork");
+        f.put("loads.orkFile", "C:\\arc\\OpenRocket\\ARC_V2_template.ork");
+        f.put("engine1.orkFile", "/x/CSWARCMOD1E.ork");
+        f.put("engine2.orkFile", "/x/Designs/CSWARCMOD3C.ork");
+        f.put("engine4.orkFile", "/x/CSWARCMOD1E_tuned.ork");
+        assertTrue(DefaultRocket.update(f, "/new.ork"));
+        for (String k : new String[]{"cfd", "loads", "engine1", "engine3", "atmo", "stability"}) assertEquals("/new.ork", f.get(k + ".orkFile"), k);
+        assertEquals("/x/Designs/CSWARCMOD3C.ork", f.get("engine2.orkFile"));
+        assertEquals("/x/CSWARCMOD1E_tuned.ork", f.get("engine4.orkFile"));
+
+        // Going back to V2 by hand sticks; a cleared field gets the default again.
+        f.put("cfd.orkFile", "/Users/x/OpenRocket/ARC_V2_template.ork");
+        f.put("atmo.orkFile", " ");
+        assertTrue(DefaultRocket.update(f, "/new.ork"));
+        assertEquals("/Users/x/OpenRocket/ARC_V2_template.ork", f.get("cfd.orkFile"));
+        assertEquals("/new.ork", f.get("atmo.orkFile"));
+        assertFalse(DefaultRocket.update(f, "/new.ork"), "nothing left to change");
+    }
+
+    @Test
+    void newRocketIsMod3cWithItsCadParts() throws Exception {
+        RocketBuilderModel m = RocketBuilderModel.newFromDefault();
+        RocketGeometryExtractor.Geometry g = RocketGeometryExtractor.extract(m.getDocument().getRocket());
+        assertSame(CadModel.mod3c(), CadModel.match(g));
+        assertEquals(0.040, g.fins.get(0).height, 1e-9);
+        assertEquals(DefaultRocket.ID, Designs.defaultFirst().get(0).id);
+        assertEquals(Designs.all().size(), Designs.defaultFirst().size());
+        assertTrue(DefaultRocket.file().isFile());
+    }
+}

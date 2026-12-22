@@ -367,7 +367,20 @@ const D = {
 };
 
 // ================================================================== persistence like bindPersistentText / Spinner / Check
+/** The rocket tabs start on (MOD3C-CAD). OLD_DEFAULT: what they started on before, moved over once per browser. */
+const OLD_DEFAULT = /(^|[/\\])(ARC_V2_template(_aero)?|CSWARCMOD1E)\.ork$/i;
+function moveToDefaultRocket() {
+  S.info.defaultRocket = S.info.defaultRocket || { id: 'MOD3C-CAD', path: 'OpenRocket/Designs/CSWARCMOD3C_CAD.ork' }; // info cached by an older version
+  const d = S.info.defaultRocket;
+  if (store.get('default.rocket', null) === d.id) return;
+  for (const k of ['engine2', 'engine3', 'engine4', 'flightlog']) if (OLD_DEFAULT.test(store.get(`f.${k}.orkFile`, null) || '')) store.set(`f.${k}.orkFile`, d.path);
+  const ld = store.get('ld', {});
+  if (ld.rocket && (OLD_DEFAULT.test(ld.rocket) || ld.rocket === 'design:MOD1E')) { ld.rocket = 'design:' + d.id; ld.rocketLabel = d.id; store.set('ld', ld); }
+  store.set('default.rocket', d.id);
+}
 const P = {
+  /** A rocket file field: the saved file, or the default rocket. */
+  ork(key) { const f = P.text(key, W.tf(0, '')); if (!f.value.trim()) f.value = S.info.defaultRocket.path; return f; },
   text(key, input) { const v = store.get('f.' + key, null); if (v !== null && v !== '') input.value = v; input.addEventListener('input', () => store.set('f.' + key, input.value)); input.addEventListener('change', () => store.set('f.' + key, input.value)); return input; },
   spin(key, s) { const v = store.get('f.' + key, null); if (v !== null) s.value = v; s.addEventListener('change', () => store.set('f.' + key, s.value)); return s; },
   check(key, c) { const v = store.get('f.' + key, null); if (v !== null) c.checked = v; c.addEventListener('toggle', () => store.set('f.' + key, c.checked)); return c; },
@@ -495,6 +508,8 @@ async function chooseFile(title, exts, opts = {}) {
   return p;
 }
 
+/** The default rocket on top of a design menu. */
+const defaultFirst = (designs) => { const id = S.info.defaultRocket.id; return [...designs.filter((d) => d.id === id), ...designs.filter((d) => d.id !== id)]; };
 /** FormBuilder.addFileRow: text field, Browse..., and for .ork files the "ARC designs" menu. */
 function fileRow(field, ext, opts = {}) {
   const row = el('div', { class: 'row' }, el('span', { class: 'grow' }, field));
@@ -502,11 +517,11 @@ function fileRow(field, ext, opts = {}) {
   const buttons = el('div', { class: 'flow g4 nowrap' });
   buttons.append(W.button('Browse...', async () => { const f = await chooseFile(opts.title || 'Open', ext ? [ext] : null, { current: field.value }); if (f) { field.value = f; field.dispatchEvent(new Event('change')); } }));
   if (ext === 'ork') {
-    const arc = W.button('ARC designs ▾', null, { tip: 'Use a bundled ARC rocket: the V2 CAD template or one of the CSW designs MOD1E to MOD3C' });
+    const arc = W.button('ARC designs ▾', null, { tip: 'Use a bundled ARC rocket: MOD3C-CAD (the default), another of the CSW designs from MOD1E on, or the V2 CAD template' });
     arc.addEventListener('mousedown', async (e) => {
       e.preventDefault();
       const designs = await api('/api/designs');
-      const items = designs.map((d) => ({ label: d.id + ' - ' + d.title, tip: d.summary + ' ' + d.motors, action: async () => { const r = await api('/api/designs/' + d.id); field.value = r.path; field.dispatchEvent(new Event('change')); } }));
+      const items = defaultFirst(designs).map((d) => ({ label: d.label, tip: d.summary + ' ' + d.motors, action: async () => { const r = await api('/api/designs/' + d.id); field.value = r.path; field.dispatchEvent(new Event('change')); } }));
       items.push('-');
       for (const m of S.info.printMaterials) items.push({ label: 'ARC V2 CAD template, ' + m.label, action: async () => { const r = await api('/api/designs/template', { body: { material: m.id } }); field.value = r.path; field.dispatchEvent(new Event('change')); Previews.refreshAll(); } });
       const r = arc.getBoundingClientRect(); Menu.show(r.left, r.bottom, items);
@@ -616,6 +631,7 @@ function glViewer(box, id, masses) {
   function upload(bytes) {
     const d = decodeMesh(bytes);
     meta = d.meta; count = d.n * 3;
+    const matBox = box.querySelector('.printmat'); if (matBox) matBox.style.display = meta.printMaterial === false ? 'none' : '';
     const { pos, nrm, col } = d;
     for (const [b, data] of [[buf.p, pos], [buf.n, nrm], [buf.c, col]]) { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); }
     centre = [0, 1, 2].map((a) => (meta.lo[a] + meta.hi[a]) / 2);
@@ -977,7 +993,7 @@ const Previews = {
     const id = Previews.id();
     const img = el('img', { draggable: 'false', alt: '' });
     const cad = W.cb('Team CAD model', S.info.meshUsesCad, { light: true, tip: 'On: show and export the team\'s CAD parts when the rocket is the ARC V2 or MOD3C airframe. Off: the generated body-of-revolution mesh.' });
-    const mat = W.combo(S.info.printMaterials.map((m) => ({ value: m.id, label: m.label })), S.info.printMaterial, { tip: 'Print material: sets the printed mass shown here and the template New Rocket starts from.', cls: 'dark' });
+    const mat = W.combo(S.info.printMaterials.map((m) => ({ value: m.id, label: m.label })), S.info.printMaterial, { tip: 'Print material of the ARC V2 rocket, for the printed mass shown here.', cls: 'dark printmat' });
     const box = el('div', { class: 'preview', style: { height: height + 'px' } }, img, el('div', { class: 'overlay' }, cad, mat));
     if (S.info.remote) { cad.setEnabled(false); mat.setEnabled(false); }
     cad.addEventListener('toggle', async () => { await api('/api/prefs', { body: { meshUsesCad: cad.checked } }); S.info.meshUsesCad = cad.checked; Previews.syncControls(); Previews.refreshAll(); });
@@ -1202,7 +1218,7 @@ function requireFile(field, label) {
 
 // ================================================================== Design Solver (buildDesignTab)
 function engine2Tab() {
-  const ork = P.text('engine2.orkFile', W.tf(0, ''));
+  const ork = P.ork('engine2.orkFile');
   const preview = Previews.make(180, false);
   const site = siteSelector('engine2');
   const sp = (key, v, mn, mx, st, w) => P.spin('engine2.' + key, W.spin(v, mn, mx, st, { width: w || 100 }));
@@ -1328,7 +1344,7 @@ function engine3Tab() {
   wf.row("Pressure at the pad (mbar, from API and the site's height -- editable):", press);
   wf.row('', W.hint("Wind std dev isn't reported by the weather API -- it's estimated from the gust value ((gust - avg) / 2.5, a rough turbulence rule of thumb), pre-filled but editable. Turbulence intensity isn't reported either and defaults to 17% -- override both if you have better local knowledge (a nearby anemometer log, prior field experience, etc)."));
 
-  const ork = P.text('engine4.orkFile', W.tf(0, ''));
+  const ork = P.ork('engine4.orkFile');
   const preview = Previews.make(160, false);
   const ins = inspector(ork, preview, 3, opts);
   const rf = W.form();
@@ -1396,7 +1412,7 @@ function engine3Tab() {
 
 // ================================================================== Geometry Exporter (buildGeometryExportTab)
 function geometryTab() {
-  const ork = P.text('engine3.orkFile', W.tf(0, ''));
+  const ork = P.ork('engine3.orkFile');
   const preview = Previews.make(180, false);
   const stl = W.cb('STL', true), obj = W.cb('OBJ', true);
   const parts = P.check('geometry.parts', W.cb('Each part separately (one fin per fin set)', true));
@@ -1452,8 +1468,8 @@ function builderTab() {
   B.undo = W.button('Undo', () => act('undo')); B.redo = W.button('Redo', () => act('redo'));
   B.remove = W.button('Remove Component', async () => { const ok = await D.confirm('Remove component', 'Remove the selected component and everything inside it?', ['No', 'Yes']); if (ok === 1) comp('remove', {}); });
   B.up = W.button('Move Up', () => comp('move', { dir: 'up' })); B.down = W.button('Move Down', () => comp('move', { dir: 'down' }));
-  const newB = W.button('New Rocket', async () => { if (!await discardOk()) return; openRocket({ source: 'template', material: S.info.printMaterial }); },
-    { tip: 'Starts from the ARC V2 CAD template (airframe and fins from the CAD, motor, parachute and ballast from CSWARCMOD1E). Printed in the material picked in the preview: PLA Basic or PLA Aero' });
+  const newB = W.button('New Rocket', async () => { if (!await discardOk()) return; openRocket({ source: 'template' }); },
+    { tip: 'Starts from a copy of MOD3C-CAD, the default rocket (40 mm fins, printed masses from its CAD). The other designs are under Library' });
   const openB = W.button('Open .ork...', async () => { if (!await discardOk()) return; const f = await chooseFile('Open', ['ork']); if (f) openRocket({ source: 'file', path: f }); });
   const saveB = W.button('Save', () => doSave()), saveAsB = W.button('Save As...', () => doSaveAs());
   const addB = W.button('Add Component ▾');
@@ -1468,7 +1484,7 @@ function builderTab() {
     e.preventDefault();
     const designs = await api('/api/designs'); const lib = await library();
     Menu.below(libB, [
-      { label: 'Open ARC design', sub: designs.map((d) => ({ label: d.id + ' - ' + d.title, tip: d.summary, action: async () => { if (await discardOk()) openRocket({ source: 'design', id: d.id }); } })) },
+      { label: 'Open ARC design', sub: defaultFirst(designs).map((d) => ({ label: d.label, tip: d.summary, action: async () => { if (await discardOk()) openRocket({ source: 'design', id: d.id }); } })) },
       { label: 'Apply print profile to all printed parts', sub: lib.printProfiles.map((p) => ({ label: p.name, action: async () => {
         const k = await D.confirm('Print profile', 'Parts with a mass override (for example weighed or CAD masses)\nkeep it unless you choose Yes. Replace mass overrides too?', ['Cancel', 'No', 'Yes']);
         if (k <= 0) return;
@@ -2340,7 +2356,7 @@ function fmtDuration(s) { s = Math.round(s); return s < 60 ? `${s} s` : s < 3600
  * as <name>.flightcal.json, every engine and Launch Day then flies it calibrated. Each fit goes in the flight notebook.
  */
 function flightLogTab() {
-  const ork = P.text('flightlog.orkFile', W.tf(0, ''));
+  const ork = P.ork('flightlog.orkFile');
   const opts = rocketOptions('flightlog');
   const mass = P.spin('flightlog.massG', W.spin(0, 0, 100000, 0.1, { decimals: 1, width: 100 }));
   const calLine = el('span', { class: 'hintline' }, '');
@@ -2575,9 +2591,10 @@ function launchDayTab() {
     rocket.innerHTML = '';
     rocket.append(el('option', { value: '' }, 'Choose a rocket...'));
     if (orks.length) rocket.append(el('optgroup', { label: 'Your files' }, ...orks.map((f) => el('option', { value: f.path }, f.name.replace(/\.ork$/i, '') + (f.folder ? '  (' + f.folder + ')' : '')))));
-    if (designs.length) rocket.append(el('optgroup', { label: 'ARC designs' }, ...designs.map((d) => el('option', { value: 'design:' + d.id }, d.id + ' - ' + d.title))));
+    if (designs.length) rocket.append(el('optgroup', { label: 'ARC designs' }, ...defaultFirst(designs).map((d) => el('option', { value: 'design:' + d.id }, d.label || d.id + ' - ' + d.title))));
     if (saved.rocket && ![...rocket.options].some((o) => o.value === saved.rocket)) rocket.append(el('option', { value: saved.rocket }, saved.rocketLabel || saved.rocket));
-    if (saved.rocket) rocket.value = saved.rocket;
+    rocket.value = saved.rocket || 'design:' + S.info.defaultRocket.id;
+    if (rocket.selectedIndex < 0) rocket.value = '';
     checkCal();
   };
 
@@ -2931,6 +2948,7 @@ async function init() {
   // Offline at the field: the last /api/info this browser saw, so Launch Day can still open.
   try { S.info = await api('/api/info', { quiet: true }); store.set('info.cache', S.info); }
   catch (e) { S.info = store.get('info.cache', null); if (!S.info) throw e; S.offline = true; }
+  moveToDefaultRocket();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) navigator.serviceWorker.register('/sw.js').catch(() => {});
   if (S.offline && !phoneMode()) { phoneShell(); return; }
   if (phoneMode()) { phoneShell(); return; }
@@ -2959,11 +2977,11 @@ async function init() {
   Log.start();
   setInterval(Jobs.poll, 1000);
   Jobs.poll();
-  // The builder starts on the ARC V2 template like the window, or on this page's last rocket if the server still has it.
+  // The builder starts on the default rocket like the window, or on this page's last rocket if the server still has it.
   const last = store.get('builder.session', null);
   let r = null;
   if (last) { try { r = await api('/api/rockets/' + last, { quiet: true }); } catch { r = null; } }
-  if (r) setRocket(r); else openRocket({ source: 'template', material: S.info.printMaterial });
+  if (r) setRocket(r); else openRocket({ source: 'template' });
 }
 init();
 

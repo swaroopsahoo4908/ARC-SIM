@@ -132,6 +132,7 @@ final class Views {
     static byte[] mesh(String id, java.util.Set<Long> have, long[] hashOut) {
         View v = get(id);
         RocketPreviewPanel.WebScene[] out = new RocketPreviewPanel.WebScene[1];
+        boolean[] material = new boolean[1];
         onEdt(() -> {
             if (v.comp instanceof RocketPreviewPanel p) {
                 String now = MeshSource.useCad() + "|" + PrintMaterial.current();
@@ -140,6 +141,7 @@ final class Views {
                     p.refreshSettings();
                 }
                 out[0] = p.webScene();
+                material[0] = p.usesPrintMaterial();
             }
         });
         RocketPreviewPanel.WebScene s = out[0];
@@ -161,7 +163,7 @@ final class Views {
             }
         }
         Map<String, Object> head = com.arc.sim.lib.Json.map("n", n, "lo", List.of(lo[0], lo[1], lo[2]), "hi", List.of(hi[0], hi[1], hi[2]),
-                "toMetres", s.toMetres, "cad", s.cad, "caption", s.caption, "footer", s.footer, "warning", s.warning,
+                "toMetres", s.toMetres, "cad", s.cad, "printMaterial", material[0], "caption", s.caption, "footer", s.footer, "warning", s.warning,
                 "masses", masses, "length", s.geometry == null ? 0 : s.geometry.totalLength,
                 "maxRadius", s.geometry == null ? 0 : s.geometry.maxRadius, "sections", sections(s.geometry), "fins", fins(s.geometry));
         byte[] json = com.arc.sim.lib.Json.write(head).getBytes(java.nio.charset.StandardCharsets.UTF_8);

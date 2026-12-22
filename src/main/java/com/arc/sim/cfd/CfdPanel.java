@@ -1,9 +1,7 @@
 package com.arc.sim.cfd;
 
 import com.arc.sim.AppConfig;
-import com.arc.sim.CadTemplate;
 import com.arc.sim.OutputNaming;
-import com.arc.sim.PrintMaterial;
 import com.arc.sim.ProgressListener;
 
 import javax.swing.BorderFactory;
@@ -240,19 +238,14 @@ public final class CfdPanel extends JPanel {
         Form rocket = new Form("Rocket");
         JButton browse = new JButton("Browse...");
         browse.addActionListener(e -> chooseFile(orkField, "ork", "OpenRocket files (*.ork)", false));
-        JButton template = new JButton("ARC V2");
-        template.setToolTipText("Use the bundled ARC V2 CAD rocket in the current print material");
+        JButton template = new JButton(com.arc.sim.lib.DefaultRocket.ID);
+        template.setToolTipText("Use the default rocket, MOD3C with its CAD masses and 40 mm fins");
         template.addActionListener(e -> {
             try {
-                PrintMaterial m = PrintMaterial.current();
-                File dir = new File(AppConfig.appDir(), "OpenRocket");
-                dir.mkdirs();
-                File dest = new File(dir, m.templateFileName());
-                java.nio.file.Files.copy(CadTemplate.extractBundled(m).toPath(), dest.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                orkField.setText(dest.getPath());
+                orkField.setText(com.arc.sim.lib.Designs.extract(com.arc.sim.lib.DefaultRocket.design()).getPath());
                 loadRocket();
             } catch (Exception ex) {
-                error("Could not write the template: " + ex.getMessage());
+                error("Could not write the default rocket: " + ex.getMessage());
             }
         });
         JPanel fileRow = new JPanel(new BorderLayout(4, 0));
@@ -523,7 +516,7 @@ public final class CfdPanel extends JPanel {
         File f = new File(orkField.getText().trim());
         if (study != null && study.orkFile.equals(f)) return true;
         if (!f.isFile()) {
-            error("Pick a rocket .ork file first (or click ARC V2).");
+            error("Pick a rocket .ork file first (or click MOD3C-CAD).");
             return false;
         }
         return loadRocket();

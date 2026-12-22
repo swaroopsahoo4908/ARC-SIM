@@ -80,6 +80,7 @@ public final class WebServer {
             sessions.values().removeIf(x -> id.equalsIgnoreCase(x.owner));
         };
         this.appDir = AppConfig.appDir().getCanonicalFile();
+        com.arc.sim.lib.DefaultRocket.apply();
         this.lan = lan;
         this.shareKey = keyed ? shareKey() : null;
         this.server = HttpServer.create(lan ? new InetSocketAddress(port) : new InetSocketAddress("127.0.0.1", port), 0);
@@ -915,6 +916,7 @@ public final class WebServer {
                 "admin", USER.get() != null && USER.get().admin, "host", !remote,
                 "cpu", cpuText(), "atOnce", Jobs.atOnce(), "maxAtOnce", Jobs.maxAtOnce(),
                 "printMaterial", PrintMaterial.current().name(), "printMaterials", printMaterials(),
+                "defaultRocket", Json.map("id", DefaultRocket.ID, "path", "OpenRocket/Designs/" + DefaultRocket.design().file),
                 "folders", Json.map("fullFactorial", OutputNaming.FULL_FACTORIAL_FOLDER, "solves", OutputNaming.OPENROCKET_SOLVES_FOLDER,
                         "engine3", OutputNaming.WEATHER_DESIGN_FOLDER, "cad", OutputNaming.CAD_FILES_FOLDER));
     }
@@ -1234,10 +1236,7 @@ public final class WebServer {
                 f = Designs.extract(d);
                 model = RocketBuilderModel.loadFromOrk(f);
             }
-            case "template" -> {
-                PrintMaterial m = PrintMaterial.fromId(Json.str(b, "material", "basic"));
-                model = RocketBuilderModel.newFromCadTemplate(m);
-            }
+            case "template" -> model = RocketBuilderModel.newFromDefault();
             case "new" -> model = RocketBuilderModel.newRocket();
             default -> {
                 f = appFile(Json.str(b, "path", ""));

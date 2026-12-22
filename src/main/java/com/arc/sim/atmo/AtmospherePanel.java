@@ -1,9 +1,7 @@
 package com.arc.sim.atmo;
 
 import com.arc.sim.AppConfig;
-import com.arc.sim.CadTemplate;
 import com.arc.sim.LaunchSite;
-import com.arc.sim.PrintMaterial;
 import com.arc.sim.SimRunner;
 import com.arc.sim.cfd.CfdPanel;
 import com.arc.sim.cfd.PlotPanel;
@@ -114,18 +112,13 @@ public final class AtmospherePanel extends JPanel {
         JButton browse = new JButton("Browse...");
         browse.addActionListener(e -> com.arc.sim.Dialogs.chooseInto(this, orkField,
                 orkField.getText().isBlank() ? AppConfig.appDir() : new File(orkField.getText()).getParentFile(), false, "ork", "OpenRocket files (*.ork)"));
-        JButton template = new JButton("ARC V2");
-        template.setToolTipText("Use the bundled ARC V2 CAD rocket in the current print material");
+        JButton template = new JButton(com.arc.sim.lib.DefaultRocket.ID);
+        template.setToolTipText("Use the default rocket, MOD3C with its CAD masses and 40 mm fins");
         template.addActionListener(e -> {
             try {
-                PrintMaterial m = PrintMaterial.current();
-                File dir = new File(AppConfig.appDir(), "OpenRocket");
-                dir.mkdirs();
-                File dest = new File(dir, m.templateFileName());
-                java.nio.file.Files.copy(CadTemplate.extractBundled(m).toPath(), dest.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                orkField.setText(dest.getPath());
+                orkField.setText(com.arc.sim.lib.Designs.extract(com.arc.sim.lib.DefaultRocket.design()).getPath());
             } catch (Exception ex) {
-                error("Could not write the template: " + ex.getMessage());
+                error("Could not write the default rocket: " + ex.getMessage());
             }
         });
         JPanel file = new JPanel(new BorderLayout(4, 0));
@@ -190,7 +183,7 @@ public final class AtmospherePanel extends JPanel {
     private void start() {
         File ork = new File(orkField.getText().trim());
         if (!ork.isFile()) {
-            error("Pick an .ork file first (or press ARC V2).");
+            error("Pick an .ork file first (or press MOD3C-CAD).");
             return;
         }
         AtmosphereStudy.Options o = new AtmosphereStudy.Options();
