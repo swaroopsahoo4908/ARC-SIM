@@ -126,7 +126,7 @@ public class WeatherDrivenDesign {
 
         if (Thread.currentThread().isInterrupted()) return result;
         RocketGeometryExtractor.Geometry mainGeo = RocketGeometryExtractor.extract(rocket);
-        System.out.println("Mesh source: " + (useCadMesh ? "ARC V2 CAD model (when the airframe matches)" : "generated mesh"));
+        System.out.println("Mesh source: " + (useCadMesh ? "team CAD model (when the airframe is ARC V2 or MOD3C)" : "generated mesh"));
         List<MeshExporter.Triangle> mainMesh = MeshExporter.buildMesh(mainGeo, useCadMesh);
         result.mainCadStl = OutputNaming.uniqueFile(orkFile, runDir, "weatherdesign", "stl");
         MeshExporter.writeStl(mainMesh, result.mainCadStl, orkFile.getName());

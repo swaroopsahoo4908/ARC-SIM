@@ -2623,7 +2623,7 @@ public final class WebServer {
             File runDir = OutputNaming.uniqueDir(ork, outDir, "geometry");
             String base = OutputNaming.baseName(ork);
             boolean useCad = MeshSource.useCad();
-            System.out.println("Mesh source: " + (useCad ? "ARC V2 CAD model (when the airframe matches)" : "generated mesh"));
+            System.out.println("Mesh source: " + (useCad ? "team CAD model (when the airframe is ARC V2 or MOD3C)" : "generated mesh"));
             List<MeshExporter.Triangle> tris = MeshExporter.buildMesh(geo, useCad);
             System.out.println("Built mesh: " + tris.size() + " triangles. Writing to " + (REMOTE.get() ? rel(runDir) : runDir.getAbsolutePath()));
             Map<String, Object> out = new LinkedHashMap<>();

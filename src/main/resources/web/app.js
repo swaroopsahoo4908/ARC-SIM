@@ -976,7 +976,7 @@ const Previews = {
   make(height, masses) {
     const id = Previews.id();
     const img = el('img', { draggable: 'false', alt: '' });
-    const cad = W.cb('ARC V2 CAD model', S.info.meshUsesCad, { light: true, tip: 'On: show and export the ARC V2 CAD model. Off: the generated body-of-revolution mesh.' });
+    const cad = W.cb('Team CAD model', S.info.meshUsesCad, { light: true, tip: 'On: show and export the team\'s CAD parts when the rocket is the ARC V2 or MOD3C airframe. Off: the generated body-of-revolution mesh.' });
     const mat = W.combo(S.info.printMaterials.map((m) => ({ value: m.id, label: m.label })), S.info.printMaterial, { tip: 'Print material: sets the printed mass shown here and the template New Rocket starts from.', cls: 'dark' });
     const box = el('div', { class: 'preview', style: { height: height + 'px' } }, img, el('div', { class: 'overlay' }, cad, mat));
     if (S.info.remote) { cad.setEnabled(false); mat.setEnabled(false); }
@@ -1235,7 +1235,7 @@ function engine2Tab() {
   bf.row('Max parachute center hole radius (in, 4 in = 8 in diameter max):', maxHole); bf.row('Max solver passes (ballast+fin+hole rounds):', maxPasses);
   bf.row('', el('div', {}, big));
   bf.row(`Output folder (blank = "${S.info.folders.solves}" next to the rocket file):`, dirRow(outDir));
-  bf.row('CAD parts:', meshSourceCheck('Use ARC V2 CAD model for the exported parts (unchecked = generated solids)'));
+  bf.row('CAD parts:', meshSourceCheck('Use the team CAD model (ARC V2, MOD3C) for the exported parts (unchecked = generated solids)'));
   const grouped = el('div', {}, W.group('Rocket & components', rf), W.group('Targets & launch site', tf), W.group('Fixed environment (single condition)', ef), W.group('Search bounds', bf));
 
   const board = leaderboard('Closest simulation to target seen so far (live)', 'Error score');
@@ -1270,7 +1270,7 @@ function designSummary(title, r, extra) {
   D.message(title, lines.join('\n'));
 }
 
-/** MeshSourceCheckBox: the app-wide "use the ARC V2 CAD model" switch. */
+/** MeshSourceCheckBox: the app-wide "use the team CAD model" switch. */
 function meshSourceCheck(label) {
   const c = W.cb(label, S.info.meshUsesCad);
   if (S.info.remote) c.setEnabled(false);
@@ -1356,7 +1356,7 @@ function engine3Tab() {
   const outDir = P.text('engine4.outDir', W.tf(0, ''));
   const of = W.form();
   of.row(`Output folder (blank = "${S.info.folders.engine3}" next to the rocket file):`, dirRow(outDir));
-  of.row('CAD export mesh:', meshSourceCheck('Use ARC V2 CAD model for the main design and margin fin sets (unchecked = generated mesh)'));
+  of.row('CAD export mesh:', meshSourceCheck('Use the team CAD model (ARC V2, MOD3C) for the main design and margin fin sets (unchecked = generated mesh)'));
   of.row('', W.hint('Each run gets its own new subfolder (&lt;rocketName&gt;_weatherdesign_&lt;timestamp&gt;/) inside the output folder above -- the solved .ork, both CAD exports, the local sweep .xlsx, and all four margin fin CAD pairs land together in that one run subfolder.'));
   const grouped = el('div', {}, W.group('Live weather source', wf), W.group('Rocket & components', rf), W.group('Targets', tf),
     W.group('Search bounds & local sweep settings', bf), W.group('Output', of));
@@ -1416,9 +1416,9 @@ function geometryTab() {
   form.row('Rocket (.ork) file:', fileRow(ork, 'ork'));
   form.row('', load);
   form.row('Export format(s):', el('div', { class: 'flow g12' }, stl, obj, parts));
-  form.row('Mesh source:', meshSourceCheck('Use ARC V2 CAD model (unchecked = generated mesh)'));
+  form.row('Mesh source:', meshSourceCheck('Use the team CAD model (ARC V2, MOD3C) (unchecked = generated mesh)'));
   form.row(`Output folder (blank = "${S.info.folders.cad}" next to the rocket file):`, dirRow(outDir));
-  form.row('', W.hint("With 'ARC V2 CAD model' ticked (top right of the preview), an ARC V2 airframe exports the real CAD geometry (thin-wall shells, airfoil fins resized to the loaded fin set, motor mount). Unticked, or for any other rocket, it exports the generated body-of-revolution + flat-fin mesh, which has no wall thickness, internals or airfoil sections. Units: millimeters. Each run gets its own new subfolder (&lt;rocketName&gt;_geometry_&lt;timestamp&gt;/) inside the output folder above, so nothing is ever overwritten and every export's files stay together."));
+  form.row('', W.hint("With 'Team CAD model' ticked (top right of the preview), an ARC V2 or MOD3C airframe exports the real CAD geometry (thin-wall shells, airfoil fins resized to the loaded fin set, motor mount). Unticked, or for any other rocket, it exports the generated body-of-revolution + flat-fin mesh, which has no wall thickness, internals or airfoil sections. Units: millimeters. Each run gets its own new subfolder (&lt;rocketName&gt;_geometry_&lt;timestamp&gt;/) inside the output folder above, so nothing is ever overwritten and every export's files stay together."));
   const exp = W.button('Export Mesh', () => {
     if (!loaded) return D.message('Not loaded yet', "Click 'Load Rocket' first.", 'warn');
     if (!stl.checked && !obj.checked) return D.message('Nothing to export', 'Pick at least one export format.', 'warn');

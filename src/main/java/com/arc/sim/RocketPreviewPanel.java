@@ -15,7 +15,8 @@ public class RocketPreviewPanel extends JPanel {
     private String rocketName = "";
     private boolean showPointMasses = true;
 
-    // ARC V2 CAD view (null when the generated schematic is shown).
+    // Team CAD view, ARC V2 or MOD3C (null when the generated schematic is shown).
+    private String cadName = "", cadMass = "";
     private CadModel.Flat cadScene;
     private MeshRenderer renderer;
     private java.awt.image.BufferedImage frame;
@@ -30,7 +31,7 @@ public class RocketPreviewPanel extends JPanel {
     private boolean panning;
     private int dragX, dragY;
     private boolean dragging;
-    private final JCheckBox cadToggle = new JCheckBox("ARC V2 CAD model");
+    private final JCheckBox cadToggle = new JCheckBox("Team CAD model");
     private final Runnable settingListener = this::onSettingChanged;
     private final javax.swing.JComboBox<PrintMaterial> materialBox = new javax.swing.JComboBox<>(PrintMaterial.values());
 
@@ -41,7 +42,7 @@ public class RocketPreviewPanel extends JPanel {
         cadToggle.setForeground(Theme.CANVAS_TEXT);
         cadToggle.setFocusable(false);
         cadToggle.setSelected(MeshSource.useCad());
-        cadToggle.setToolTipText("On: show and export the ARC V2 CAD model. Off: the generated body-of-revolution mesh.");
+        cadToggle.setToolTipText("On: show and export the team's CAD parts when the rocket is the ARC V2 or MOD3C airframe. Off: the generated body-of-revolution mesh.");
         cadToggle.addActionListener(e -> MeshSource.setUseCad(cadToggle.isSelected()));
         add(cadToggle);
         materialBox.setFocusable(false);
@@ -154,13 +155,14 @@ public class RocketPreviewPanel extends JPanel {
         cadFallbackReason = null;
         if (geometry == null || !MeshSource.useCad()) return;
         try {
-            CadModel model = CadModel.get();
-            String why = model.mismatch(geometry);
-            if (why == null) {
+            CadModel model = CadModel.match(geometry);
+            if (model != null) {
+                cadName = model.name();
+                cadMass = model.massNote(geometry);
                 cadScene = model.build(geometry, false);
                 renderer = new MeshRenderer(cadScene.xyz, cadScene.cls);
             }
-            else cadFallbackReason = why;
+            else cadFallbackReason = CadModel.noMatchReason(geometry);
         } catch (Throwable t) {
             cadFallbackReason = "the CAD meshes could not be loaded (" + t.getClass().getSimpleName() + ")";
         }
@@ -199,14 +201,13 @@ public class RocketPreviewPanel extends JPanel {
         String warn = geometry.skipped.isEmpty() ? null : "Not rendered (unsupported/unreadable): " + String.join(", ", geometry.skipped);
         if (cadScene != null) {
             return new WebScene(cadScene.xyz, cadScene.cls, 0.001, true, rocketName + "   (length " + String.format("%.0f", geometry.totalLength * 1000.0)
-                    + " mm, max diameter " + String.format("%.0f", geometry.maxRadius * 2000.0) + " mm, printed mass "
-                    + String.format("%.1f", PrintMaterial.current().printedMassG) + " g, " + PrintMaterial.current().label + ")",
-                    "ARC V2 CAD model. Drag to rotate, right-drag (or Shift-drag, or two fingers) to pan, wheel or pinch to zoom, "
+                    + " mm, max diameter " + String.format("%.0f", geometry.maxRadius * 2000.0) + " mm, " + cadMass + ")",
+                    cadName + " CAD model. Drag to rotate, right-drag (or Shift-drag, or two fingers) to pan, wheel or pinch to zoom, "
                             + "double-click to reset.", warn, geometry, showPointMasses);
         }
         CadModel.Flat f = MeshExporter.generatedFlat(geometry);
         String footer = cadFallbackReason != null
-                ? "ARC V2 CAD model not shown because " + cadFallbackReason + ". Showing the generated schematic."
+                ? "Team CAD model not shown because " + cadFallbackReason + ". Showing the generated schematic."
                 : "Generated schematic (body of revolution + flat fins). Drag to rotate, right-drag to pan, wheel to zoom.";
         return new WebScene(f.xyz, f.cls, 0.001, false, rocketName + "   (length \u2248 " + String.format("%.2f", geometry.totalLength) + " m, "
                 + "max diameter \u2248 " + String.format("%.3f", geometry.maxRadius * 2) + " m)", footer, warn, geometry, showPointMasses);
@@ -357,7 +358,7 @@ public class RocketPreviewPanel extends JPanel {
         g.setColor(Theme.CANVAS_AXIS);
         String footer = "Generated schematic (body of revolution + flat fins), approximate axial positions. Serial staging only.";
         if (cadFallbackReason != null) {
-            footer = "ARC V2 CAD model not shown because " + cadFallbackReason + ". Showing the generated schematic.";
+            footer = "Team CAD model not shown because " + cadFallbackReason + ". Showing the generated schematic.";
         }
         g.drawString(footer, margin, getHeight() - getInsets().bottom - 8);
 
@@ -381,7 +382,7 @@ public class RocketPreviewPanel extends JPanel {
         v.roll = viewRoll;
         v.tilt = viewTilt;
         v.xCentre = geometry.totalLength * 500.0;                       // mid-length in mm
-        v.scale = Math.min((getWidth() - 2.0 * margin) / (CadModel.LENGTH_MM * 1.03),
+        v.scale = Math.min((getWidth() - 2.0 * margin) / (geometry.totalLength * 1000.0 * 1.03),
                 (getHeight() - 2.0 * margin) / 170.0) * viewZoom * ds;
         v.cx = (getWidth() / 2.0 - ins.left + panX) * ds;
         v.cy = (getHeight() / 2.0 + 4 - ins.top + panY) * ds;
@@ -397,11 +398,10 @@ public class RocketPreviewPanel extends JPanel {
         g.setColor(Theme.CANVAS_TEXT);
         g.setFont(g.getFont().deriveFont(Font.PLAIN, 11f));
         g.drawString(rocketName + "   (length " + String.format("%.0f", geometry.totalLength * 1000.0) + " mm, max diameter "
-                + String.format("%.0f", geometry.maxRadius * 2000.0) + " mm, printed mass "
-                + String.format("%.1f", PrintMaterial.current().printedMassG) + " g, " + PrintMaterial.current().label + ")", margin, getInsets().top + 16);
+                + String.format("%.0f", geometry.maxRadius * 2000.0) + " mm, " + cadMass + ")", margin, getInsets().top + 16);
         g.setFont(g.getFont().deriveFont(Font.ITALIC, 10f));
         g.setColor(Theme.CANVAS_AXIS);
-        g.drawString("ARC V2 CAD model. Drag to rotate, right-drag (or Shift-drag) to pan, wheel to zoom at the cursor, double-click to reset.",
+        g.drawString(cadName + " CAD model. Drag to rotate, right-drag (or Shift-drag) to pan, wheel to zoom at the cursor, double-click to reset.",
                 margin, getHeight() - getInsets().bottom - 8);
     }
 }

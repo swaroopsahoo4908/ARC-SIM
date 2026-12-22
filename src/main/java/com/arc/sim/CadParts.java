@@ -12,13 +12,14 @@ import java.util.Map;
 /**
  * Splits a rocket into its printable parts and writes each one to its own STL and OBJ, placed for printing.
  *
- * <p>With the ARC V2 CAD model (when the airframe matches) the parts are the real ones from the Onshape export: nose
+ * <p>With the team CAD model (when the airframe is ARC V2 or MOD3C) the parts are the real printable ones: for V2 nose
  * cone, upper tube, transition, lower tube, motor mount, retainer cap, and one fin per fin set conformed to the solved
  * planform. Otherwise every body section of the .ork becomes a closed solid (outer surface and end caps, no wall) and
- * every fin set gives one fin: the V2 airfoil fin conformed to the planform and thickness when the CAD model is
+ * every fin set gives one fin: the CAD airfoil fin conformed to the planform and thickness when the CAD model is
  * selected, a flat plate otherwise.
  *
- * <p>Placement: body parts stand on their aft face with the rocket axis along +Z (nose up), centred on X = Y = 0.
+ * <p>Placement: body parts stand on their aft face with the rocket axis along +Z (nose up), centred on X = Y = 0
+ * (MOD3C's lower body and motor mount stand on their forward end, which is how they print).
  * A fin lies flat on its side with the root edge along +X, span along +Y and thickness along +Z, its corner at the
  * origin. Units are millimetres. A {@code parts.csv} lists each file with its size, volume and triangle count.
  */
@@ -42,20 +43,20 @@ public final class CadParts {
     /** The rocket's parts, already placed for printing. */
     public static List<Part> build(RocketGeometryExtractor.Geometry geo, boolean preferCad) {
         List<Part> parts = new ArrayList<>();
-        boolean cad = preferCad && CadModel.get().mismatch(geo) == null;
-        if (preferCad && !cad) {
-            System.out.println("ARC V2 CAD model not used for the parts (" + CadModel.get().mismatch(geo)
-                    + "); exporting generated body sections instead (fins still use the V2 airfoil).");
+        CadModel m = preferCad ? CadModel.match(geo) : null;
+        if (preferCad && m == null) {
+            System.out.println("Team CAD model not used for the parts (" + CadModel.noMatchReason(geo)
+                    + "); exporting generated body sections instead (fins still use the CAD airfoil).");
         }
-        if (cad) {
-            CadModel m = CadModel.get();
+        if (m != null) {
             for (Map.Entry<String, CadModel.Flat> e : m.airframeParts().entrySet()) {
-                parts.add(new Part(e.getKey(), upright(m.toTriangles(e.getValue())), "ARC V2 CAD"));
+                parts.add(new Part(e.getKey(), upright(CadModel.toTriangles(e.getValue()), m.printsForeEndDown(e.getKey())),
+                        m.name() + " CAD" + ("motor_spacer".equals(e.getKey()) ? ", for 83 mm motors (F20W, F42T)" : "")));
             }
             int i = 1;
             for (RocketGeometryExtractor.FinShape fs : geo.fins) {
                 String name = geo.fins.size() == 1 ? "fin" : "fin_set" + i;
-                parts.add(new Part(name, flat(m.toTriangles(m.singleFin(fs))), finNote(fs, "ARC V2 CAD airfoil, conformed")));
+                parts.add(new Part(name, flat(CadModel.toTriangles(m.singleFin(fs))), finNote(fs, m.name() + " CAD airfoil, conformed")));
                 i++;
             }
         } else {
@@ -66,10 +67,10 @@ public final class CadParts {
                     case TRANSITION -> "transition";
                     default -> "body_tube";
                 };
-                parts.add(new Part(String.format(Locale.ROOT, "%02d_%s", n++, kind), upright(MeshExporter.buildBodySolid(b)),
+                parts.add(new Part(String.format(Locale.ROOT, "%02d_%s", n++, kind), upright(MeshExporter.buildBodySolid(b), false),
                         "generated solid, no wall" + (b.label == null ? "" : " (" + b.label + ")")));
             }
-            // The V2 airfoil fin conforms to any planform, so it is used whenever the CAD model is asked for.
+            // The CAD airfoil fin conforms to any planform, so it is used whenever the CAD model is asked for.
             parts.addAll(singleFins(geo.fins, preferCad));
         }
         return parts;
@@ -82,9 +83,9 @@ public final class CadParts {
         for (RocketGeometryExtractor.FinShape fs : fins) {
             String name = fins.size() == 1 ? "fin" : "fin_set" + i;
             List<MeshExporter.Triangle> t = preferCad
-                    ? CadModel.get().toTriangles(CadModel.get().singleFin(fs))
+                    ? CadModel.toTriangles(CadModel.forFin(fs).singleFin(fs))
                     : MeshExporter.buildSingleFlatFin(fs);
-            parts.add(new Part(name, flat(t), finNote(fs, preferCad ? "ARC V2 CAD airfoil, conformed" : "generated flat plate")));
+            parts.add(new Part(name, flat(t), finNote(fs, preferCad ? CadModel.forFin(fs).name() + " CAD airfoil, conformed" : "generated flat plate")));
             i++;
         }
         return parts;
@@ -129,14 +130,25 @@ public final class CadParts {
 
     // ------------------------------------------------------------------ placement
 
-    /** Rocket frame (x aft from the tip) to print frame: axis along +Z, aft face on Z = 0. A rotation, not a mirror. */
-    static List<MeshExporter.Triangle> upright(List<MeshExporter.Triangle> in) {
-        double maxX = Double.NEGATIVE_INFINITY;
-        for (MeshExporter.Triangle t : in) for (double[] v : t.v) maxX = Math.max(maxX, v[0]);
+    /**
+     * Rocket frame (x aft from the tip) to print frame: axis along +Z, aft face on Z = 0, or the forward end when
+     * foreDown. A rotation, not a mirror.
+     */
+    static List<MeshExporter.Triangle> upright(List<MeshExporter.Triangle> in, boolean foreDown) {
+        double maxX = Double.NEGATIVE_INFINITY, minX = Double.POSITIVE_INFINITY;
+        for (MeshExporter.Triangle t : in) {
+            for (double[] v : t.v) {
+                maxX = Math.max(maxX, v[0]);
+                minX = Math.min(minX, v[0]);
+            }
+        }
         List<MeshExporter.Triangle> out = new ArrayList<>(in.size());
         for (MeshExporter.Triangle t : in) {
             double[][] p = new double[3][];
-            for (int c = 0; c < 3; c++) p[c] = new double[]{t.v[c][2], t.v[c][1], maxX - t.v[c][0]};
+            for (int c = 0; c < 3; c++) {
+                p[c] = foreDown ? new double[]{t.v[c][1], t.v[c][2], t.v[c][0] - minX}
+                        : new double[]{t.v[c][2], t.v[c][1], maxX - t.v[c][0]};
+            }
             out.add(new MeshExporter.Triangle(p[0], p[1], p[2]));
         }
         return out;

@@ -10,7 +10,7 @@ public final class MeshSourceCheckBox extends JCheckBox {
 
     public MeshSourceCheckBox(String text) {
         super(text, MeshSource.useCad());
-        setToolTipText("Checked: export the ARC V2 CAD geometry when the rocket is the ARC V2 airframe. "
+        setToolTipText("Checked: export the team's CAD geometry when the rocket is the ARC V2 or MOD3C airframe. "
                 + "Unchecked: export the generated body-of-revolution mesh.");
         addActionListener(e -> MeshSource.setUseCad(isSelected()));
     }

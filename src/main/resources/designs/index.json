@@ -59,6 +59,16 @@
       "massModel": "0.84 mm skins with ribs throughout, 0.84 mm nose; 273.8 g printed; no ballast",
       "motors": "Estes F15-4 (default), F20W-4, AeroTech F42T-4",
       "summary": "F15-4 reaches 684 ft (short of 800); F20W 899 ft and F42T 992 ft unballasted. A 15 in chute gives 31 to 40 s depending on motor."
+    },
+    {
+      "id": "MOD3C-CAD",
+      "file": "CSWARCMOD3C_CAD.ork",
+      "date": "2026-12-22",
+      "title": "MOD3C as printed, 40 mm fins",
+      "layout": "As MOD3C with 40 mm fin span; 653 mm. The app shows and exports the real printable parts",
+      "massModel": "PLA Basic from the MOD3C CAD (234.9 g printed); no ballast; add 5.4 g for the spacer with 83 mm motors",
+      "motors": "Estes F15-4 (default), F20W-4, AeroTech F42T-4",
+      "summary": "Not stable enough to fly as drawn: 0.19 cal off the rail on the F15-4 (810 ft), 0.33 on the F20W, 0.38 on the F42T. About 92 g in the nose (with the spacer) brings the F20W-4 to 800 ft with 1.02 cal (an 18 in chute makes it 37 s); 50 mm fins give 1.03 cal on the F15-4 with no ballast."
     }
   ]
 }

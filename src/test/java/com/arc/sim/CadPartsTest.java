@@ -90,6 +90,34 @@ class CadPartsTest {
     }
 
     @Test
+    void mod3cGivesItsPrintablePartsTheRightWayUp() throws Exception {
+        RocketGeometryExtractor.Geometry g = geo(Designs.extract(Designs.byId("MOD3C-CAD")));
+        List<CadParts.Part> parts = CadParts.build(g, true);
+        assertEquals(List.of("nose_cone", "upper", "mid", "lower_body", "motor_mount", "retainer_cap", "motor_spacer", "fin"),
+                parts.stream().map(p -> p.name).toList());
+        // B-rep volumes (cm3) and print heights (mm) of the delivered STEP files.
+        double[] cm3 = {19.634, 40.957, 41.627, 38.214, 25.985, 4.367, 4.351, 7.831}, high = {100, 162.5, 209, 253, 118.75, 12.5, 32.5, 2.66};
+        for (int i = 0; i < cm3.length; i++) {
+            CadParts.Part p = parts.get(i);
+            assertClosed(p.name, p.tris);
+            assertEquals(cm3[i], CadParts.volumeMm3(p.tris) / 1000, 0.01, p.name);
+            double[] b = CadParts.bounds(p.tris);
+            assertEquals(0, b[2], 1e-3, p.name);
+            assertEquals(high[i], b[5], i == 7 ? 0.8 : 0.1, p.name);
+            assertTrue(p.note.startsWith("ARC MOD3C CAD"), p.note);
+        }
+        // The lower body stands on its 66 mm forward end, the 40 mm tail up.
+        double wideLow = 0, wideHigh = 0;
+        for (MeshExporter.Triangle t : parts.get(3).tris) {
+            for (double[] v : t.v) {
+                if (v[2] < 40) wideLow = Math.max(wideLow, Math.hypot(v[0], v[1]));
+                if (v[2] > 250) wideHigh = Math.max(wideHigh, Math.hypot(v[0], v[1]));
+            }
+        }
+        assertTrue(wideLow > 29 && wideHigh < 24, wideLow + " / " + wideHigh);
+    }
+
+    @Test
     void singleFinsGiveOneFinPerFinSet() throws Exception {
         RocketGeometryExtractor.Geometry g = geo(Designs.extract(Designs.byId("MOD3C")));
         List<CadParts.Part> fins = CadParts.singleFins(g.fins, true);

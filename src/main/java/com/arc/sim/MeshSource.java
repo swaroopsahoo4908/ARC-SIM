@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Which geometry the 3D composer and the mesh exporters use: the bundled ARC V2 CAD model, or the
+ * Which geometry the 3D composer and the mesh exporters use: the bundled team CAD model (ARC V2 or MOD3C), or the
  * generated body-of-revolution mesh. One shared setting, so every tab's toggle stays in step.
  */
 public final class MeshSource {

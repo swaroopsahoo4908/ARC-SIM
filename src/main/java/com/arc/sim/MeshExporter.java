@@ -40,15 +40,15 @@ public class MeshExporter {
     }
 
     /**
-     * With preferCad, the bundled ARC V2 CAD model is used when the rocket is the ARC V2 airframe (fins are conformed
+     * With preferCad, the bundled CAD model is used when the rocket is the ARC V2 or MOD3C airframe (fins are conformed
      * to the rocket's own fin set). Anything else falls back to the generated mesh, so the file always describes the
      * rocket that was loaded.
      */
     public static List<Triangle> buildMesh(RocketGeometryExtractor.Geometry geo, boolean preferCad) {
         if (preferCad) {
-            String why = CadModel.get().mismatch(geo);
-            if (why == null) return CadModel.get().buildMesh(geo);
-            System.out.println("ARC V2 CAD model not used (" + why + "); exporting the generated mesh instead.");
+            CadModel m = CadModel.match(geo);
+            if (m != null) return m.buildMesh(geo);
+            System.out.println("Team CAD model not used (" + CadModel.noMatchReason(geo) + "); exporting the generated mesh instead.");
         }
         return buildGeneratedMesh(geo);
     }
@@ -134,8 +134,11 @@ public class MeshExporter {
 
     /** CAD fins are the real airfoil sections, resized to the requested planform; generated fins are flat plates. */
     public static List<Triangle> buildFinSetMesh(List<RocketGeometryExtractor.FinShape> fins, boolean preferCad) {
-        if (preferCad && !fins.isEmpty()) return CadModel.get().buildFinMesh(fins);
         List<Triangle> tris = new ArrayList<>();
+        if (preferCad && !fins.isEmpty()) {
+            for (RocketGeometryExtractor.FinShape fin : fins) tris.addAll(CadModel.forFin(fin).buildFinMesh(List.of(fin)));
+            return tris;
+        }
         for (RocketGeometryExtractor.FinShape fin : fins) {
             addFinSet(tris, fin);
         }

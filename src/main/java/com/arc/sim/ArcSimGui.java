@@ -569,7 +569,7 @@ public class ArcSimGui extends JFrame {
         boundsForm.addRow("Max solver passes (ballast+fin+hole rounds):", maxSolverPasses);
         boundsForm.addRow("", bigRocketButton);
         boundsForm.addDirRow("Output folder (blank = \"" + OutputNaming.OPENROCKET_SOLVES_FOLDER + "\" next to the rocket file):", outDirField);
-        boundsForm.addRow("CAD parts:", new MeshSourceCheckBox("Use ARC V2 CAD model for the exported parts (unchecked = generated solids)"));
+        boundsForm.addRow("CAD parts:", new MeshSourceCheckBox("Use the team CAD model (ARC V2, MOD3C) for the exported parts (unchecked = generated solids)"));
 
         Box groupedForm = Box.createVerticalBox();
         groupedForm.add(titledGroup("Rocket & components", rocketForm.panel()));
@@ -696,9 +696,9 @@ public class ArcSimGui extends JFrame {
         bindPersistentCheck("geometry.parts", partsBox);
         formatRow.add(partsBox);
         form.addRow("Export format(s):", formatRow);
-        form.addRow("Mesh source:", new MeshSourceCheckBox("Use ARC V2 CAD model (unchecked = generated mesh)"));
+        form.addRow("Mesh source:", new MeshSourceCheckBox("Use the team CAD model (ARC V2, MOD3C) (unchecked = generated mesh)"));
         form.addDirRow("Output folder (blank = \"" + OutputNaming.CAD_FILES_FOLDER + "\" next to the rocket file):", outDirField);
-        form.addRow("", hintLabel("With 'ARC V2 CAD model' ticked (top right of the preview), an ARC V2 airframe exports the " +
+        form.addRow("", hintLabel("With 'Team CAD model' ticked (top right of the preview), an ARC V2 or MOD3C airframe exports the " +
                 "real CAD geometry (thin-wall shells, airfoil fins resized to the loaded fin set, motor mount). " +
                 "Unticked, or for any other rocket, it exports the generated body-of-revolution + flat-fin mesh, " +
                 "which has no wall thickness, internals or airfoil sections. Units: millimeters. " +
@@ -725,7 +725,7 @@ public class ArcSimGui extends JFrame {
                 File runDir = OutputNaming.uniqueDir(ork, outDir, "geometry");
                 String base = OutputNaming.baseName(ork);
                 boolean useCad = MeshSource.useCad();
-                System.out.println("Mesh source: " + (useCad ? "ARC V2 CAD model (when the airframe matches)" : "generated mesh"));
+                System.out.println("Mesh source: " + (useCad ? "team CAD model (when the airframe is ARC V2 or MOD3C)" : "generated mesh"));
                 List<MeshExporter.Triangle> tris = MeshExporter.buildMesh(geo, useCad);
                 System.out.println("Built mesh: " + tris.size() + " triangles. Writing to " + runDir.getAbsolutePath());
                 File written = null;
@@ -988,7 +988,7 @@ public class ArcSimGui extends JFrame {
         bindPersistentText("engine4.outDir", outDirField);
         FormBuilder outputForm = new FormBuilder();
         outputForm.addDirRow("Output folder (blank = \"" + OutputNaming.WEATHER_DESIGN_FOLDER + "\" next to the rocket file):", outDirField);
-        outputForm.addRow("CAD export mesh:", new MeshSourceCheckBox("Use ARC V2 CAD model for the main design and margin fin sets (unchecked = generated mesh)"));
+        outputForm.addRow("CAD export mesh:", new MeshSourceCheckBox("Use the team CAD model (ARC V2, MOD3C) for the main design and margin fin sets (unchecked = generated mesh)"));
         outputForm.addRow("", hintLabel("Each run gets its own new subfolder (&lt;rocketName&gt;_weatherdesign_&lt;timestamp&gt;/) " +
                 "inside the output folder above -- the solved .ork, both CAD exports, the local sweep .xlsx, and all " +
                 "four margin fin CAD pairs land together in that one run subfolder."));

@@ -144,6 +144,40 @@ class CadModelTest {
     }
 
     @Test
+    void picksMod3cForMod3cAndV2ForV2() throws Exception {
+        RocketGeometryExtractor.Geometry g = geo(com.arc.sim.lib.Designs.extract(com.arc.sim.lib.Designs.byId("MOD3C-CAD")));
+        assertSame(CadModel.mod3c(), CadModel.match(g));
+        assertSame(CadModel.mod3c(), CadModel.match(geo(com.arc.sim.lib.Designs.extract(com.arc.sim.lib.Designs.byId("MOD3C")))),
+                "the light build has the same airframe; its 60 mm fins are conformed");
+        assertSame(CadModel.get(), CadModel.match(geo(template)));
+        RocketGeometryExtractor.Geometry b = geo(com.arc.sim.lib.Designs.extract(com.arc.sim.lib.Designs.byId("MOD3B")));
+        assertNull(CadModel.match(b));
+        assertTrue(CadModel.noMatchReason(b).contains("MOD3C"), CadModel.noMatchReason(b));
+        assertEquals("printed mass 234.9 g, PLA Basic", CadModel.mod3c().massNote(g));
+
+        CadModel.Flat f = CadModel.mod3c().build(g, true);
+        assertTrue(signedVolumeMm3(f) > 0);
+        double minX = 1e9, maxX = -1e9, tip = 0;
+        for (int t = 0; t < f.triCount(); t++) {
+            for (int c = 0; c < 3; c++) {
+                int o = t * 9 + c * 3;
+                minX = Math.min(minX, f.xyz[o]);
+                maxX = Math.max(maxX, f.xyz[o]);
+                if (f.cls[t] == CadModel.CLASS_FIN) tip = Math.max(tip, Math.hypot(f.xyz[o + 1], f.xyz[o + 2]));
+            }
+        }
+        assertEquals(0, minX, 0.1);
+        assertEquals(667.5, maxX, 0.1);     // the retainer cap stands 14.5 mm past the 653 mm airframe
+        assertEquals(60, tip, 0.1);         // 20 mm tail radius + 40 mm span
+        // As drawn, the conformed fin is the CAD fin itself.
+        CadModel.Flat one = CadModel.mod3c().singleFin(g.fins.get(0));
+        assertEquals(7831, signedVolumeMm3(one), 5);
+        // A 40 mm tail takes the MOD3C fin (its tab stops at the motor mount), a 66 mm tube the V2 fin.
+        assertSame(CadModel.mod3c(), CadModel.forFin(b.fins.get(0)));
+        assertSame(CadModel.get(), CadModel.forFin(geo(template).fins.get(0)));
+    }
+
+    @Test
     void otherRocketsFallBackToTheGeneratedMesh() throws Exception {
         assumeFileExists(mod1e);
         RocketGeometryExtractor.Geometry g = geo(mod1e);

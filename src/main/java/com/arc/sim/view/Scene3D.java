@@ -298,7 +298,8 @@ public class Scene3D extends JPanel {
     public static CadModel.Flat rocketMetres(RocketGeometryExtractor.Geometry geo) {
         CadModel.Flat f = null;
         try {
-            if (MeshSource.useCad() && CadModel.get().mismatch(geo) == null) f = CadModel.get().build(geo, false);
+            CadModel m = MeshSource.useCad() ? CadModel.match(geo) : null;
+            if (m != null) f = m.build(geo, false);
         } catch (Exception | LinkageError e) {
             f = null;
         }

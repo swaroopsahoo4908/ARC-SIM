@@ -24,7 +24,7 @@ class DesignsAndOptionsTest {
 
     @Test
     void everyBundledDesignLoadsAndFlies() throws Exception {
-        assertEquals(6, Designs.all().size(), "MOD1E, 2A, 2B, 3A, 3B, 3C");
+        assertEquals(7, Designs.all().size(), "MOD1E, 2A, 2B, 3A, 3B, 3C, 3C CAD");
         for (Designs.Design d : Designs.all()) {
             File ork = Designs.extract(d);
             SimRunner.FlightResult r = new SimRunner(ork).run(CALM, 1L);
