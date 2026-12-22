@@ -57,6 +57,20 @@
       </plugin>
       <!-- Builds a single runnable jar with all dependencies bundled -->
       <plugin>
+        <!-- Settings, passwords and run output that the app and the tests write next to the classes never go in the jar. -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <configuration>
+          <excludes>
+            <exclude>.arc-sim-*</exclude>
+            <exclude>OpenRocket/**</exclude>
+            <exclude>motors/**</exclude>
+            <exclude>tools/**</exclude>
+            <exclude>**/_All Files.md</exclude>
+          </excludes>
+        </configuration>
+      </plugin>
+      <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-shade-plugin</artifactId>
         <version>3.5.1</version>
