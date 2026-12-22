@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The rocket every tab starts on: MOD3C-CAD (50 mm fins, F15-4), from the bundled designs. Until Dec 2026 it was the
+ * The rocket every tab starts on: MOD3C-CAD (50 mm fins, F15-4, 18 in chute), from the bundled designs. Until Dec 2026 it was the
  * ARC V2 template.
  *
  * <p>{@link #apply} fills in empty rocket fields each start. The first start after the default changes it also moves
@@ -23,8 +23,9 @@ public final class DefaultRocket {
 
     public static final String ID = "MOD3C-CAD";
     static final String MARKER = "default.rocket", MARK = ID + " 50 mm";
-    /** SHA-256 of bundled versions this one replaces (40 mm fins): an untouched copy of one is brought up to date. */
-    private static final List<String> OLD_COPIES = List.of("384f24361e6318d1517829f80601f04128b1c142379792bc93141a858cb3777e");
+    /** SHA-256 of bundled versions this one replaces (40 mm fins; 50 mm with a 15 in chute): an untouched copy of one is brought up to date. */
+    private static final List<String> OLD_COPIES = List.of("384f24361e6318d1517829f80601f04128b1c142379792bc93141a858cb3777e",
+            "51ee3976c776b6f3b44a3bd863c752d82742f9472cc8fb0e6d03c2543e768b03");
     static final List<String> FIELDS = List.of("engine1.orkFile", "engine2.orkFile", "engine3.orkFile", "engine4.orkFile",
             "cfd.orkFile", "atmo.orkFile", "loads.orkFile", "stability.orkFile");
 

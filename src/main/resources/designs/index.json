@@ -68,7 +68,7 @@
       "layout": "As MOD3C with 50 mm fin span; 653 mm. The app shows and exports the real printable parts",
       "massModel": "PLA Basic from the MOD3C CAD (241.6 g printed); no ballast; add 5.4 g for the spacer with 83 mm motors",
       "motors": "Estes F15-4 (default), F20W-4, AeroTech F42T-4",
-      "summary": "The default rocket. F15-4: 770 ft, 34.9 s and 1.03 cal off the rail with no ballast; an 18 in chute makes it 762 ft and 39.5 s. F42T-4: 1,050 ft unballasted; 140 g in the nose, the spacer and an 18 in chute give 803 ft at 645 g and 2.22 cal."
+      "summary": "The default rocket, with an 18 in chute. F15-4: 762 ft, 39.5 s and 1.03 cal off the rail with no ballast. F42T-4: 1,039 ft unballasted; 140 g in the nose and the spacer give 803 ft, 35.4 s, 645 g and 2.22 cal."
     }
   ]
 }

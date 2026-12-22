@@ -10,7 +10,7 @@
 ### Added (MOD3C CAD)
 - The MOD3C printable CAD is in the app. A rocket with the MOD3C airframe now shows its real parts in the previews, *3D View*, *Structural Loads*, *Dynamic Stability* and the CFD surface view, and the Design Solver, Weather-Driven Design and Geometry Exporter write `nose_cone`, `upper`, `mid`, `lower_body`, `motor_mount`, `retainer_cap`, `motor_spacer` and `fin`, turned the way they print. ARC V2 works as before. The checkbox is now called *Team CAD model*.
 - The CAD fin is picked by tube size: a 40 mm tail (MOD3A, 3B, 3C) gets the MOD3C fin, whose tab clears the motor mount; a 66 mm body gets the V2 fin.
-- New bundled design *MOD3C-CAD*: MOD3C with the CAD's printed masses (241.6 g), 50 mm fins and the F15-4: 770 ft, 34.9 s, 1.03 cal off the rail, no ballast. The first version had 40 mm fins and 0.19 cal; an untouched copy of it in OpenRocket/Designs is replaced at start. The 60 mm *MOD3C* design is unchanged.
+- New bundled design *MOD3C-CAD*: MOD3C with the CAD's printed masses (241.6 g), 50 mm fins, an 18 in chute and the F15-4: 762 ft, 39.5 s, 1.03 cal off the rail, no ballast. The first version had 40 mm fins and 0.19 cal; an untouched copy of it in OpenRocket/Designs is replaced at start. The 60 mm *MOD3C* design is unchanged.
 
 ### Fixed (physics audit; docs/PHYSICS_AUDIT.md, checks 23-38)
 - Weather pressure. WeatherAPI reports sea-level pressure at every height, and it was flown as the pad's. It is now brought to the pad's height (window, browser, Launch Day, forecasts). At Lancaster that is 14 mbar, 1.4% in density, about 2 ft of apogee. A pressure you type is still the pad's own.

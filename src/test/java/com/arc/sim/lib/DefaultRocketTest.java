@@ -46,6 +46,10 @@ class DefaultRocketTest {
         assertEquals(Designs.all().size(), Designs.defaultFirst().size());
         assertTrue(DefaultRocket.file().isFile());
 
+        for (info.openrocket.core.rocketcomponent.RocketComponent c : m.getDocument().getRocket()) {
+            if (c instanceof info.openrocket.core.rocketcomponent.Parachute p) assertEquals(18 * 0.0254, p.getDiameter(), 1e-9);
+        }
+
         // Flown as it comes: the F15-4, stable off the rail.
         com.arc.sim.SimRunner r = new com.arc.sim.SimRunner(DefaultRocket.tempCopy());
         var sim = r.getDocument().getSimulation(0);
