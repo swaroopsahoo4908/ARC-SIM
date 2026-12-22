@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added (hosting)
+- *Start from a message* (Hosting tab, Mac): installs an on-demand LaunchAgent, `org.arcsim.start`, that launchd runs only when asked with `launchctl kickstart gui/$(id -u)/org.arcsim.start` (*Copy Command* copies it). If Arc-Sim is closed, even after you quit it yourself, the agent opens ArcSim.app in the background, which starts hosting, and clears "quit on purpose" so *Keep running* watches it again. If Arc-Sim is open, the agent asks it to start hosting, and it does within 3 s. Put the line in a macOS Shortcuts automation (Message or Email trigger, Run Shell Script) to start the site by texting or emailing a code word. Because launchd runs the agent in your login session, as it does the login item, the shortcut needs no file path and no access to the iCloud folder. Each run is logged to `~/Library/Logs/Arc-Sim-start.log`. `RemoteStartTest`.
+
 ### Added (Launch Day)
 - Egg survival check. Chute opening: the peak drag-over-mass from the moment the parachute comes out (with canopy fill), over every flight of the spread, times each egg's mass, against what an egg can take (default 49 N, the average that cracked chicken eggs pressed between flat plates in arXiv 2211.00190; padding that spreads the load raises it, so it is a field). Landing: the touchdown speed as an equivalent drop height and the least padding crush that keeps each egg under that force, d = m v^2 / (2 F); enter the padding you have to get a go or caution. The whole rocket is one body here: the shock cord's own snatch and canopy overinflation are not modelled, so the opening force is a lower bound. MOD3B, 3 m/s, 59 g eggs: opening up to 14 g, 8 N per egg; landing up to 7.6 m/s, 35 mm of crush needed at 49 N.
 

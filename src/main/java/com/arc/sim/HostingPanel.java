@@ -46,6 +46,7 @@ public final class HostingPanel extends JPanel {
     private final JCheckBox converge = new JCheckBox("Web runs stop when converged");
     private final JCheckBox atLogin = new JCheckBox("Open Arc-Sim in the background at login");
     private final JCheckBox keepRunning = new JCheckBox("Keep Arc-Sim running (reopen it within a minute if it closes)");
+    private final JCheckBox remoteStart = new JCheckBox("Start from a message (Shortcuts automation)");
     private final UsersModel users = new UsersModel();
     private final JobsModel jobs = new JobsModel();
     private final JTable usersTable = new JTable(users);
@@ -308,7 +309,27 @@ public final class HostingPanel extends JPanel {
                 JOptionPane.showMessageDialog(this, ex.getMessage(), "Keep Arc-Sim running", JOptionPane.ERROR_MESSAGE);
             }
         });
+        remoteStart.setSelected(Hosting.remoteStartOn());
+        remoteStart.setEnabled(CpuLimit.os() == CpuLimit.Os.MAC);
+        remoteStart.setToolTipText("<html>Installs a background helper that opens Arc-Sim and starts hosting when asked, even after you quit it.<br>"
+                + "Ask it with: " + Hosting.REMOTE_START_COMMAND + "</html>");
+        remoteStart.addActionListener(e -> {
+            try {
+                Hosting.setRemoteStart(remoteStart.isSelected());
+            } catch (Exception ex) {
+                remoteStart.setSelected(Hosting.remoteStartOn());
+                JOptionPane.showMessageDialog(this, ex.getMessage(), "Start from a message", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+        JButton copyStart = new JButton("Copy Command");
+        copyStart.setToolTipText("Copies the line to paste into the Shortcuts automation's Run Shell Script action");
+        copyStart.addActionListener(e -> java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                .setContents(new java.awt.datatransfer.StringSelection(Hosting.REMOTE_START_COMMAND), null));
         for (JCheckBox b : new JCheckBox[]{autoStart, keepInMenuBar, menuBarOnly, keepAwake, atLogin, keepRunning}) p.add(row(b));
+        JPanel rs = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        rs.add(remoteStart);
+        rs.add(copyStart);
+        p.add(rs);
         p.add(row(note("<html>With the window closed, Arc-Sim stays in the menu bar and keeps hosting. Quit from the "
                 + "menu bar icon. Keeping awake stops idle sleep only; closing the lid on battery still sleeps the Mac.</html>")));
         return p;

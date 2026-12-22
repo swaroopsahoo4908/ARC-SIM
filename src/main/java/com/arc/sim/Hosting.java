@@ -416,6 +416,109 @@ public final class Hosting {
         changed();
     }
 
+    // ---- Start from anywhere (macOS LaunchAgent run on demand, e.g. by a Shortcuts automation) ----
+
+    /** The one line a Shortcuts automation (Run Shell Script) runs to open Arc-Sim and start hosting. */
+    public static final String REMOTE_START_COMMAND = "launchctl kickstart gui/$(id -u)/org.arcsim.start";
+
+    private static File remoteStartAgent() {
+        return new File(System.getProperty("user.home"), "Library/LaunchAgents/org.arcsim.start.plist");
+    }
+
+    /** Touched by the start agent when Arc-Sim is already running: it starts hosting within a few seconds. */
+    static File startRequest() {
+        return new File(System.getProperty("user.home"), "Library/Application Support/Arc-Sim/start-hosting");
+    }
+
+    static File remoteStartLog() {
+        return new File(System.getProperty("user.home"), "Library/Logs/Arc-Sim-start.log");
+    }
+
+    public static boolean remoteStartOn() {
+        return remoteStartAgent().isFile();
+    }
+
+    /**
+     * Adds or removes a LaunchAgent that does nothing until something asks launchd for it
+     * ({@link #REMOTE_START_COMMAND}). Then: if Arc-Sim isn't running it opens ArcSim.app in the background, which
+     * starts hosting (if a password is set), and clears "quit on purpose" so Keep running looks after it again; if it is
+     * running it asks it to start hosting. launchd runs it in your login session, like the login item, so it works
+     * from a Shortcuts automation, an SSH command or Terminal alike, and no path has to be typed into the shortcut.
+     * Each run is logged to ~/Library/Logs/Arc-Sim-start.log.
+     */
+    public static void setRemoteStart(boolean on) throws Exception {
+        setRemoteStart(on, appBundle());
+    }
+
+    static void setRemoteStart(boolean on, File app) throws Exception {
+        File plist = remoteStartAgent();
+        runQuiet("launchctl", "unload", plist.getPath());
+        if (!on) {
+            if (plist.isFile() && !plist.delete()) throw new IllegalStateException("Could not remove " + plist);
+            changed();
+            return;
+        }
+        if (app == null) throw new IllegalStateException("ArcSim.app was not found next to ArcSim.jar.");
+        plist.getParentFile().mkdirs();
+        startRequest().getParentFile().mkdirs();
+        remoteStartLog().getParentFile().mkdirs();
+        // $1 quit marker, $2 ArcSim.app, $3 start request, $4 log. Paths are arguments, so quotes in folder names are safe.
+        String script = "rm -f \"$1\"; "
+                + "if /usr/bin/pgrep -f 'java .*ArcSim\\.jar' >/dev/null; then touch \"$3\"; echo \"$(date) Arc-Sim was running: asked it to start hosting\" >> \"$4\"; "
+                + "elif /usr/bin/open -g -a \"$2\" --args --background; then echo \"$(date) opened Arc-Sim (hosting starts if a password is set)\" >> \"$4\"; "
+                + "else echo \"$(date) could not open $2\" >> \"$4\"; fi";
+        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                + "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                + "<plist version=\"1.0\">\n<dict>\n"
+                + "    <key>Label</key><string>org.arcsim.start</string>\n"
+                + "    <key>ProgramArguments</key>\n    <array>\n"
+                + "        <string>/bin/sh</string>\n        <string>-c</string>\n"
+                + "        <string>" + escape(script) + "</string>\n"
+                + "        <string>arcsim-start</string>\n"
+                + "        <string>" + escape(quitMarker().getAbsolutePath()) + "</string>\n"
+                + "        <string>" + escape(app.getAbsolutePath()) + "</string>\n"
+                + "        <string>" + escape(startRequest().getAbsolutePath()) + "</string>\n"
+                + "        <string>" + escape(remoteStartLog().getAbsolutePath()) + "</string>\n"
+                + "    </array>\n"
+                + "</dict>\n</plist>\n";
+        try (FileWriter w = new FileWriter(plist, StandardCharsets.UTF_8)) {
+            w.write(xml);
+        }
+        runQuiet("launchctl", "load", plist.getPath());
+        changed();
+    }
+
+    private static Thread startWatcher;
+
+    /** Watches for the start agent's request while Arc-Sim runs, and starts hosting when one comes in. */
+    public static synchronized void watchStartRequests() {
+        if (startWatcher != null) return;
+        startWatcher = new Thread(() -> {
+            File f = startRequest();
+            while (true) {
+                try {
+                    Thread.sleep(3000);
+                    if (!f.isFile()) continue;
+                    java.nio.file.Files.deleteIfExists(f.toPath());
+                    if (isOn()) {
+                        System.out.println("Start request: already hosting.");
+                    } else if (providerReady() && com.arc.sim.web.WebServer.hasPassword()) {
+                        System.out.println("Start request: starting hosting.");
+                        startAsync();
+                    } else {
+                        System.out.println("Start request: can't host yet (" + (providerReady() ? "no access password" : "tunnel not set up") + ").");
+                    }
+                } catch (InterruptedException e) {
+                    return;
+                } catch (Exception e) {
+                    System.out.println("Start request: " + e.getMessage());
+                }
+            }
+        }, "start-requests");
+        startWatcher.setDaemon(true);
+        startWatcher.start();
+    }
+
     /** True when {@link #restart()} can bring Arc-Sim back by itself (macOS, ArcSim.app next to the jar). */
     public static boolean canRestart() {
         return CpuLimit.os() == CpuLimit.Os.MAC && appBundle() != null;

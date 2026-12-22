@@ -2357,6 +2357,7 @@ public class ArcSimGui extends JFrame {
         }
         background = java.util.Arrays.asList(args).contains("--background");
         Hosting.markQuit(false); // running again: "Keep Arc-Sim running" may reopen it if it closes unexpectedly
+        Hosting.watchStartRequests(); // the "Start from a message" agent asks a running Arc-Sim to start hosting
         com.arc.sim.cfd.CfdResume.resumeAll(); // finite-volume runs a crash or restart interrupted, from their checkpoints
         installDockIcon(loadAppIcon());
         if (!AppConfig.get().firstRunComplete) {
