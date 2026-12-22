@@ -170,7 +170,7 @@ public class RocketPreviewPanel extends JPanel {
     public static final class WebScene {
         public final float[] xyz;
         public final byte[] cls;
-        /** Multiply coordinates by this to get metres (the CAD model is in mm, the generated mesh in m). */
+        /** Multiply coordinates by this to get metres (both meshes are in mm). */
         public final double toMetres;
         public final boolean cad;
         public final String caption, footer, warning;
@@ -208,7 +208,7 @@ public class RocketPreviewPanel extends JPanel {
         String footer = cadFallbackReason != null
                 ? "ARC V2 CAD model not shown because " + cadFallbackReason + ". Showing the generated schematic."
                 : "Generated schematic (body of revolution + flat fins). Drag to rotate, right-drag to pan, wheel to zoom.";
-        return new WebScene(f.xyz, f.cls, 1, false, rocketName + "   (length \u2248 " + String.format("%.2f", geometry.totalLength) + " m, "
+        return new WebScene(f.xyz, f.cls, 0.001, false, rocketName + "   (length \u2248 " + String.format("%.2f", geometry.totalLength) + " m, "
                 + "max diameter \u2248 " + String.format("%.3f", geometry.maxRadius * 2) + " m)", footer, warn, geometry, showPointMasses);
     }
 
@@ -371,19 +371,23 @@ public class RocketPreviewPanel extends JPanel {
         java.awt.Insets ins = getInsets();
         int W = getWidth() - ins.left - ins.right, H = getHeight() - ins.top - ins.bottom;
         if (W <= 0 || H <= 0 || renderer == null) return;
-        if (frame == null || frame.getWidth() != W || frame.getHeight() != H) {
-            frame = new java.awt.image.BufferedImage(W, H, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        // Draw at the screen's own pixels (2 per point on a Retina display), not one per point stretched.
+        double ds = Math.max(1, Math.min(3, g.getTransform().getScaleX()));
+        int fw = (int) Math.round(W * ds), fh = (int) Math.round(H * ds);
+        if (frame == null || frame.getWidth() != fw || frame.getHeight() != fh) {
+            frame = new java.awt.image.BufferedImage(fw, fh, java.awt.image.BufferedImage.TYPE_INT_RGB);
         }
         MeshRenderer.View v = new MeshRenderer.View();
         v.roll = viewRoll;
         v.tilt = viewTilt;
         v.xCentre = geometry.totalLength * 500.0;                       // mid-length in mm
         v.scale = Math.min((getWidth() - 2.0 * margin) / (CadModel.LENGTH_MM * 1.03),
-                (getHeight() - 2.0 * margin) / 170.0) * viewZoom;
-        v.cx = getWidth() / 2.0 - ins.left + panX;
-        v.cy = getHeight() / 2.0 + 4 - ins.top + panY;
-        renderer.render(frame, v, Theme.CANVAS.getRGB() & 0xFFFFFF, interacting ? 1 : 2);
-        g.drawImage(frame, ins.left, ins.top, null);
+                (getHeight() - 2.0 * margin) / 170.0) * viewZoom * ds;
+        v.cx = (getWidth() / 2.0 - ins.left + panX) * ds;
+        v.cy = (getHeight() / 2.0 + 4 - ins.top + panY) * ds;
+        renderer.render(frame, v, Theme.CANVAS.getRGB() & 0xFFFFFF, interacting || (long) fw * fh > 2_500_000L ? 1 : 2);
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.drawImage(frame, ins.left, ins.top, W, H, null);
         // Keep the caption lines readable when the model is zoomed in behind them.
         Color c = Theme.CANVAS;
         g.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), 190));

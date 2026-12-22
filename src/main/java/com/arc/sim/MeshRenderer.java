@@ -37,62 +37,134 @@ public final class MeshRenderer {
         return n;
     }
 
-    /** View: roll about the rocket axis, tilt about the screen vertical, scale (px per unit), centre and pan. */
+    /**
+     * View: roll about the rocket axis, tilt about the screen vertical, scale (px per unit), centre and pan. With
+     * {@link #rot} set (3 x 3, row-major, model to view: x right, y up, z to the viewer) it is used instead of the angles.
+     */
     public static final class View {
         public double roll, tilt, scale, cx, cy, xCentre;
+        public double[] rot;
+
+        double[] matrix() {
+            if (rot != null) return rot;
+            double cr = Math.cos(roll), sr = Math.sin(roll), ct = Math.cos(tilt), st = Math.sin(tilt);
+            return new double[]{ct, st * sr, st * cr, 0, cr, -sr, -st, ct * sr, ct * cr};
+        }
+
+        /** Screen x, y (output pixels) and depth of a model point. */
+        public double[] project(double x, double y, double z) {
+            double[] m = matrix();
+            x -= xCentre;
+            return new double[]{cx + (m[0] * x + m[1] * y + m[2] * z) * scale, cy - (m[3] * x + m[4] * y + m[5] * z) * scale,
+                    m[6] * x + m[7] * y + m[8] * z};
+        }
+
+        /** The model point at a screen position and depth. */
+        public double[] unproject(double px, double py, double depth) {
+            double[] m = matrix();
+            double a = (px - cx) / scale, b = (cy - py) / scale;
+            return new double[]{m[0] * a + m[3] * b + m[6] * depth + xCentre, m[1] * a + m[4] * b + m[7] * depth,
+                    m[2] * a + m[5] * b + m[8] * depth};
+        }
+    }
+
+    /**
+     * A quantity painted on the surface, evaluated at every pixel from the point's own place on the undeformed model, so
+     * a long flat triangle still shows how it varies. Returns 0 to 1 along {@link #lut}, or NaN for the class colour.
+     */
+    public interface Paint {
+        float at(float x, float y, float z, int triangle);
+    }
+
+    /** What to paint, its colours (0 to 1 over the array), and whether both sides of a face show (thin sheets). */
+    public Paint paint;
+    public int[] lut;
+    public boolean twoSided;
+    /** Under 1 the layer is see-through: mixed over what is already there, leaving the depth alone. Add such layers last. */
+    public float alpha = 1;
+    /** Show the colours as they are, without light and shade (cutting planes). */
+    public boolean unlit;
+    /** Where the corners are drawn (same layout as the mesh) if not where they were built, for a bent or turned model. */
+    public float[] moved;
+
+    /** Depth and colour of the last picture, at {@link #ss} times the output size, shared by the layers drawn into it. */
+    public static final class Buffers {
+        int[] colour;
+        float[] depth;
+        int w, h, ss;
+
+        /** Depth under an output pixel, NaN where nothing was drawn. */
+        public double depthAt(int px, int py) {
+            int x = px * ss, y = py * ss;
+            if (depth == null || x < 0 || y < 0 || x >= w || y >= h) return Double.NaN;
+            float d = depth[y * w + x];
+            return d == Float.NEGATIVE_INFINITY ? Double.NaN : d;
+        }
     }
 
     /** Colour per triangle class (0xRRGGBB), background colour. */
     public int[] classColours = {0xC4CEDE, 0xD66040, 0x787C84};
 
     private static final float EDGE_EPS = 1e-5f;
-    private int[] colourBuf;
-    private float[] depthBuf;
+    private final Buffers own = new Buffers();
 
     /**
      * Renders into {@code out} (TYPE_INT_RGB, the panel's size) with supersampling factor ss (1 while dragging,
      * 2 at rest).
      */
     public void render(BufferedImage out, View v, int background, int ss) {
+        render(out, v, background, ss, own, java.util.List.of(this));
+    }
+
+    /** Several meshes in one picture, sharing the depth buffer, so arrows and tubes go behind and in front of the rocket. */
+    public static void render(BufferedImage out, View v, int background, int ss, Buffers buf, java.util.List<MeshRenderer> layers) {
         int W = out.getWidth(), H = out.getHeight();
         int w = W * ss, h = H * ss;
         int size = w * h;
-        if (colourBuf == null || colourBuf.length < size) {
-            colourBuf = new int[size];
-            depthBuf = new float[size];
+        if (buf.colour == null || buf.colour.length < size) {
+            buf.colour = new int[size];
+            buf.depth = new float[size];
         }
-        final int[] col = colourBuf;
-        final float[] zb = depthBuf;
-        Arrays.fill(col, 0, size, background);
-        Arrays.fill(zb, 0, size, Float.NEGATIVE_INFINITY);
+        buf.w = w;
+        buf.h = h;
+        buf.ss = ss;
+        Arrays.fill(buf.colour, 0, size, background);
+        Arrays.fill(buf.depth, 0, size, Float.NEGATIVE_INFINITY);
+        for (MeshRenderer m : layers) m.raster(buf.colour, buf.depth, w, h, v, ss);
+        resolve(out, buf.colour, w, ss);
+    }
 
+    private void raster(final int[] col, final float[] zb, final int w, final int h, View v, int ss) {
         // Transform every corner once: screen x, y (supersampled pixels), depth, and the view-space normal.
-        double cr = Math.cos(v.roll), sr = Math.sin(v.roll), ct = Math.cos(v.tilt), st = Math.sin(v.tilt);
+        final double[] M = v.matrix();
         double sc = v.scale * ss, ox = v.cx * ss, oy = v.cy * ss;
         final float[] sx = new float[n * 3], sy = new float[n * 3], sz = new float[n * 3];
         final float[] nx = new float[n * 3], ny = new float[n * 3], nz = new float[n * 3];
         final boolean[] keep = new boolean[n];
+        final float[] pos = moved != null ? moved : xyz;
+        final Paint pt = lut == null ? null : paint;
+        final int[] table = lut;
+        final boolean both = twoSided;
+        final float al = alpha;
+        final boolean plain = unlit;
         CpuLimit.parallelFor(0, 64, part -> {
             int t0 = (int) ((long) n * part / 64), t1 = (int) ((long) n * (part + 1) / 64);
             for (int t = t0; t < t1; t++) {
                 for (int c = 0; c < 3; c++) {
                     int o = t * 9 + c * 3, k = t * 3 + c;
-                    double x = xyz[o] - v.xCentre, y = xyz[o + 1], z = xyz[o + 2];
-                    double y1 = y * cr - z * sr, z1 = y * sr + z * cr;
-                    double X = x * ct + z1 * st, Z = -x * st + z1 * ct;
-                    sx[k] = (float) (ox + X * sc);
-                    sy[k] = (float) (oy - y1 * sc);
-                    sz[k] = (float) Z;
+                    double x = pos[o] - v.xCentre, y = pos[o + 1], z = pos[o + 2];
+                    sx[k] = (float) (ox + (M[0] * x + M[1] * y + M[2] * z) * sc);
+                    sy[k] = (float) (oy - (M[3] * x + M[4] * y + M[5] * z) * sc);
+                    sz[k] = (float) (M[6] * x + M[7] * y + M[8] * z);
                     double a = nrm[o], b = nrm[o + 1], d = nrm[o + 2];
-                    double b1 = b * cr - d * sr, d1 = b * sr + d * cr;
-                    nx[k] = (float) (a * ct + d1 * st);
-                    ny[k] = (float) b1;
-                    nz[k] = (float) (-a * st + d1 * ct);
+                    nx[k] = (float) (M[0] * a + M[1] * b + M[2] * d);
+                    ny[k] = (float) (M[3] * a + M[4] * b + M[5] * d);
+                    nz[k] = (float) (M[6] * a + M[7] * b + M[8] * d);
                 }
                 // Back-face cull on screen winding (screen y points down, so front faces wind clockwise here).
                 int k = t * 3;
                 double area = (sx[k + 1] - sx[k]) * (sy[k + 2] - sy[k]) - (sy[k + 1] - sy[k]) * (sx[k + 2] - sx[k]);
-                keep[t] = area < 0;
+                keep[t] = both ? area != 0 : area < 0;
             }
         });
 
@@ -111,8 +183,12 @@ public final class MeshRenderer {
             int y0 = (int) ((long) h * band / bands), y1 = (int) ((long) h * (band + 1) / bands);
             for (int t = 0; t < n; t++) {
                 if (!keep[t]) continue;
-                int k = t * 3;
-                float ax = sx[k], ay = sy[k], bx = sx[k + 1], by = sy[k + 1], cx = sx[k + 2], cy = sy[k + 2];
+                int k = t * 3, kb = k + 1, kc = k + 2;
+                if (both && (sx[kb] - sx[k]) * (sy[kc] - sy[k]) - (sy[kb] - sy[k]) * (sx[kc] - sx[k]) > 0) {
+                    kb = k + 2;     // seen from behind: walk it the other way round
+                    kc = k + 1;
+                }
+                float ax = sx[k], ay = sy[k], bx = sx[kb], by = sy[kb], cx = sx[kc], cy = sy[kc];
                 float minY = Math.min(ay, Math.min(by, cy)), maxY = Math.max(ay, Math.max(by, cy));
                 int ys = Math.max(y0, (int) Math.ceil(minY - 0.5f)), ye = Math.min(y1 - 1, (int) Math.floor(maxY - 0.5f));
                 if (ys > ye) continue;
@@ -122,7 +198,8 @@ public final class MeshRenderer {
                 float area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
                 if (area > -1e-12f) continue;
                 float inv = 1f / area;
-                float za = sz[k], zb1 = sz[k + 1], zc = sz[k + 2];
+                float za = sz[k], zb1 = sz[kb], zc = sz[kc];
+                int oa = k * 3, ob = kb * 3, oc = kc * 3;
                 int rgb = base[Math.min(base.length - 1, cls[t])];
                 float br = (rgb >> 16) & 255, bg = (rgb >> 8) & 255, bb = rgb & 255;
                 // Barycentric weights at the first pixel of each row, then constant increments along x.
@@ -138,10 +215,10 @@ public final class MeshRenderer {
                         float z = w0 * za + w1 * zb1 + w2 * zc;
                         int idx = row + px;
                         if (z <= zb[idx]) continue;
-                        zb[idx] = z;
-                        float Nx = w0 * nx[k] + w1 * nx[k + 1] + w2 * nx[k + 2];
-                        float Ny = w0 * ny[k] + w1 * ny[k + 1] + w2 * ny[k + 2];
-                        float Nz = w0 * nz[k] + w1 * nz[k + 1] + w2 * nz[k + 2];
+                        if (al >= 1) zb[idx] = z;
+                        float Nx = w0 * nx[k] + w1 * nx[kb] + w2 * nx[kc];
+                        float Ny = w0 * ny[k] + w1 * ny[kb] + w2 * ny[kc];
+                        float Nz = w0 * nz[k] + w1 * nz[kb] + w2 * nz[kc];
                         float nl = (float) Math.sqrt(Nx * Nx + Ny * Ny + Nz * Nz);
                         if (nl > 0) {
                             Nx /= nl;
@@ -159,15 +236,40 @@ public final class MeshRenderer {
                         double fill = Math.max(0, Nx * Fx + Ny * Fy + Nz * Fz);
                         double s = 0.26 + 0.62 * dif + 0.22 * fill;
                         double sp = 0.22 * spec * 255;
-                        int r = (int) Math.min(255, br * s + sp), g = (int) Math.min(255, bg * s + sp),
-                                b = (int) Math.min(255, bb * s + sp);
+                        if (plain) {
+                            s = 1;
+                            sp = 0;
+                        }
+                        float cr = br, cg = bg, cb = bb;
+                        if (pt != null) {
+                            float q = pt.at(w0 * xyz[oa] + w1 * xyz[ob] + w2 * xyz[oc], w0 * xyz[oa + 1] + w1 * xyz[ob + 1] + w2 * xyz[oc + 1],
+                                    w0 * xyz[oa + 2] + w1 * xyz[ob + 2] + w2 * xyz[oc + 2], t);
+                            if (q == q) {
+                                int c = table[Math.max(0, Math.min(table.length - 1, (int) (q * table.length)))];
+                                cr = (c >> 16) & 255;
+                                cg = (c >> 8) & 255;
+                                cb = c & 255;
+                            }
+                        }
+                        int r = (int) Math.min(255, cr * s + sp), g = (int) Math.min(255, cg * s + sp),
+                                b = (int) Math.min(255, cb * s + sp);
+                        if (al < 1) {
+                            int o = col[idx];
+                            r = (int) (al * r + (1 - al) * ((o >> 16) & 255));
+                            g = (int) (al * g + (1 - al) * ((o >> 8) & 255));
+                            b = (int) (al * b + (1 - al) * (o & 255));
+                        }
                         col[idx] = (r << 16) | (g << 8) | b;
                     }
                 }
             }
         });
 
-        // Box-filter down to the output size.
+    }
+
+    /** Box-filter down to the output size. */
+    private static void resolve(BufferedImage out, int[] col, int w, int ss) {
+        int W = out.getWidth(), H = out.getHeight();
         int[] dst = ((DataBufferInt) out.getRaster().getDataBuffer()).getData();
         if (ss == 1) {
             System.arraycopy(col, 0, dst, 0, W * H);

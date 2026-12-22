@@ -2,11 +2,20 @@
 
 ## Unreleased
 
-### Fixed (physics audit; docs/PHYSICS_AUDIT.md, checks 23-36)
+### Fixed (physics audit; docs/PHYSICS_AUDIT.md, checks 23-38)
 - Weather pressure. WeatherAPI reports sea-level pressure at every height, and it was flown as the pad's. It is now brought to the pad's height (window, browser, Launch Day, forecasts). At Lancaster that is 14 mbar, 1.4% in density, about 2 ft of apogee. A pressure you type is still the pad's own.
-- Parachute opening. Drag area now grows as the sixth power of time (solid cloth, NSWC TR 86-142, as Live Launch already did; it was the square), the filling time uses airspeed instead of ground speed, and flights take 60 steps per filling time. OpenRocket's own steps were up to a third of the whole fill. Peak load is within 0.3% of a fine integration. Launch Day answers saved in memory from the old model are not reused.
+- Parachute opening. Drag area now grows as the sixth power of time (solid cloth, NSWC TR 86-142, as Live Launch already did; it was the square), the filling time uses airspeed instead of ground speed, and flights take 60 steps per filling time. OpenRocket's own steps were up to a third of the whole fill. Peak load is within 0.3% of a fine integration, and about 24% higher than before on the same flight (MOD3B 15.1 to 18.6 N), so egg opening checks read higher. Launch Day answers saved in memory from the old model are not reused.
 - *Structural Loads*: normal force per part comes from OpenRocket at the actual angle of attack instead of a straight line from 1 degree, which left out body lift (21% low at 15 degrees). Body-tube lift is spread along the tube. Bending is checked against the free-beam closed form.
+- *Structural Loads* used the design file's wall, 2.00 mm in every ARC file; the CAD prints 0.84 mm (nose tube, mid) and 1.26 mm (lower body), so tube stress read about 2.4 times too low. New *Printed wall* setting, 0.84 mm to start; 0 uses the file's.
 - Launch Day's landing padding allows for gravity while the egg stops.
+- Browser 3D views of a rocket without the V2 CAD (generated shape): its size was a thousand times too big, so the mass markers bunched up at the nose and *3D View* flew a 665 m rocket.
+
+### Added (3D views)
+- *Structural Loads*, *On the Rocket*: the flight's loads on the rocket itself. The wall is coloured at every point by stress (pulled on one side, pushed on the other as it bends), share of the allowable used (fins too, root to tip), bending moment or axial force. Arrows show each part's side force, thrust and drag; rings mark CG and CP; the bend is drawn enlarged with its real size in the caption. Any instant of the flight with the slider, *Play*, or *Worst moment*. Hover for the numbers under the pointer.
+- *Dynamic Stability*, *Swing in 3D*: the rocket swinging back after the side gust at rail exit or burnout, in real time or slowed, with the wind, CG, CP and restoring force.
+- CFD *3D Surface*: streamlines of the finite-volume solution round the body, coloured by speed; pressure is painted per pixel, hidden parts are hidden properly, and hovering reads Cp.
+- Fin Lab 3D: *3D scene* shows the fin's surface pressure with the chordwise and crossflow planes standing where they were cut, see-through.
+- All of them orbit, pan, zoom at the pointer and draw at a Retina screen's own pixels, as the rocket preview now does. The web page shows the same views. `view.Scene3D`, `view.Shapes`, `MeshRenderer` (paint, layers, see-through).
 
 ### Changed (web)
 - Phones are locked to Launch Day. A phone means the browser reports itself as mobile, or it's a touch screen whose short side is under 600 px. That covers iPhones, Android phones, Galaxy Fold inner screens and the Surface Duo; iPads and Android tablets keep the full site. The "Full app" link is gone on locked phones. The host keeps it on a phone when signed in on /admin, so Hosting stays reachable (being on the Mac's own Wi-Fi is not enough; only a browser on the Mac itself counts as the host). The /admin page itself works on any screen.

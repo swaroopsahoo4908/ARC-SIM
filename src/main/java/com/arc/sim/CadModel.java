@@ -58,7 +58,7 @@ public final class CadModel {
         public final float[] xyz;
         public final byte[] cls;
 
-        Flat(float[] xyz, byte[] cls) {
+        public Flat(float[] xyz, byte[] cls) {
             this.xyz = xyz;
             this.cls = cls;
         }

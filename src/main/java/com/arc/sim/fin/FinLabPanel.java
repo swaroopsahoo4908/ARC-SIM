@@ -121,7 +121,8 @@ public final class FinLabPanel extends JPanel {
             .labels("Deflection δ (deg)", "z_cp / H").emptyText("Run a 3D static sweep.");
     private final JTextArea summary = new JTextArea();
     private final FinField3DView field3d = new FinField3DView();
-    private final JComboBox<String> plane3d = new JComboBox<>(new String[]{"Chordwise plane at mid-height",
+    private final FinScene3D scene3d = new FinScene3D();
+    private final JComboBox<String> plane3d = new JComboBox<>(new String[]{"3D scene: fin and both planes", "Chordwise plane at mid-height",
             "Crossflow plane at 80% of the root chord", "Fin upper surface Cp (planform view)"});
     private final java.awt.CardLayout fieldCards = new java.awt.CardLayout();
     private final JPanel fieldCardPanel = new JPanel(fieldCards);
@@ -336,6 +337,7 @@ public final class FinLabPanel extends JPanel {
         field.add(top, BorderLayout.NORTH);
         fieldCardPanel.add(fieldView, "2d");
         fieldCardPanel.add(field3d, "3d");
+        fieldCardPanel.add(scene3d, "scene");
         field.add(fieldCardPanel, BorderLayout.CENTER);
         JPanel bottom = new JPanel(new BorderLayout(6, 0));
         bottom.add(play, BorderLayout.WEST);
@@ -961,7 +963,7 @@ public final class FinLabPanel extends JPanel {
         frames = r.frames();
         if (three) field3d.mesh = r.mesh3d();
         else fieldView.mesh = r.mesh2d();
-        fieldCards.show(fieldCardPanel, three ? "3d" : "2d");
+        fieldCards.show(fieldCardPanel, three ? plane3d.getSelectedIndex() == 0 ? "scene" : "3d" : "2d");
         grid.setEnabled(!three);
         resetView.setEnabled(!three);
         plane3d.setEnabled(three);
@@ -978,7 +980,10 @@ public final class FinLabPanel extends JPanel {
             int k = Math.max(0, Math.min(frames.size() - 1, frameSlider.getValue()));
             float[] fr = frames.get(k);
             field3d.frame = fr;
-            field3d.plane = plane3d.getSelectedIndex();
+            boolean whole = plane3d.getSelectedIndex() == 0;
+            fieldCards.show(fieldCardPanel, whole ? "scene" : "3d");
+            if (whole) scene3d.set(frameMesh3D, fr, fieldQuantity.getSelectedIndex());
+            field3d.plane = Math.max(0, plane3d.getSelectedIndex() - 1);
             field3d.quantity = fieldQuantity.getSelectedIndex();
             frameLabel.setText(String.format(Locale.ROOT, "frame %d/%d   t = %.2f ms   δ = %+.2f°   CN = %+.4f   Ch = %+.4f",
                     k + 1, frames.size(), fr[0] * 1000, Math.toDegrees(fr[1]), fr[2], fr[3]));

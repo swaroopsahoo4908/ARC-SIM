@@ -432,7 +432,7 @@ public final class PlotPanel extends JPanel {
         }
     }
 
-    static double[] ticks(double a, double b, int n) {
+    public static double[] ticks(double a, double b, int n) {
         double span = b - a;
         double step = Math.pow(10, Math.floor(Math.log10(span / n)));
         for (double m : new double[]{1, 2, 2.5, 5, 10}) {
@@ -453,7 +453,7 @@ public final class PlotPanel extends JPanel {
         return t.stream().mapToDouble(Double::doubleValue).toArray();
     }
 
-    static String fmt(double v) {
+    public static String fmt(double v) {
         double a = Math.abs(v);
         if (a == 0) return "0";
         if (a >= 1e4 || a < 1e-3) return String.format(Locale.ROOT, "%.1e", v);

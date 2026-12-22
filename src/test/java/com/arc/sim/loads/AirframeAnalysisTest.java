@@ -118,4 +118,81 @@ class AirframeAnalysisTest {
             assertEquals(whole.getCP().x, cm / cn, 0.004);
         }
     }
+
+    /** What the 3D view draws agrees with the numbers in the summary, and it paints in both modes. */
+    @Test
+    void theViewShowsTheSameLoads() throws Exception {
+        SimRunner runner = new SimRunner(Designs.extract(Designs.byId("MOD3B")));
+        AirframeAnalysis.Options o = new AirframeAnalysis.Options();
+        AirframeAnalysis.Result r = AirframeAnalysis.run(runner, new EnvironmentPoint(4.0, 1.0, 0.1, 270, 15, 1013, LaunchSite.MDRA_SOD_FARM), o);
+        AirframeAnalysis.Sample worst = r.samples.get(0);
+        for (AirframeAnalysis.Sample s : r.samples) if (s.maxBendingNm > worst.maxBendingNm) worst = s;
+        double top = 0;
+        for (float v : worst.bendingNm) top = Math.max(top, Math.abs(v));
+        assertEquals(worst.maxBendingNm, top, 1e-6);
+        double[] load = new double[r.stations.size()];
+        r.table.at(worst.alphaRad, load);
+        double stations = 0, parts = 0, moment = 0, pm = 0;
+        for (int i = 0; i < load.length; i++) {
+            stations += load[i] * worst.q * r.refAreaM2;
+            moment += load[i] * worst.q * r.refAreaM2 * r.stations.get(i).x;
+        }
+        for (AirframeAnalysis.PartForce p : r.forces(worst)) {
+            parts += p.forceN();
+            pm += p.forceN() * p.x();
+        }
+        assertEquals(stations, parts, 1e-3 * stations);
+        assertEquals(moment, pm, 2e-3 * moment);
+        for (int k = 0; k < r.fins.size(); k++) {
+            AirframeAnalysis.FinLoad f = r.fins.get(k);
+            assertEquals(f.stressMPa, f.stressPerN[0] * Math.abs(f.forceN), 0.01 * f.stressMPa, "root stress from the span distribution");
+            assertEquals(0, f.stressPerN[f.stressPerN.length - 1], 1e-9);
+        }
+        for (AirframePanel.Mode m : AirframePanel.Mode.values()) {
+            Airframe3D v = new Airframe3D(m);
+            v.show(r);
+            java.awt.image.BufferedImage img = v.scene().render(600, 320);
+            java.util.Set<Integer> colours = new java.util.HashSet<>();
+            for (int x = 0; x < 600; x += 3) for (int y = 0; y < 320; y += 3) colours.add(img.getRGB(x, y));
+            assertTrue(colours.size() > 200, m + " drew " + colours.size() + " colours");
+        }
+    }
+
+    /** Thinner printed wall, same loads: stress goes up as the section shrinks, close to t for t in a thin tube. */
+    @Test
+    void printedWallSetsTheStress() throws Exception {
+        EnvironmentPoint env = new EnvironmentPoint(4.0, 1.0, 0.1, 270, 15, 1013, LaunchSite.MDRA_SOD_FARM);
+        AirframeAnalysis.Options file = new AirframeAnalysis.Options(), printed = new AirframeAnalysis.Options();
+        printed.wallMm = 0.84;
+        AirframeAnalysis.Result a = AirframeAnalysis.run(new SimRunner(Designs.extract(Designs.byId("MOD2B"))), env, file),
+                b = AirframeAnalysis.run(new SimRunner(Designs.extract(Designs.byId("MOD2B"))), env, printed);
+        AirframeAnalysis.Station x = a.stations.get(150), y = b.stations.get(150);
+        assertEquals(0.002, x.wall, 1e-9);
+        assertEquals(0.00084, y.wall, 1e-9);
+        assertEquals(x.maxBendingNm, y.maxBendingNm, 1e-9);
+        assertEquals(x.area / y.area, y.compressionMPa / x.compressionMPa, 0.1);
+        System.out.printf("MOD2B weakest margin: file wall %.1f, 0.84 mm %.1f (%.2f MPa against %.1f)%n",
+                Math.min(a.weakest.tensionMargin, a.weakest.bucklingMargin), Math.min(b.weakest.tensionMargin, b.weakest.bucklingMargin), b.weakest.compressionMPa, b.weakest.compressionAllowMPa);
+    }
+
+    /** Uniform tube with a known moment: the bend is M L^2 / (8 E I) sag, seen from the best straight line. */
+    @Test
+    void deflectionOfAUniformlyBentTube() {
+        AirframeAnalysis.Result r = new AirframeAnalysis.Result();
+        r.options = new AirframeAnalysis.Options();
+        AirframeAnalysis.Sample s = new AirframeAnalysis.Sample();
+        int n = 241;
+        s.bendingNm = new float[n];
+        double length = 0.6, inertia = 5e-8, e = r.options.tubeModulusMPa * 1e6, m = 0.3;
+        for (int i = 0; i < n; i++) {
+            AirframeAnalysis.Station st = new AirframeAnalysis.Station();
+            st.x = length * i / (n - 1);
+            st.inertia = inertia;
+            r.stations.add(st);
+            s.bendingNm[i] = (float) m;
+        }
+        double[] w = r.deflection(s);
+        assertEquals(m * length * length / (8 * e * inertia), (w[0] + w[n - 1]) / 2 - w[n / 2], 0.01 * m * length * length / (8 * e * inertia));
+        assertTrue(w[0] > 0 && w[n / 2] < 0, "a positive moment bends the ends up");
+    }
 }

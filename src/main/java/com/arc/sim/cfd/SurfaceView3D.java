@@ -1,231 +1,167 @@
 package com.arc.sim.cfd;
 
 import com.arc.sim.CadModel;
+import com.arc.sim.MeshRenderer;
+import com.arc.sim.view.Scene3D;
+import com.arc.sim.view.Shapes;
 
-import javax.swing.JPanel;
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.Font;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
-import java.awt.event.MouseWheelEvent;
-import java.awt.image.BufferedImage;
-import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.function.DoubleUnaryOperator;
 
 /**
- * Rotatable 3D view of the rocket with the body coloured by surface pressure coefficient. Software rendered
- * (painter's algorithm, flat shading, back faces culled). Drag rotates, wheel zooms, double-click resets.
+ * The rocket coloured by surface pressure coefficient, with the air drawn round it: streamlines of the finite-volume
+ * solution, turned about the axis into several planes and coloured by speed. Hover for the value under the pointer.
  */
-public final class SurfaceView3D extends JPanel {
+public final class SurfaceView3D extends Scene3D {
 
-    private float[] xyz;        // metres, x from the nose tip
-    private byte[] cls;
-    private DoubleUnaryOperator cpOfX;
-    private float[] triCp;      // per-triangle Cp from a 3D solution (fins included), or null
-    private String source = "";
-    private double yaw = Math.toRadians(-28), pitch = Math.toRadians(18), zoom = 1;
-    private int lastX, lastY;
-    private double cpLo = -0.6, cpHi = 0.6;
+    private MeshRenderer rocket, flow;
+    private FlowField field;
+    private double length = 1, radius = 0.05, cpHi = 0.6;
+    private boolean streamlines = true;
 
     public SurfaceView3D() {
-        setBackground(PlotPanel.BG);
-        setPreferredSize(new Dimension(900, 420));
-        MouseAdapter ma = new MouseAdapter() {
-            @Override
-            public void mousePressed(MouseEvent e) {
-                lastX = e.getX();
-                lastY = e.getY();
-            }
-
-            @Override
-            public void mouseDragged(MouseEvent e) {
-                yaw += (e.getX() - lastX) * 0.01;
-                pitch = Math.max(-1.5, Math.min(1.5, pitch + (e.getY() - lastY) * 0.01));
-                lastX = e.getX();
-                lastY = e.getY();
-                repaint();
-            }
-
-            @Override
-            public void mouseWheelMoved(MouseWheelEvent e) {
-                zoom *= Math.pow(1.12, -e.getPreciseWheelRotation());
-                repaint();
-            }
-
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2) {
-                    yaw = Math.toRadians(-28);
-                    pitch = Math.toRadians(18);
-                    zoom = 1;
-                    repaint();
-                }
-            }
-        };
-        addMouseListener(ma);
-        addMouseMotionListener(ma);
-        addMouseWheelListener(ma);
+        title = "Surface pressure coefficient Cp";
+        emptyText = "Run an analysis to colour the rocket by surface pressure.";
+        startAngles(-28, 18);
     }
 
-    /** Mesh in millimetres (as ARC-SIM meshes are) and a Cp(x) sampler in metres. */
-    public void setData(CadModel.Flat mesh, DoubleUnaryOperator cp, String sourceLabel, double bodyLength) {
+    /** Draw the streamlines (on by default) when there is a solution to take them from. */
+    public void setStreamlines(boolean on) {
+        streamlines = on;
+        arrange();
+    }
+
+    /** The solved air round the body, or null; streamlines are traced from it. */
+    public void setFlow(FlowField f) {
+        field = f;
+        flow = null;
+        arrange();
+    }
+
+    /** Mesh in metres (see {@link Scene3D#rocketMetres}) and a Cp(x) sampler in metres. */
+    public void setData(CadModel.Flat mesh, DoubleUnaryOperator cp, String source, double bodyLength) {
         // Colour scale symmetric about zero, set by the largest |Cp| behind the stagnation region (nose tip saturates).
         double m = 0.05;
-        for (int k = 0; k <= 400; k++) {
-            double x = bodyLength * (0.03 + 0.97 * k / 400.0);
-            if (cp != null) m = Math.max(m, Math.abs(cp.applyAsDouble(x)));
-        }
-        m = Math.min(1.0, Math.ceil(m * 1.15 * 20) / 20);
-        cpLo = -m;
-        cpHi = m;
-        setData(mesh, cp, sourceLabel);
+        for (int k = 0; k <= 400; k++) m = Math.max(m, Math.abs(cp.applyAsDouble(bodyLength * (0.03 + 0.97 * k / 400.0))));
+        cpHi = Math.min(1.0, Math.ceil(m * 1.15 * 20) / 20);
+        rocket = new MeshRenderer(mesh.xyz, mesh.cls);
+        rocket.classColours = new int[]{0xC4CEDE, 0xAAB0BE, 0x787C84};
+        rocket.lut = DIVERGING;
+        final byte[] cls = mesh.cls;
+        final double hi = cpHi;
+        rocket.paint = (x, y, z, t) -> cls[t] == CadModel.CLASS_AIRFRAME ? (float) ((cp.applyAsDouble(x) + hi) / (2 * hi)) : Float.NaN;
+        probe = (x, y, z) -> {
+            double rr = Math.hypot(y, z);
+            return x < 0 || x > length * 1.001 || rr > radius * 1.02 ? null : String.format(Locale.ROOT, "%.0f mm from the nose: Cp %+.3f", x * 1000, cp.applyAsDouble(x));
+        };
+        ready(mesh.xyz, source, bodyLength, "   Fins shown neutral");
     }
 
     /**
      * Wall triangles of a 3D finite-volume run (metres, 9 floats per triangle, wound outward) with one Cp per
      * triangle. Fins are coloured too.
      */
-    public void setTriangles(float[] xyzMetres, float[] cp, String sourceLabel, double bodyLength) {
-        xyz = xyzMetres;
-        cls = new byte[cp.length];
-        triCp = cp;
-        cpOfX = x -> 0;
+    public void setTriangles(float[] xyz, float[] cp, String source, double bodyLength) {
         double m = 0.05;
         for (int i = 0; i < cp.length; i++) {
             double xm = (xyz[i * 9] + xyz[i * 9 + 3] + xyz[i * 9 + 6]) / 3;
             if (xm > 0.03 * bodyLength) m = Math.max(m, Math.abs(cp[i]));
         }
-        m = Math.min(1.0, Math.ceil(m * 1.05 * 20) / 20);
-        cpLo = -m;
-        cpHi = m;
-        source = sourceLabel == null ? "" : sourceLabel;
+        cpHi = Math.min(1.0, Math.ceil(m * 1.05 * 20) / 20);
+        rocket = new MeshRenderer(xyz, new byte[cp.length]);
+        rocket.lut = DIVERGING;
+        final double hi = cpHi;
+        rocket.paint = (x, y, z, t) -> (float) ((cp[t] + hi) / (2 * hi));
+        probe = null;
+        ready(xyz, source, bodyLength, "");
+    }
+
+    private void ready(float[] xyz, String source, double bodyLength, String foot) {
+        rocket.twoSided = true;
+        length = bodyLength;
+        double r = 0, big = 0;
+        for (int k = 0; k < xyz.length; k += 3) {
+            double q = Math.hypot(xyz[k + 1], xyz[k + 2]);
+            big = Math.max(big, q);
+            if (xyz[k] < 0.5 * bodyLength) r = Math.max(r, q);
+        }
+        radius = Math.max(r, 1e-3);
+        fit(0.5 * bodyLength, 0.61 * bodyLength, big * 1.35);
+        title = "Surface pressure coefficient Cp" + (source == null || source.isEmpty() ? "" : "  (" + source + ")");
+        footer = "Drag: orbit   Right-drag: pan   Wheel: zoom   Double-click: reset" + foot;
+        barLut = DIVERGING;
+        barLo = -cpHi;
+        barHi = cpHi;
+        barLabel = "Cp";
+        arrange();
+    }
+
+    private void arrange() {
+        layers.clear();
+        if (rocket != null) {
+            layers.add(rocket);
+            if (streamlines && field != null) {
+                if (flow == null) flow = trace(field, length, radius);
+                layers.add(flow);
+                int i = footer.indexOf("   Streamlines");
+                footer = (i < 0 ? footer : footer.substring(0, i)) + "   Streamlines (the body's own flow, without fins): blue slow, red fast";
+            }
+        }
         repaint();
     }
 
-    public void setData(CadModel.Flat mesh, DoubleUnaryOperator cp, String sourceLabel) {
-        triCp = null;
-        if (mesh != null) {
-            xyz = new float[mesh.xyz.length];
-            for (int k = 0; k < xyz.length; k++) xyz[k] = mesh.xyz[k] / 1000f;
-            cls = mesh.cls;
+    /** Velocity at (x, r) between cell centres is not needed at this scale: the cell's own value, stepped finely. */
+    static List<double[][]> meridianLines(FlowField f, double length, double radius, double[] startR) {
+        List<double[][]> out = new ArrayList<>();
+        double h = length / 400;
+        for (double r0 : startR) {
+            List<double[]> p = new ArrayList<>();
+            double x = -0.12 * length, r = r0;
+            for (int i = 0; i < 2400 && x < 1.22 * length; i++) {
+                int c = f.locate(x, Math.max(r, 1e-6));
+                if (c < 0) break;
+                double u = f.u[c], v = f.v[c], s = Math.hypot(u, v);
+                if (s < 0.02 * f.uInf) break;
+                if (i % 5 == 0) p.add(new double[]{x, r, s / f.uInf});
+                // Midpoint step.
+                double xm = x + 0.5 * h * u / s, rm = r + 0.5 * h * v / s;
+                int cm = f.locate(xm, Math.max(rm, 1e-6));
+                if (cm >= 0) {
+                    double um = f.u[cm], vm = f.v[cm], sm = Math.hypot(um, vm);
+                    if (sm > 0.02 * f.uInf) {
+                        u = um;
+                        v = vm;
+                        s = sm;
+                    }
+                }
+                x += h * u / s;
+                r = Math.max(1e-6, r + h * v / s);
+            }
+            if (p.size() > 3) out.add(p.toArray(new double[0][]));
         }
-        cpOfX = cp;
-        source = sourceLabel == null ? "" : sourceLabel;
-        repaint();
+        return out;
     }
 
-    public BufferedImage render(int w, int h) {
-        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = img.createGraphics();
-        paintView(g, w, h);
-        g.dispose();
-        return img;
-    }
-
-    @Override
-    protected void paintComponent(Graphics g0) {
-        super.paintComponent(g0);
-        paintView((Graphics2D) g0, getWidth(), getHeight());
-    }
-
-    private void paintView(Graphics2D g, int w, int h) {
-        g.setColor(PlotPanel.BG);
-        g.fillRect(0, 0, w, h);
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
-        g.setColor(PlotPanel.TEXT);
-        g.drawString("Surface pressure coefficient Cp" + (source.isEmpty() ? "" : "  (" + source + ")"), 12, 18);
-        if (xyz == null || cpOfX == null) {
-            g.setColor(PlotPanel.AXIS);
-            g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
-            String t = "Run an analysis to colour the rocket by surface pressure.";
-            g.drawString(t, (w - g.getFontMetrics().stringWidth(t)) / 2, h / 2);
-            return;
-        }
-        int n = cls.length;
-        double minX = Double.MAX_VALUE, maxX = -Double.MAX_VALUE, maxR = 0;
-        for (int k = 0; k < n * 3; k++) {
-            minX = Math.min(minX, xyz[k * 3]);
-            maxX = Math.max(maxX, xyz[k * 3]);
-            maxR = Math.max(maxR, Math.hypot(xyz[k * 3 + 1], xyz[k * 3 + 2]));
-        }
-        double xc = 0.5 * (minX + maxX);
-        double scale = zoom * Math.min((w - 120) / (maxX - minX), (h - 60) / (6 * maxR));
-        double cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-        double[] px = new double[n * 3], py = new double[n * 3];
-        long[] order = new long[n];
-        float[] shade = new float[n];
-        int vis = 0;
-        double lx = -0.35, ly = 0.55, lz = 0.76;
-        double ll = Math.sqrt(lx * lx + ly * ly + lz * lz);
-        for (int i = 0; i < n; i++) {
-            double[] sx = new double[3], sy = new double[3], sz = new double[3];
-            for (int c = 0; c < 3; c++) {
-                double x = xyz[i * 9 + c * 3] - xc, y = xyz[i * 9 + c * 3 + 1], z = xyz[i * 9 + c * 3 + 2];
-                double x1 = x * cyw + z * syw, z1 = -x * syw + z * cyw;   // yaw about the vertical
-                double y2 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;       // pitch about the horizontal
-                sx[c] = x1;
-                sy[c] = y2;
-                sz[c] = z2;
+    private static MeshRenderer trace(FlowField f, double length, double radius) {
+        Shapes sh = new Shapes();
+        double[] start = {0.12 * radius, 0.4 * radius, 0.8 * radius, 1.25 * radius};
+        List<double[][]> lines = meridianLines(f, length, radius, start);
+        int planes = 8;
+        double w = 0.0011 * length;
+        for (int k = 0; k < planes; k++) {
+            double a = 2 * Math.PI * (k + 0.5) / planes, c = Math.cos(a), s = Math.sin(a);
+            for (double[][] l : lines) {
+                double[][] p = new double[l.length][];
+                float[] v = new float[l.length];
+                for (int i = 0; i < l.length; i++) {
+                    p[i] = new double[]{l[i][0], l[i][1] * c, l[i][1] * s};
+                    v[i] = (float) Math.max(0, Math.min(0.999, l[i][2] / 1.25));
+                }
+                sh.tube(p, v, w, 0);
             }
-            double ux = sx[1] - sx[0], uy = sy[1] - sy[0], uz = sz[1] - sz[0];
-            double vx = sx[2] - sx[0], vy = sy[2] - sy[0], vz = sz[2] - sz[0];
-            double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-            double len = Math.sqrt(nx * nx + ny * ny + nz * nz);
-            if (len < 1e-18) continue;
-            boolean fin = triCp == null && cls[i] == CadModel.CLASS_FIN;
-            if (nz <= 0 && !fin) continue;                       // fins are thin sheets: draw both sides
-            double lam = Math.abs(nx * lx + ny * ly + nz * lz) / (len * ll);
-            shade[i] = (float) (0.35 + 0.65 * lam);
-            for (int c = 0; c < 3; c++) {
-                px[i * 3 + c] = w / 2.0 + sx[c] * scale;
-                py[i * 3 + c] = h / 2.0 - sy[c] * scale;
-            }
-            double depth = (sz[0] + sz[1] + sz[2]) / 3;
-            order[vis++] = ((long) ((depth + 1000) * 1e6) << 22) | i;
         }
-        Arrays.sort(order, 0, vis);
-        int[] xs = new int[3], ys = new int[3];
-        for (int k = 0; k < vis; k++) {
-            int i = (int) (order[k] & ((1 << 22) - 1));
-            Color base;
-            if (triCp != null) {
-                base = Colormap.diverging((triCp[i] - cpLo) / (cpHi - cpLo));
-            } else if (cls[i] == CadModel.CLASS_AIRFRAME) {
-                double xm = (xyz[i * 9] + xyz[i * 9 + 3] + xyz[i * 9 + 6]) / 3;
-                base = Colormap.diverging((cpOfX.applyAsDouble(xm) - cpLo) / (cpHi - cpLo));
-            } else if (cls[i] == CadModel.CLASS_FIN) {
-                base = new Color(170, 176, 190);
-            } else {
-                base = new Color(120, 124, 132);
-            }
-            float sh = shade[i];
-            g.setColor(new Color(Math.min(255, (int) (base.getRed() * sh)), Math.min(255, (int) (base.getGreen() * sh)),
-                    Math.min(255, (int) (base.getBlue() * sh))));
-            for (int c = 0; c < 3; c++) {
-                xs[c] = (int) Math.round(px[i * 3 + c]);
-                ys[c] = (int) Math.round(py[i * 3 + c]);
-            }
-            g.fillPolygon(xs, ys, 3);
-            g.drawPolygon(xs, ys, 3);
-        }
-        int bx = w - 30, by = 30, bh = Math.max(40, h - 70);
-        for (int k = 0; k < bh; k++) {
-            g.setColor(Colormap.diverging(1 - (double) k / bh));
-            g.drawLine(bx, by + k, bx + 14, by + k);
-        }
-        g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 10));
-        g.setColor(PlotPanel.TEXT);
-        for (double t : PlotPanel.ticks(cpLo, cpHi, 6)) {
-            int ty = (int) (by + bh - (t - cpLo) / (cpHi - cpLo) * bh);
-            String lab = PlotPanel.fmt(t);
-            g.drawString(lab, bx - 6 - g.getFontMetrics().stringWidth(lab), ty + 4);
-        }
-        g.setColor(PlotPanel.AXIS);
-        g.drawString("Drag: rotate   Wheel: zoom   Double-click: reset" + (triCp == null ? "   Fins shown neutral" : ""), 12, h - 10);
+        return sh.layer(new int[]{0x9098A8}, TURBO);
     }
 }

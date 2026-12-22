@@ -191,9 +191,11 @@ The same approach applied to the models every engine flies with and to the three
 | 34 | Egg landing padding | work and energy with gravity: $d = v^2/2(F/m - g)$ | gravity was left out, 1 to 2% too little padding | fixed |
 | 35 | Shell buckling | NASA SP-8007 | the axial-compression knockdown is used for bending too, which is conservative | pass |
 | 36 | Jet damping, frequency, damping ratio | Barrowman's $C_1$, $C_{2A}$, $C_{2R}$ | formulas agree on reading | pass |
+| 37 | Wall thickness, Structural Loads | the CAD, sectioned | the design files say 2.00 mm, the parts print 0.84 mm (nose tube, mid) and 1.26 mm (lower body), so tube stress read about 2.4 times too low; the tab now asks for the printed wall, 0.84 mm to start | fixed |
+| 38 | What the 3D views draw | part forces against the station loads; fin root stress; a uniformly bent tube's sag, $ML^2/8EI$ | force and moment within 0.2%, stress within 1%, sag within 1% | pass |
 
-What it changes on the team's rockets: apogee moves by about 2 ft at Lancaster after a weather pull. Peak bending moves under 3%, because the worst case for these rockets comes near burnout, where the angle of attack is small and extra tail lift offsets the body's. Opening loads rise by about 10% (MOD3B 15.1 to 16.6 N on the test flight).
+What it changes on the team's rockets: apogee moves by about 2 ft at Lancaster after a weather pull. Peak bending moves under 3%, because the worst case for these rockets comes near burnout, where the angle of attack is small and extra tail lift offsets the body's. Peak opening load, same flight before and after (2 m/s wind): MOD3B 15.1 to 18.6 N, MOD2B 11.7 to 14.6 N, up 23% and 25%. With the printed 0.84 mm wall instead of the file's, MOD2B's smallest tube margin of safety goes from 144 to 42, so the plain tube is still far from its limit.
 
 Not modelled, so read results with these in mind: couplers, threads, screws and glue joints (the tube wall is checked, the joints are not); canopy overinflation and the shock cord's snatch; gust correlation between altitude levels, which are drawn independently and so vary a little less between levels than real air; aeroelastic bending.
 
-Tests: `ChuteOpeningTest`, `AirframeAnalysisTest`, `AtmosphereStudyTest`, `LaunchDayTest`.
+Tests: `ChuteOpeningTest`, `AirframeAnalysisTest`, `AtmosphereStudyTest`, `LaunchDayTest`, `Scene3DTest`.

@@ -974,6 +974,7 @@ public final class CfdPanel extends JPanel {
     /** Colours the 3D view by Cp(x): the finite-volume surface when available, otherwise the panel method. */
     private void update3d() {
         if (flowFrom3d && fv3Run != null) {
+            surface3d.setFlow(null);
             surface3d.setTriangles(wallTriangles(fv3Run), wallCp(fv3Run), "finite volume 3D, fins included", study.body.length);
             return;
         }
@@ -1006,13 +1007,8 @@ public final class CfdPanel extends JPanel {
             double t = (x - fx[k - 1]) / (fx[k] - fx[k - 1]);
             return fc[k - 1] + t * (fc[k] - fc[k - 1]);
         };
-        com.arc.sim.CadModel.Flat mesh;
-        try {
-            boolean cad = com.arc.sim.MeshSource.useCad() && com.arc.sim.CadModel.get().mismatch(study.geometry) == null;
-            mesh = cad ? com.arc.sim.CadModel.get().build(study.geometry, false) : com.arc.sim.MeshExporter.generatedFlat(study.geometry);
-        } catch (Exception ex) {
-            mesh = com.arc.sim.MeshExporter.generatedFlat(study.geometry);
-        }
+        com.arc.sim.CadModel.Flat mesh = com.arc.sim.view.Scene3D.rocketMetres(study.geometry);
+        surface3d.setFlow(fvRun != null ? fvRun.field : null);
         surface3d.setData(mesh, cp, src, study.body.length);
     }
 

@@ -69,6 +69,11 @@ public final class AirframeAnalysis {
         /** Tube wall modulus along the axis (Bambu PLA Basic, Z: 2160 MPa). */
         public double tubeModulusMPa = 2160;
         public double poisson = 0.35;
+        /**
+         * Wall actually printed, mm, for every hollow part; 0 = the file's own. The ARC files carry 2.00 mm (their masses
+         * are overridden, so nothing else shows it) where the V2.1 and MOD2B CAD print 0.84 mm, and 1.26 mm on the lower body.
+         */
+        public double wallMm = 0;
         /** Fin bending strength in the print plane (Bambu PLA Basic, X-Y bending: 76 MPa). */
         public double finStrengthMPa = 76;
         public double safetyFactor = 1.5;
@@ -80,6 +85,13 @@ public final class AirframeAnalysis {
         public double t, v, q, rho, alphaFlightDeg, alphaGustDeg, thrust, drag, mass, cg, cp, inertia;
         public double marginCal = Double.NaN, c1 = Double.NaN, c2a = Double.NaN, c2r = Double.NaN, fn = Double.NaN, zeta = Double.NaN;
         public double maxBendingNm, maxAxialN;
+        /** Angle of attack the loads were taken at, rad, and the loads at every station (bending signed: + bends the ends up). */
+        public double alphaRad;
+        public float[] bendingNm, axialN;
+    }
+
+    /** One part's normal force at an instant: where it acts and how much, N. */
+    public record PartForce(String name, double x, double forceN) {
     }
 
     /** One station along the airframe and the worst it saw. */
@@ -98,6 +110,8 @@ public final class AirframeAnalysis {
         public String name;
         public int count;
         public double forceN, rootMomentNm, stressMPa, margin, t, spanCentroidM, rootChordM, thicknessM;
+        /** Bending stress up the span for 1 N on the fin spread evenly over its area, MPa, at spanM. */
+        public double[] spanM, stressPerN;
     }
 
     public static final class Result {
@@ -116,6 +130,48 @@ public final class AirframeAnalysis {
         /** Gust responses, angle of attack in degrees against time after the gust. */
         public double[] gustT, gustRail, gustBurnout;
         public Options options;
+        public com.arc.sim.RocketGeometryExtractor.Geometry geometry;
+        ForceTable table;
+
+        /** Each part's normal force at an instant of the flight. */
+        public List<PartForce> forces(Sample s) {
+            List<PartForce> out = new ArrayList<>();
+            for (int k = 0; table != null && k < table.parts.size(); k++) {
+                double[] c = table.part(k, s.alphaRad);
+                if (c[0] != 0) out.add(new PartForce(table.parts.get(k), c[1], c[0] * s.q * refAreaM2));
+            }
+            return out;
+        }
+
+        /** One fin's force at an instant (its set's total over half the fins), N. */
+        public double finForce(int set, Sample s) {
+            double f = s.q * refAreaM2 * table.fin(set, s.alphaRad);
+            return fins.get(set).count >= 2 ? f / (fins.get(set).count / 2.0) : f;
+        }
+
+        /** How the airframe bends at an instant, m sideways at each station, with the best straight line taken out. */
+        public double[] deflection(Sample s) {
+            int n = stations.size();
+            double[] w = new double[n];
+            double slope = 0, e = options.tubeModulusMPa * 1e6;
+            for (int k = 1; k < n; k++) {
+                Station st = stations.get(k);
+                double dx = st.x - stations.get(k - 1).x;
+                if (st.inertia > 0) slope += s.bendingNm[k] / (e * st.inertia) * dx;
+                w[k] = w[k - 1] + slope * dx;
+            }
+            double sx = 0, sy = 0, sxx = 0, sxy = 0;
+            for (int k = 0; k < n; k++) {
+                double x = stations.get(k).x;
+                sx += x;
+                sy += w[k];
+                sxx += x * x;
+                sxy += x * w[k];
+            }
+            double b = (n * sxy - sx * sy) / (n * sxx - sx * sx), a = (sy - b * sx) / n;
+            for (int k = 0; k < n; k++) w[k] -= a + b * stations.get(k).x;
+            return w;
+        }
     }
 
     private AirframeAnalysis() {
@@ -153,6 +209,9 @@ public final class AirframeAnalysis {
         double[][] cn;                       // [angle][station]
         final List<FinSet> fins = new ArrayList<>();
         final List<double[]> finCn = new ArrayList<>();
+        final List<String> parts = new ArrayList<>();
+        final List<RocketComponent> comps = new ArrayList<>();
+        final List<double[][]> partCn = new ArrayList<>();      // [part][angle] -> CN, CN x
 
         private static double[] weights(double alphaRad) {
             double u = Math.min(ALPHA_MAX_DEG, Math.toDegrees(Math.abs(alphaRad))) / ALPHA_STEP_DEG;
@@ -164,6 +223,13 @@ public final class AirframeAnalysis {
             double[] w = weights(alphaRad);
             double[] lo = cn[(int) w[0]], hi = cn[(int) w[0] + 1];
             for (int k = 0; k < out.length; k++) out[k] = lo[k] + (hi[k] - lo[k]) * w[1];
+        }
+
+        /** CN and centre of pressure of one part. */
+        double[] part(int k, double alphaRad) {
+            double[] w = weights(alphaRad), lo = partCn.get(k)[(int) w[0]], hi = partCn.get(k)[(int) w[0] + 1];
+            double cn = lo[0] + (hi[0] - lo[0]) * w[1], m = lo[1] + (hi[1] - lo[1]) * w[1];
+            return new double[]{cn, cn == 0 ? 0 : m / cn};
         }
 
         double fin(int set, double alphaRad) {
@@ -187,6 +253,14 @@ public final class AirframeAnalysis {
                 if (c instanceof ComponentAssembly || c instanceof Rocket) continue;
                 double cn = e.getValue().getCN(), x = e.getValue().getCP().x;
                 if (Double.isNaN(cn) || cn == 0 || Double.isNaN(x)) continue;
+                int part = t.comps.indexOf(c);
+                if (part < 0) {
+                    part = t.comps.size();
+                    t.comps.add(c);
+                    t.parts.add(c.getName());
+                    t.partCn.add(new double[n][2]);
+                }
+                t.partCn.get(part)[i] = new double[]{cn, cn * x};
                 if (c instanceof info.openrocket.core.rocketcomponent.BodyTube) {
                     double h = c.getLength() / 2;
                     int parts = Math.max(1, (int) Math.round(2 * h / dx));
@@ -325,6 +399,42 @@ public final class AirframeAnalysis {
         return Math.abs(cy / (3 * a));
     }
 
+    /** Chord of a fin at height y from its outline, m. */
+    static double chordAt(Coordinate[] p, double y) {
+        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+        for (int i = 0; i < p.length; i++) {
+            Coordinate a = p[i], b = p[(i + 1) % p.length];
+            if (Math.min(a.y, b.y) > y || Math.max(a.y, b.y) < y) continue;
+            double x = Math.abs(b.y - a.y) < 1e-12 ? a.x : a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y);
+            lo = Math.min(lo, x);
+            hi = Math.max(hi, x);
+        }
+        return hi > lo ? hi - lo : 0;
+    }
+
+    /** Bending stress up the span with the force spread evenly over the fin: M(s) = p int_s^b c(y) (y - s) dy, 6 M / (c t^2). */
+    private static void spanStress(FinSet f, FinLoad fl) {
+        Coordinate[] p = f.getFinPoints();
+        double b = 0;
+        for (Coordinate q : p) b = Math.max(b, q.y);
+        int n = 41, fine = 400;
+        double area = 0, dy = b / fine;
+        double[] c = new double[fine];
+        for (int i = 0; i < fine; i++) {
+            c[i] = chordAt(p, (i + 0.5) * dy);
+            area += c[i] * dy;
+        }
+        fl.spanM = new double[n];
+        fl.stressPerN = new double[n];
+        for (int k = 0; k < n; k++) {
+            double s = b * k / (n - 1), m = 0;
+            for (int i = 0; i < fine; i++) if ((i + 0.5) * dy > s) m += c[i] * ((i + 0.5) * dy - s) * dy;
+            double chord = chordAt(p, Math.min(s, b * 0.999));
+            fl.spanM[k] = s;
+            fl.stressPerN[k] = area > 0 && chord > 1e-6 && fl.thicknessM > 0 ? 6 * m / area / (chord * fl.thicknessM * fl.thicknessM) / 1e6 : 0;
+        }
+    }
+
     // --------------------------------------------------------------------------------------------------- run
 
     public static Result run(SimRunner runner, EnvironmentPoint env, Options o) throws Exception {
@@ -332,7 +442,13 @@ public final class AirframeAnalysis {
         FlightData data = runner.simulateData(env);
         FlightConfiguration cfg = runner.getDocument().getRocket()
                 .getFlightConfiguration(runner.getDocument().getSimulation(0).getFlightConfigurationId());
-        return analyse(data.getBranch(0), cfg, o);
+        Result r = analyse(data.getBranch(0), cfg, o);
+        try {
+            r.geometry = com.arc.sim.RocketGeometryExtractor.extract(runner.getDocument().getRocket());
+        } catch (Exception ignored) {
+            // no 3D view, the numbers stand
+        }
+        return r;
     }
 
     static double[] arr(FlightDataBranch b, FlightDataType t) {
@@ -394,6 +510,7 @@ public final class AirframeAnalysis {
                 s.wall = (Double) sec[1];
                 s.part = (String) sec[2];
                 s.solid = (Boolean) sec[3];
+                if (o.wallMm > 0 && !s.solid) s.wall = Math.min(s.outerR, o.wallMm / 1000);
                 double ri = s.solid ? 0 : Math.max(0, s.outerR - s.wall);
                 s.area = Math.PI * (s.outerR * s.outerR - ri * ri);
                 s.inertia = Math.PI / 4 * (Math.pow(s.outerR, 4) - Math.pow(ri, 4));
@@ -434,6 +551,7 @@ public final class AirframeAnalysis {
 
         // Fins.
         ForceTable table = forceTable(cfg, maxMach, xs);
+        r.table = table;
         List<FinSet> finSets = table.fins;
         for (FinSet f : finSets) {
             FinLoad fl = new FinLoad();
@@ -442,6 +560,7 @@ public final class AirframeAnalysis {
             fl.spanCentroidM = spanCentroid(f);
             fl.rootChordM = f.getLength();
             fl.thicknessM = f.getThickness();
+            spanStress(f, fl);
             r.fins.add(fl);
         }
 
@@ -495,6 +614,9 @@ public final class AirframeAnalysis {
             table.at(alpha, load);
             for (int k = 0; k < ns; k++) load[k] *= s.q * r.refAreaM2;
             double[] bend = bending(xs, load, m);
+            s.alphaRad = alpha;
+            s.bendingNm = new float[ns];
+            s.axialN = new float[ns];
             double axialPerKg = (s.thrust - s.drag) / Math.max(1e-9, mSum);
             double massAhead = 0;
             double maxM = 0, maxN = 0;
@@ -504,6 +626,8 @@ public final class AirframeAnalysis {
                 massAhead += m[k];
                 Station st = r.stations.get(k);
                 double abm = Math.abs(bm);
+                s.bendingNm[k] = (float) bm;
+                s.axialN[k] = (float) axial;
                 if (k == ns - 1) {
                     worstClosure = Math.max(worstClosure, abm);
                     continue;

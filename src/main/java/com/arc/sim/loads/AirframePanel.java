@@ -58,10 +58,12 @@ public final class AirframePanel extends JPanel {
     private final JSpinner seed = new JSpinner(new SpinnerNumberModel(1, 1, 1_000_000, 1));
     private final JSpinner tubeStrength = spinner(35, 1, 500, 1);
     private final JSpinner tubeModulus = spinner(2160, 100, 200_000, 10);
+    private final JSpinner tubeWall = new JSpinner(new SpinnerNumberModel(0.84, 0.0, 10.0, 0.02));
     private final JSpinner finStrength = spinner(76, 1, 1000, 1);
     private final JSpinner safety = spinner(1.5, 1, 5, 0.1);
     private final JButton run = new JButton();
     private final JTextArea summary = new JTextArea();
+    private final Airframe3D view3d;
     private final PlotPanel plotA = new PlotPanel(), plotB = new PlotPanel(), plotC = new PlotPanel(), plotD = new PlotPanel();
 
     public AirframePanel(CfdPanel.Host host, Mode mode) {
@@ -69,6 +71,7 @@ public final class AirframePanel extends JPanel {
         this.host = host;
         this.mode = mode;
         this.key = mode == Mode.LOADS ? "loads." : "stability.";
+        this.view3d = new Airframe3D(mode);
         run.setText(mode == Mode.LOADS ? "Run Loads" : "Run Stability");
         bind("orkFile", orkField);
         bind("wind", wind);
@@ -80,6 +83,7 @@ public final class AirframePanel extends JPanel {
         bind("seed", seed);
         bind("tubeStrength", tubeStrength);
         bind("tubeModulus", tubeModulus);
+        bind("tubeWall", tubeWall);
         bind("finStrength", finStrength);
         bind("safety", safety);
         String savedSite = AppConfig.get().getField(key + "site", null);
@@ -119,7 +123,10 @@ public final class AirframePanel extends JPanel {
                 : "How the rocket swings back after a disturbance through one flight: pitch frequency, damping, static margin, the turn into "
                 + "the wind off the rail, and the wobble after a side gust. Pick a rocket and press Run Stability.");
         JPanel right = new JPanel(new BorderLayout(0, 6));
-        right.add(plots, BorderLayout.CENTER);
+        javax.swing.JTabbedPane tabs = new javax.swing.JTabbedPane();
+        tabs.addTab(mode == Mode.LOADS ? "On the Rocket" : "Swing in 3D", view3d);
+        tabs.addTab("Plots", plots);
+        right.add(tabs, BorderLayout.CENTER);
         JScrollPane sp = new JScrollPane(summary);
         sp.setPreferredSize(new java.awt.Dimension(400, 170));
         right.add(sp, BorderLayout.SOUTH);
@@ -178,6 +185,8 @@ public final class AirframePanel extends JPanel {
             tubeStrength.setToolTipText("Tube printed upright: bending pulls the layers apart, so the across-layer (Z) tensile strength. PLA Basic: 35 MPa.");
             tubeModulus.setToolTipText("Wall stiffness along the tube for shell buckling. PLA Basic, Z: 2160 MPa.");
             finStrength.setToolTipText("Fin printed flat: in-plane (X-Y) bending strength. PLA Basic: 76 MPa.");
+            tubeWall.setToolTipText("The wall you print. 0 uses the file's, which is 2.00 mm in the ARC files; the CAD prints 0.84 mm (nose tube, mid) and 1.26 mm (lower body).");
+            line(p, c, row, "Printed wall (mm, 0 = file)", tubeWall);
             line(p, c, row, "Tube strength (MPa)", tubeStrength);
             line(p, c, row, "Tube modulus (MPa)", tubeModulus);
             line(p, c, row, "Fin strength (MPa)", finStrength);
@@ -230,6 +239,7 @@ public final class AirframePanel extends JPanel {
         o.seed = ((Number) seed.getValue()).longValue();
         o.tubeStrengthMPa = num(tubeStrength);
         o.tubeModulusMPa = num(tubeModulus);
+        o.wallMm = num(tubeWall);
         o.finStrengthMPa = num(finStrength);
         o.safetyFactor = num(safety);
         run.setEnabled(false);
@@ -244,8 +254,9 @@ public final class AirframePanel extends JPanel {
         });
     }
 
-    private void show(AirframeAnalysis.Result r, String name) {
+    void show(AirframeAnalysis.Result r, String name) {
         for (PlotPanel pp : List.of(plotA, plotB, plotC, plotD)) pp.clear();
+        view3d.show(r);
         if (mode == Mode.LOADS) {
             int n = r.stations.size() - 1;
             double sf = r.options.safetyFactor;
