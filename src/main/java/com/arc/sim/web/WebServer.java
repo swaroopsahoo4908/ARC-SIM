@@ -2210,7 +2210,8 @@ public final class WebServer {
                 "timeS", nan(s.timeMeanS), "timeSdS", nan(s.timeSdS), "inWindow", nan(s.inWindow), "ok", s.flights - s.failed,
                 "failed", s.failed, "railSpeed", nan(p.railSpeedMin), "stability", nan(p.stabilityRailMean), "stabilityMin", nan(p.stabilityMin),
                 "driftM", nan(p.driftMeanM), "driftSdM", nan(p.driftSdM), "driftBearing", nan(p.driftBearingDeg),
-                "landingSpeed", nan(p.landingSpeedMean), "deploySpeed", nan(p.deploySpeedMax), "optimumDelay", nan(p.optimumDelayMean),
+                "landingSpeed", nan(p.landingSpeedMean), "landingSpeedMax", nan(p.landingSpeedMax), "openingG", nan(p.openingGMax), "openingGMean", nan(p.openingGMean),
+                "deploySpeed", nan(p.deploySpeedMax), "optimumDelay", nan(p.optimumDelayMean),
                 "maxSpeed", nan(p.maxSpeedMean));
     }
 

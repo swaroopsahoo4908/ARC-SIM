@@ -126,7 +126,9 @@ public final class EngineRuns {
             eggs = LaunchDay.setEggMass(runner.getDocument().getRocket(), Math.max(50, Math.min(70, eggG)) / 1000);
             if (eggs == null) eggs = "none in the file (name a mass component \"Egg\" to set them)";
         }
-        LaunchDay.Result r = LaunchDay.run(runner, env, targets, Double.isNaN(massG) ? Double.NaN : massG / 1000, solve, flights, l);
+        double eggLimit = Json.num(b, "eggLimitN", LaunchDay.EggSpec.DEFAULT_LIMIT_N), padding = Json.num(b, "paddingMm", Double.NaN);
+        LaunchDay.Result r = LaunchDay.run(runner, env, targets, Double.isNaN(massG) ? Double.NaN : massG / 1000, solve, flights,
+                new LaunchDay.EggSpec(Math.max(1, Math.min(2000, eggLimit)), Double.isNaN(padding) ? Double.NaN : Math.max(0, Math.min(200, padding))), l);
         Map<String, Object> safety = null;
         try {
             safety = WebServer.safetyJson(SafetyCheck.run(runner, env, Double.NaN));
@@ -142,9 +144,16 @@ public final class EngineRuns {
                 "hasBallast", r.hasBallast, "ballastFileG", r.ballastFileKg * 1000, "ballastMatchedG", r.ballastMatchedKg * 1000,
                 "ballastSolvedG", r.ballastSolvedKg * 1000, "solved", r.solved, "cannotReach", r.cannotReach,
                 "asWeighed", WebServer.predictionJson(r.asWeighed), "withBallast", r.withBallast == null ? null : WebServer.predictionJson(r.withBallast),
-                "checks", checks, "flights", flights, "eggs", eggs, "windsAloft", aloft == null ? null : aloft.describe(),
+                "checks", checks, "flights", flights, "eggs", eggs,
+                "eggLoads", r.eggCount == 0 ? null : Json.map("count", r.eggCount, "eggG", r.eggKg * 1000, "limitN", r.eggLimitN,
+                        "openingN", nan(r.eggOpeningN), "landingStopMm", nan(r.eggLandingStopMm), "dropM", nan(r.landingDropM), "paddingMm", nan(r.paddingMm)),
+                "windsAloft", aloft == null ? null : aloft.describe(),
                 "calibration", runner.calibration() == null || runner.calibration().isIdentity() ? null : runner.calibration().describe(),
                 "safety", safety);
+    }
+
+    private static Double nan(double v) {
+        return Double.isNaN(v) || Double.isInfinite(v) ? null : v;
     }
 
     // ------------------------------------------------------------------ Compare Motors

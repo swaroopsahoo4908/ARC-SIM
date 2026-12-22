@@ -46,4 +46,36 @@ class LaunchDayTest {
             assertTrue(b > 30 && b < 150, "drifts roughly east, got " + b);
         }
     }
+
+    @Test
+    void eggLoadsAtOpeningAndLanding() throws Exception {
+        File ork = Designs.extract(Designs.byId("MOD3B"));
+        SimRunner runner = new SimRunner(ork);
+        assertNotNull(LaunchDay.setEggMass(runner.getDocument().getRocket(), 0.059));
+        EnvironmentPoint env = new EnvironmentPoint(3.0, 1.0, 0.15, 270, 12, 1015, LaunchSite.MDRA_SOD_FARM);
+        LaunchDay.Result r = LaunchDay.run(runner, env, ArcScore.Targets.arc2027(), Double.NaN, false, 4, new LaunchDay.EggSpec(49, 30), null);
+        assertEquals(2, r.eggCount);
+        assertEquals(0.059, r.eggKg, 1e-9);
+        LaunchDay.Prediction p = r.asWeighed;
+        System.out.printf("opening %.1f g max, %.1f g mean; egg %.1f N; landing %.2f m/s max, stop %.1f mm, drop %.2f m%n",
+                p.openingGMax, p.openingGMean, r.eggOpeningN, p.landingSpeedMax, r.eggLandingStopMm, r.landingDropM);
+        assertTrue(p.openingGMax > 1 && p.openingGMax < 200, "opening " + p.openingGMax);
+        assertEquals(0.059 * 9.80665 * p.openingGMax, r.eggOpeningN, 1e-9);
+        assertEquals(1000 * 0.059 * p.landingSpeedMax * p.landingSpeedMax / (2 * 49), r.eggLandingStopMm, 1e-9);
+        assertTrue(r.checks.stream().anyMatch(c -> c.text.startsWith("Chute opening")));
+        assertTrue(r.checks.stream().anyMatch(c -> c.text.startsWith("Landing at")));
+        // Canopy fill spreads the opening over time: the instant canopy pulls harder.
+        com.arc.sim.AppConfig.get().setField(ChuteOpening.SETTING, "false");
+        try {
+            runner.setNominalDeployment(true);
+            double instant = runner.runDetailed(env, 5).openingPeakG;
+            com.arc.sim.AppConfig.get().setField(ChuteOpening.SETTING, "true");
+            double filled = runner.runDetailed(env, 5).openingPeakG;
+            System.out.printf("opening peak: instant %.1f g, with fill %.1f g%n", instant, filled);
+            assertTrue(filled < instant, "fill lowers the opening peak");
+        } finally {
+            com.arc.sim.AppConfig.get().setField(ChuteOpening.SETTING, "true");
+            runner.setNominalDeployment(false);
+        }
+    }
 }

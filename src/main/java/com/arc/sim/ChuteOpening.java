@@ -59,8 +59,22 @@ public final class ChuteOpening extends AbstractSimulationListener {
         this.scatter = scatter;
     }
 
+    /**
+     * When the parachute comes out OpenRocket flies the rocket again from the pad, nested, to find the optimum delay
+     * (it stops at apogee). Its listeners are copies of these and share this flight's state, so in that flight this
+     * listener stays out of the way: otherwise it would rewrite the canopy's Cd in the middle of this flight's fill.
+     * (Copies made for this same flight's later phases must share the state, so a fresh copy is not the answer.)
+     */
+    private static boolean nested(SimulationStatus status) {
+        for (info.openrocket.core.simulation.listeners.SimulationListener l : status.getSimulationConditions().getSimulationListenerList()) {
+            if (l instanceof info.openrocket.core.simulation.listeners.system.OptimumCoastListener) return true;
+        }
+        return false;
+    }
+
     @Override
     public boolean preStep(SimulationStatus status) {
+        if (nested(status)) return true;
         double t = status.getSimulationTime();
         // Ejection charges are queued at burnout + delay; move each once by its own draw.
         List<FlightEvent> todo = null;
@@ -99,6 +113,7 @@ public final class ChuteOpening extends AbstractSimulationListener {
 
     @Override
     public boolean recoveryDeviceDeployment(SimulationStatus status, RecoveryDevice device) {
+        if (nested(status)) return true;
         if (device instanceof Parachute p && !original.containsKey(p)) {
             original.put(p, new Object[]{p.getCD(), p.isCDAutomatic()});
             double cd = p.getCD();
@@ -119,6 +134,7 @@ public final class ChuteOpening extends AbstractSimulationListener {
 
     @Override
     public void endSimulation(SimulationStatus status, info.openrocket.core.simulation.exception.SimulationException e) {
+        if (nested(status)) return;
         for (Parachute p : original.keySet()) restore(p);
         filling.clear();
     }

@@ -2547,6 +2547,9 @@ function launchDayTab() {
   const eggVal = el('b', {}, '');
   const showEgg = () => { eggVal.textContent = eggOn.checked ? `${(+egg.value).toFixed(1)} g each (${(2 * egg.value).toFixed(0)} g for two)` : 'as in the file'; egg.disabled = !eggOn.checked; };
   egg.addEventListener('input', showEgg); eggOn.addEventListener('change', showEgg);
+  // Egg survival: what an egg can take and how far its padding can crush at landing.
+  const eggLimit = num(saved.eggLimit ?? 49, 1, 'N'); eggLimit.style.width = '80px';
+  const padding = num(saved.padding ?? '', 1, 'mm'); padding.style.width = '80px';
   const calHint = el('span', { class: 'ld-hint' }, '');
   const calRow = el('label', { class: 'ld-checkrow', style: { display: 'none' } }, useCal, ' Use the flight-log calibration ', calHint);
   const checkCal = async () => {
@@ -2672,8 +2675,8 @@ function launchDayTab() {
 
   const save = () => store.set('ld', { rocket: rocket.value, rocketLabel: rocket.selectedOptions[0] ? rocket.selectedOptions[0].textContent : '', massG: mass.value, motor, motorDia: dia, delayS: delay.value, site, here, windAvg: wAvg.value, windGust: wGust.value, windDir: wDir.value,
     tempC: temp.value, pressureMbar: press.value, rodAngleDeg: rod.value, apogeeFt: tFt.value, timeMinS: tMin.value, timeMaxS: tMax.value,
-    solve: solve.checked, flights: flights.value, wx: wxStatus.textContent, useCal: useCal.checked, eggOn: eggOn.checked, eggG: egg.value });
-  [rocket, mass, egg, eggOn, useCal, delay, wAvg, wGust, wDir, temp, press, rod, tFt, tMin, tMax, solve, flights].forEach((i) => i.addEventListener('change', save));
+    solve: solve.checked, flights: flights.value, wx: wxStatus.textContent, useCal: useCal.checked, eggOn: eggOn.checked, eggG: egg.value, eggLimit: eggLimit.value, padding: padding.value });
+  [rocket, mass, egg, eggOn, eggLimit, padding, useCal, delay, wAvg, wGust, wDir, temp, press, rod, tFt, tMin, tMax, solve, flights].forEach((i) => i.addEventListener('change', save));
 
   // Run
   const out = el('div', { class: 'ld-out' });
@@ -2703,7 +2706,8 @@ function launchDayTab() {
     go.textContent = 'Cancel';
     const body = {
       path, options: { ...(motor ? { motor: motor.spec } : {}), ...(delay.value !== '' ? { delayS: +delay.value } : {}) }, calibrated: useCal.checked, solveBallast: solve.checked, flights: +flights.value, rodAngleDeg: +rod.value || 0,
-      massG: mass.value.trim() ? +mass.value : undefined, eggMassG: eggOn.checked ? +egg.value : undefined, weather, targets,
+      massG: mass.value.trim() ? +mass.value : undefined, eggMassG: eggOn.checked ? +egg.value : undefined,
+      eggLimitN: eggLimit.value.trim() ? +eggLimit.value : undefined, paddingMm: padding.value.trim() ? +padding.value : undefined, weather, targets,
     };
     try {
       const j = await Jobs.start('/api/jobs/launchday', body, (u) => {
@@ -2814,7 +2818,9 @@ function launchDayTab() {
     card('Rocket', field('Rocket file', rocket),
       field('Motor', motorBtn), motorPanel, field('Ejection delay', delay),
       field('Weighed mass (g)', mass, 'Ready to fly with this motor, eggs, wadding, everything. Leave blank to trust the file.'),
-      field('Egg mass', el('div', {}, egg, el('label', { class: 'ld-checkrow' }, eggOn, ' Set the eggs: ', eggVal)), 'Weigh the eggs you are flying (ARC: 55-63 g each). Sets each egg mass in the file, so the CG and, with no weighed mass, the total follow.'), calRow),
+      field('Egg mass', el('div', {}, egg, el('label', { class: 'ld-checkrow' }, eggOn, ' Set the eggs: ', eggVal)), 'Weigh the eggs you are flying (ARC: 55-63 g each). Sets each egg mass in the file, so the CG and, with no weighed mass, the total follow.'),
+      field('Egg survival', el('div', { class: 'ld-row' }, el('label', {}, 'Breaks at ', eggLimit, ' N'), el('label', {}, ' Padding crush ', padding, ' mm')),
+        '49 N is the average that cracked eggs pressed between flat plates (a hard contact); padding that spreads the load lets an egg take far more, so use your own number if you have tested your mount. Padding crush: how far the foam under an egg can squash at landing.'), calRow),
     card('Conditions', siteBtns, el('button', { type: 'button', class: 'ld-btn', onclick: pullWeather }, 'Pull weather here'), wxStatus,
       el('div', { class: 'ld-row' }, field('Wind (m/s)', wAvg), field('Gust (m/s)', wGust), field('From (deg)', wDir)), windLine,
       el('div', { class: 'ld-row' }, field('Temp (C)', temp), field('Pressure (mbar)', press), field('Rail tilt (deg)', rod))),

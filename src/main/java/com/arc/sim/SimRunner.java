@@ -148,6 +148,8 @@ public class SimRunner {
                 driftM, driftBearingDeg, deployAltitudeM;
         /** Speed when the parachute comes out, and the motor delay that would put it at apogee. */
         public double deploySpeed = Double.NaN, optimumDelayS = Double.NaN;
+        /** Largest drag-over-mass after the parachute comes out, in g: what the payload feels as the canopy opens. */
+        public double openingPeakG = Double.NaN;
 
         Details(FlightResult result, double railExitSpeed, double stabilityAtRail, double minStability, double launchMassKg,
                 double maxSpeed, double landingSpeed, double driftM, double driftBearingDeg, double deployAltitudeM) {
@@ -215,7 +217,31 @@ public class SimRunner {
                 mass, data.getMaxVelocity(), data.getGroundHitVelocity(), b.getLast(FlightDataType.TYPE_POSITION_XY), bearing, deployAlt);
         d.deploySpeed = data.getDeploymentVelocity();
         d.optimumDelayS = data.getOptimumDelay();
+        d.openingPeakG = openingPeakG(b, deploy);
         return d;
+    }
+
+    /**
+     * Peak deceleration from the moment the parachute comes out until touchdown, as drag / mass in g (gravity is
+     * felt the same before and after, so this is the jerk the canopy adds). With canopy fill on ({@link ChuteOpening})
+     * the drag area grows over the fill time; with it off the full canopy appears at once and the peak is higher.
+     */
+    static double openingPeakG(FlightDataBranch b, FlightEvent deploy) {
+        if (deploy == null) return Double.NaN;
+        java.util.List<Double> drag = b.get(FlightDataType.TYPE_DRAG_FORCE), m = b.get(FlightDataType.TYPE_MASS),
+                time = b.get(FlightDataType.TYPE_TIME);
+        if (drag == null || m == null || time == null) return Double.NaN;
+        FlightEvent ground = b.getFirstEvent(FlightEvent.Type.GROUND_HIT);
+        double tEnd = ground != null ? ground.getTime() : Double.MAX_VALUE;
+        double peak = Double.NaN;
+        for (int i = Math.max(0, b.getDataIndexOfTime(deploy.getTime())); i < drag.size() && i < m.size() && i < time.size(); i++) {
+            if (time.get(i) >= tEnd) break;
+            Double f = drag.get(i), mass = m.get(i);
+            if (f == null || mass == null || f.isNaN() || mass.isNaN() || mass <= 0) continue;
+            double g = f / mass / 9.80665;
+            peak = Double.isNaN(peak) ? g : Math.max(peak, g);
+        }
+        return peak;
     }
 
     /** OpenRocket's whole flight record for one run (with the current seed), for checks that need more than {@link Details}. */

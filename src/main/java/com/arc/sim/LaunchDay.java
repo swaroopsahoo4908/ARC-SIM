@@ -48,6 +48,22 @@ public final class LaunchDay {
         public double driftMeanM = Double.NaN, driftSdM = Double.NaN, driftBearingDeg = Double.NaN;
         public double landingSpeedMean = Double.NaN, deployAltMeanM = Double.NaN, maxSpeedMean = Double.NaN;
         public double deploySpeedMax = Double.NaN, optimumDelayMean = Double.NaN;
+        public double openingGMax = Double.NaN, openingGMean = Double.NaN, landingSpeedMax = Double.NaN;
+    }
+
+    /**
+     * What the eggs can take. The default 49 N is the average force that cracked chicken eggs pressed between flat
+     * plates ("Mechanical design principles of avian eggshells for survivability", arXiv 2211.00190):
+     * a hard contact. Padding that spreads the load raises it a lot (eggs squeezed along the long axis through rubber
+     * cushions took about 100 lb in Hahn et al., J. R. Soc. Interface 2017), so set your own if you have tested your
+     * mount. {@code paddingMm}: how far the padding under an egg can crush at landing (NaN = not given).
+     */
+    public record EggSpec(double limitN, double paddingMm) {
+        public static final double DEFAULT_LIMIT_N = 49.0;
+
+        public static EggSpec defaults() {
+            return new EggSpec(DEFAULT_LIMIT_N, Double.NaN);
+        }
     }
 
     public static final class Result {
@@ -57,6 +73,10 @@ public final class LaunchDay {
         public String ballastNote;
         public Prediction asWeighed, withBallast;
         public final List<Check> checks = new ArrayList<>();
+        /** Egg survival: eggs found in the file, their mean mass, the limit used and the worst loads over the spread. */
+        public int eggCount;
+        public double eggKg = Double.NaN, eggLimitN = Double.NaN, paddingMm = Double.NaN;
+        public double eggOpeningN = Double.NaN, eggLandingStopMm = Double.NaN, landingDropM = Double.NaN;
     }
 
     /**
@@ -81,7 +101,31 @@ public final class LaunchDay {
      */
     public static Result run(SimRunner runner, EnvironmentPoint env, ArcScore.Targets t, double measuredMassKg, boolean solveBallast,
                              int flights, ProgressListener progress) throws Exception {
+        return run(runner, env, t, measuredMassKg, solveBallast, flights, EggSpec.defaults(), progress);
+    }
+
+    /** The eggs in the file: {count, mean kg per egg}, counted the way {@link #setEggMass} counts them. */
+    static double[] eggs(info.openrocket.core.rocketcomponent.Rocket rocket) {
+        int n = 0;
+        double kg = 0;
+        for (info.openrocket.core.rocketcomponent.RocketComponent c : rocket) {
+            if (c instanceof MassComponent mc && mc.getName() != null && mc.getName().toLowerCase(java.util.Locale.ROOT).contains("egg")) {
+                int k = mc.getName().matches("(?i).*\\b(2|two)\\b.*eggs?.*") ? 2 : 1;
+                n += k;
+                kg += mc.getComponentMass();
+            }
+        }
+        return new double[]{n, n == 0 ? Double.NaN : kg / n};
+    }
+
+    public static Result run(SimRunner runner, EnvironmentPoint env, ArcScore.Targets t, double measuredMassKg, boolean solveBallast,
+                             int flights, EggSpec egg, ProgressListener progress) throws Exception {
         Result res = new Result();
+        double[] eggs = eggs(runner.getDocument().getRocket());
+        res.eggCount = (int) eggs[0];
+        res.eggKg = eggs[1];
+        res.eggLimitN = egg.limitN() > 0 ? egg.limitN() : EggSpec.DEFAULT_LIMIT_N;
+        res.paddingMm = egg.paddingMm();
         List<MassComponent> comps = RocketComponents.findBallastComponents(runner.getDocument().getRocket());
         RocketComponents.BallastControl ballast = comps.isEmpty() ? null : new RocketComponents.BallastControl(comps);
         res.hasBallast = ballast != null;
@@ -180,8 +224,8 @@ public final class LaunchDay {
         List<double[]> scored = new ArrayList<>();
         int failed = 0;
         double railMin = Double.NaN, stabSum = 0, stabMin = Double.NaN, land = 0, deploy = 0, vmax = 0;
-        int stabN = 0, landN = 0, deployN = 0, delayN = 0;
-        double delaySum = 0;
+        int stabN = 0, landN = 0, deployN = 0, delayN = 0, openN = 0;
+        double delaySum = 0, openSum = 0;
         double sx = 0, sy = 0;
         List<Double> drifts = new ArrayList<>();
         for (int i = 0; i < flights; i++) {
@@ -202,6 +246,12 @@ public final class LaunchDay {
             if (!Double.isNaN(d.landingSpeed)) {
                 land += d.landingSpeed;
                 landN++;
+                p.landingSpeedMax = Double.isNaN(p.landingSpeedMax) ? d.landingSpeed : Math.max(p.landingSpeedMax, d.landingSpeed);
+            }
+            if (!Double.isNaN(d.openingPeakG)) {
+                openSum += d.openingPeakG;
+                openN++;
+                p.openingGMax = Double.isNaN(p.openingGMax) ? d.openingPeakG : Math.max(p.openingGMax, d.openingPeakG);
             }
             if (!Double.isNaN(d.deployAltitudeM)) {
                 deploy += d.deployAltitudeM;
@@ -227,6 +277,7 @@ public final class LaunchDay {
         p.stabilityRailMean = stabN == 0 ? Double.NaN : stabSum / stabN;
         p.stabilityMin = stabMin;
         p.landingSpeedMean = landN == 0 ? Double.NaN : land / landN;
+        p.openingGMean = openN == 0 ? Double.NaN : openSum / openN;
         p.deployAltMeanM = deployN == 0 ? Double.NaN : deploy / deployN;
         p.maxSpeedMean = scored.isEmpty() ? Double.NaN : vmax / scored.size();
         p.optimumDelayMean = delayN == 0 ? Double.NaN : delaySum / delayN;
@@ -290,11 +341,49 @@ public final class LaunchDay {
                     : new Check("caution", String.format("Lands at %.1f m/s (%.0f ft/s): hard on the eggs.", p.landingSpeedMean,
                     p.landingSpeedMean / ArcScore.FT)));
         }
+        eggChecks(r, p);
         if (r.cannotReach) {
             r.checks.add(new Check("caution", r.ballastSolvedKg == 0
                     ? "Can't reach the altitude target even with all ballast out: a stronger motor or a lighter build is needed."
                     : "Still over the altitude target with the most ballast tried: check the motor and the file."));
         }
         if (r.ballastNote != null) r.checks.add(new Check("caution", r.ballastNote));
+    }
+
+    /**
+     * Egg survival, from the worst flight of the spread. Opening: an egg of mass m is pushed into its mount with
+     * m g0 G, G the peak drag-over-mass after the chute comes out. Landing: stopping from the touchdown speed v at a
+     * constant force F over a crush distance d needs d = m v^2 / (2 F), the least padding that keeps the force under
+     * the limit (real foam is not constant-force, so it needs more). The whole rocket is treated as one body: the
+     * shock cord's own snatch when it goes taut is not modelled, and neither is canopy overinflation, so read the
+     * opening force as a lower bound.
+     */
+    private static void eggChecks(Result r, Prediction p) {
+        if (r.eggCount == 0 || Double.isNaN(r.eggKg) || r.eggKg <= 0) {
+            r.checks.add(new Check("info", "No eggs in the file (name a mass component \"Egg\"), so no egg-load check."));
+            return;
+        }
+        double m = r.eggKg, lim = r.eggLimitN;
+        if (!Double.isNaN(p.openingGMax)) {
+            r.eggOpeningN = m * 9.80665 * p.openingGMax;
+            String txt = String.format("Chute opening: up to %.0f g (%.0f g on average), so each %.0f g egg is pushed with %.0f N; "
+                    + "limit %.0f N.", p.openingGMax, p.openingGMean, m * 1000, r.eggOpeningN, lim);
+            r.checks.add(r.eggOpeningN <= lim ? new Check("go", txt)
+                    : new Check("caution", txt + " Open nearer apogee (delay) or pad the eggs so the load spreads."));
+        }
+        if (!Double.isNaN(p.landingSpeedMax)) {
+            double v = p.landingSpeedMax;
+            r.landingDropM = v * v / (2 * 9.80665);
+            r.eggLandingStopMm = 1000 * m * v * v / (2 * lim);
+            String base = String.format("Landing at up to %.1f m/s is like dropping the eggs %.1f m. Keeping each egg under %.0f N "
+                    + "takes at least %.0f mm of padding crush", v, r.landingDropM, lim, r.eggLandingStopMm);
+            if (Double.isNaN(r.paddingMm)) {
+                r.checks.add(new Check("info", base + "; enter your padding to check it."));
+            } else if (r.paddingMm >= r.eggLandingStopMm) {
+                r.checks.add(new Check("go", base + String.format("; you have %.0f mm.", r.paddingMm)));
+            } else {
+                r.checks.add(new Check("caution", base + String.format("; you have %.0f mm. More padding or a bigger chute.", r.paddingMm)));
+            }
+        }
     }
 }
