@@ -368,15 +368,16 @@ const D = {
 
 // ================================================================== persistence like bindPersistentText / Spinner / Check
 /** The rocket tabs start on (MOD3C-CAD). OLD_DEFAULT: what they started on before, moved over once per browser. */
-const OLD_DEFAULT = /(^|[/\\])(ARC_V2_template(_aero)?|CSWARCMOD1E)\.ork$/i;
+const OLD_DEFAULT = /(^|[/\\])(ARC_V2_template(_aero)?|CSWARCMOD1E|CSWARCMOD3C)\.ork$/i;
 function moveToDefaultRocket() {
   S.info.defaultRocket = S.info.defaultRocket || { id: 'MOD3C-CAD', path: 'OpenRocket/Designs/CSWARCMOD3C_CAD.ork' }; // info cached by an older version
   const d = S.info.defaultRocket;
-  if (store.get('default.rocket', null) === d.id) return;
+  const mark = d.id + ' 50 mm';
+  if (store.get('default.rocket', null) === mark) return;
   for (const k of ['engine2', 'engine3', 'engine4', 'flightlog']) if (OLD_DEFAULT.test(store.get(`f.${k}.orkFile`, null) || '')) store.set(`f.${k}.orkFile`, d.path);
   const ld = store.get('ld', {});
-  if (ld.rocket && (OLD_DEFAULT.test(ld.rocket) || ld.rocket === 'design:MOD1E')) { ld.rocket = 'design:' + d.id; ld.rocketLabel = d.id; store.set('ld', ld); }
-  store.set('default.rocket', d.id);
+  if (ld.rocket && (OLD_DEFAULT.test(ld.rocket) || ['design:MOD1E', 'design:MOD3C'].includes(ld.rocket))) { ld.rocket = 'design:' + d.id; ld.rocketLabel = d.id; store.set('ld', ld); }
+  store.set('default.rocket', mark);
 }
 const P = {
   /** A rocket file field: the saved file, or the default rocket. */
@@ -1469,7 +1470,7 @@ function builderTab() {
   B.remove = W.button('Remove Component', async () => { const ok = await D.confirm('Remove component', 'Remove the selected component and everything inside it?', ['No', 'Yes']); if (ok === 1) comp('remove', {}); });
   B.up = W.button('Move Up', () => comp('move', { dir: 'up' })); B.down = W.button('Move Down', () => comp('move', { dir: 'down' }));
   const newB = W.button('New Rocket', async () => { if (!await discardOk()) return; openRocket({ source: 'template' }); },
-    { tip: 'Starts from a copy of MOD3C-CAD, the default rocket (40 mm fins, printed masses from its CAD). The other designs are under Library' });
+    { tip: 'Starts from a copy of MOD3C-CAD, the default rocket (50 mm fins, F15-4, printed masses from its CAD). The other designs are under Library' });
   const openB = W.button('Open .ork...', async () => { if (!await discardOk()) return; const f = await chooseFile('Open', ['ork']); if (f) openRocket({ source: 'file', path: f }); });
   const saveB = W.button('Save', () => doSave()), saveAsB = W.button('Save As...', () => doSaveAs());
   const addB = W.button('Add Component ▾');

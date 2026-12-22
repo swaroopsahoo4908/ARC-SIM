@@ -351,7 +351,7 @@ Six team rockets ship inside the jar and open from *ARC designs* in any engine's
 | MOD3A | Boattail layout, team mass model | Estes F15-4 |
 | MOD3B | MOD3A with PLA Basic skins and the MOD2B internal mounts | AeroTech F42T-4 (59.4 g ballast, 20.0 in chute), F20W-4, F15-4 |
 | MOD3C | MOD3B light build: 0.84 mm ribbed skins, 273.8 g printed, 15 in chute, no ballast | Estes F15-4, F20W-4, F42T-4 |
-| MOD3C-CAD | The default rocket in every tab. MOD3C as printed: masses from the MOD3C CAD (234.9 g), 40 mm fins, no ballast. 0.19 to 0.38 cal off the rail, so add nose weight or taller fins before flying | Estes F15-4, F20W-4, F42T-4 |
+| MOD3C-CAD | The default rocket in every tab. MOD3C as printed: masses from the MOD3C CAD (241.6 g), 50 mm fins, no ballast; 770 ft and 1.03 cal off the rail on the F15-4 | Estes F15-4 (default), F20W-4, F42T-4 |
 
 The ballast and chute sizes in MOD2B and MOD3B were tuned in OpenRocket 24.12 for 800 ft on the F42T-4.
 

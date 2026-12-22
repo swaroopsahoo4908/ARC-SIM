@@ -96,7 +96,7 @@ class CadPartsTest {
         assertEquals(List.of("nose_cone", "upper", "mid", "lower_body", "motor_mount", "retainer_cap", "motor_spacer", "fin"),
                 parts.stream().map(p -> p.name).toList());
         // B-rep volumes (cm3) and print heights (mm) of the delivered STEP files.
-        double[] cm3 = {19.634, 40.957, 41.627, 38.214, 25.985, 4.367, 4.351, 7.831}, high = {100, 162.5, 209, 253, 118.75, 12.5, 32.5, 2.66};
+        double[] cm3 = {19.634, 40.957, 41.627, 38.214, 25.985, 4.367, 4.351, 9.590}, high = {100, 162.5, 209, 253, 118.75, 12.5, 32.5, 2.66};
         for (int i = 0; i < cm3.length; i++) {
             CadParts.Part p = parts.get(i);
             assertClosed(p.name, p.tris);

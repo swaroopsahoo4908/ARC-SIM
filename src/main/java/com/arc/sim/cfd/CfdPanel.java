@@ -239,7 +239,7 @@ public final class CfdPanel extends JPanel {
         JButton browse = new JButton("Browse...");
         browse.addActionListener(e -> chooseFile(orkField, "ork", "OpenRocket files (*.ork)", false));
         JButton template = new JButton(com.arc.sim.lib.DefaultRocket.ID);
-        template.setToolTipText("Use the default rocket, MOD3C with its CAD masses and 40 mm fins");
+        template.setToolTipText("Use the default rocket, MOD3C with its CAD masses, 50 mm fins and an F15-4");
         template.addActionListener(e -> {
             try {
                 orkField.setText(com.arc.sim.lib.Designs.extract(com.arc.sim.lib.DefaultRocket.design()).getPath());

@@ -90,7 +90,7 @@ public final class CadModel {
             Double.NaN, Double.NaN);
 
     /**
-     * MOD3C: 66 mm payload tube, boattail to a 40 mm tail, fins drawn at 40 mm span. The printed joints are not at the
+     * MOD3C: 66 mm payload tube, boattail to a 40 mm tail, fins drawn at 50 mm span. The printed joints are not at the
      * .ork section ends (the tail is one part with the boattail), so its parts keep their own names. Masses are PLA
      * Basic, 1.2406 g per cm3 of extruded volume; the fin mass is for one fin as drawn.
      */
@@ -99,9 +99,9 @@ public final class CadModel {
             new double[]{0, 0.033, 0.033, 0.020},
             new double[]{0.033, 0.033, 0.020, 0.020},
             new String[]{"nose cone", "payload tube", "boattail", "tail tube"},
-            0.130, 0.055, 0.055, 0.040, 0.00266,
+            0.130, 0.055, 0.055, 0.050, 0.00266,
             new String[]{"nose_cone", "upper", "mid", "lower_body", "motor_mount", "retainer_cap"},
-            List.of("lower_body", "motor_mount"), 205.48, 7.356);
+            List.of("lower_body", "motor_mount"), 205.48, 9.041);
 
     private static final java.util.Map<Spec, CadModel> LOADED = new java.util.HashMap<>();
 
@@ -176,7 +176,7 @@ public final class CadModel {
         return spec.foreEndDown.contains(part);
     }
 
-    /** "printed mass 234.9 g, PLA Basic" for this rocket: ARC V2 in the chosen filament, MOD3C (PLA Basic only) with its fins. */
+    /** "printed mass 241.6 g, PLA Basic" for this rocket: ARC V2 in the chosen filament, MOD3C (PLA Basic only) with its fins. */
     public String massNote(RocketGeometryExtractor.Geometry g) {
         if (Double.isNaN(spec.bodyMassG)) {
             return String.format("printed mass %.1f g, %s", PrintMaterial.current().printedMassG, PrintMaterial.current().label);

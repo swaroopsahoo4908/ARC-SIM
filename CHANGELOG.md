@@ -4,13 +4,13 @@
 
 ### Changed (default rocket)
 - Every tab now starts on *MOD3C-CAD* instead of ARC V2, in the window and in the browser: Rocket Builder and *New Rocket*, Full Factorial Sweep, Design Solver, Weather-Driven Design, Geometry Exporter, CFD, Live Launch, Atmosphere, Structural Loads, Dynamic Stability, flight logs and Launch Day. It is first in the *ARC designs* menus, and the *ARC V2* buttons are now *MOD3C-CAD*.
-- On the first start, tabs that still held a V2 template or CSWARCMOD1E move over; any other saved rocket stays, and so does a V2 file picked after that. The V2 templates are still at the bottom of the *ARC designs* menu.
+- On the first start, tabs that still held a V2 template, CSWARCMOD1E or the 60 mm CSWARCMOD3C move over; any other saved rocket stays, and so does a V2 file picked after that. The V2 templates are still at the bottom of the *ARC designs* menu.
 - The print material box shows only for V2, the one rocket with masses in both filaments. `DefaultRocket`, `DefaultRocketTest`.
 
 ### Added (MOD3C CAD)
 - The MOD3C printable CAD is in the app. A rocket with the MOD3C airframe now shows its real parts in the previews, *3D View*, *Structural Loads*, *Dynamic Stability* and the CFD surface view, and the Design Solver, Weather-Driven Design and Geometry Exporter write `nose_cone`, `upper`, `mid`, `lower_body`, `motor_mount`, `retainer_cap`, `motor_spacer` and `fin`, turned the way they print. ARC V2 works as before. The checkbox is now called *Team CAD model*.
 - The CAD fin is picked by tube size: a 40 mm tail (MOD3A, 3B, 3C) gets the MOD3C fin, whose tab clears the motor mount; a 66 mm body gets the V2 fin.
-- New bundled design *MOD3C-CAD*: MOD3C with the CAD's printed masses (234.9 g) and 40 mm fins. Its margin off the rail is 0.19 cal on the F15-4, so it needs nose weight (92 g on the F20W-4 gives 800 ft and 1.02 cal) or fins of 50 mm or more. The 60 mm *MOD3C* design is unchanged.
+- New bundled design *MOD3C-CAD*: MOD3C with the CAD's printed masses (241.6 g), 50 mm fins and the F15-4: 770 ft, 34.9 s, 1.03 cal off the rail, no ballast. The first version had 40 mm fins and 0.19 cal; an untouched copy of it in OpenRocket/Designs is replaced at start. The 60 mm *MOD3C* design is unchanged.
 
 ### Fixed (physics audit; docs/PHYSICS_AUDIT.md, checks 23-38)
 - Weather pressure. WeatherAPI reports sea-level pressure at every height, and it was flown as the pad's. It is now brought to the pad's height (window, browser, Launch Day, forecasts). At Lancaster that is 14 mbar, 1.4% in density, about 2 ft of apogee. A pressure you type is still the pad's own.

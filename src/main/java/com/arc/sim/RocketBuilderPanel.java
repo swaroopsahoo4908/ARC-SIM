@@ -59,7 +59,7 @@ public class RocketBuilderPanel extends JPanel {
 
         JPanel toolbar = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 4));
         JButton newButton = new JButton("New Rocket");
-        newButton.setToolTipText("Starts from a copy of MOD3C-CAD, the default rocket (40 mm fins, printed masses from its CAD). The other designs and the ARC V2 template are under Library and ARC designs");
+        newButton.setToolTipText("Starts from a copy of MOD3C-CAD, the default rocket (50 mm fins, F15-4, printed masses from its CAD). The other designs and the ARC V2 template are under Library and ARC designs");
         JButton openButton = new JButton("Open .ork...");
         JButton saveButton = new JButton("Save");
         JButton saveAsButton = new JButton("Save As...");

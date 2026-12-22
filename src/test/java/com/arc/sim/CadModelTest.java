@@ -153,7 +153,7 @@ class CadModelTest {
         RocketGeometryExtractor.Geometry b = geo(com.arc.sim.lib.Designs.extract(com.arc.sim.lib.Designs.byId("MOD3B")));
         assertNull(CadModel.match(b));
         assertTrue(CadModel.noMatchReason(b).contains("MOD3C"), CadModel.noMatchReason(b));
-        assertEquals("printed mass 234.9 g, PLA Basic", CadModel.mod3c().massNote(g));
+        assertEquals("printed mass 241.6 g, PLA Basic", CadModel.mod3c().massNote(g));
 
         CadModel.Flat f = CadModel.mod3c().build(g, true);
         assertTrue(signedVolumeMm3(f) > 0);
@@ -168,10 +168,10 @@ class CadModelTest {
         }
         assertEquals(0, minX, 0.1);
         assertEquals(667.5, maxX, 0.1);     // the retainer cap stands 14.5 mm past the 653 mm airframe
-        assertEquals(60, tip, 0.1);         // 20 mm tail radius + 40 mm span
+        assertEquals(70, tip, 0.1);         // 20 mm tail radius + 50 mm span
         // As drawn, the conformed fin is the CAD fin itself.
         CadModel.Flat one = CadModel.mod3c().singleFin(g.fins.get(0));
-        assertEquals(7831, signedVolumeMm3(one), 5);
+        assertEquals(9590, signedVolumeMm3(one), 5);
         // A 40 mm tail takes the MOD3C fin (its tab stops at the motor mount), a 66 mm tube the V2 fin.
         assertSame(CadModel.mod3c(), CadModel.forFin(b.fins.get(0)));
         assertSame(CadModel.get(), CadModel.forFin(geo(template).fins.get(0)));
