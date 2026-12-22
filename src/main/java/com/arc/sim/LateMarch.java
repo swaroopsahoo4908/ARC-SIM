@@ -17,10 +17,12 @@ import java.util.function.ToDoubleFunction;
  * The weather designs are tuned for: 2 pm in the last twelve days of March at the SPAAR field in Lancaster, just before
  * ARC's qualification deadline (4 April 2027).
  *
- * <p>It comes from ERA5 at 18:00 UTC (2 pm EDT) on 20 to 31 March, 2007 to 2026: 240 afternoons, of which the ones that
- * can be flown (dry, mean wind up to the safety code's 20 mph) count. {@link #typical} is their median. Gusts become a
- * turbulence intensity through ERA5's own gust formula, mean + 7.71 u*, with a wind sd of 2.29 u*: a gust is 3.37 sd
- * above the mean. The wind above 10 m follows the median late-March 2 pm forecast profile of 2021 to 2026.
+ * <p>The wind is what Lancaster Airport's station (KLNS, about 10 miles from the field) measured at 2 pm EDT on 20 to 31
+ * March, 2007 to 2026: 240 afternoons, of which the ones that can be flown (dry, mean wind up to the safety code's
+ * 20 mph) count. The ERA5 grid used at first ran 15 to 20% under the station and missed nearly every day over 20 mph.
+ * {@link #typical} is their median. A gust is taken as 2.5 sd above the mean, as elsewhere in the app; when the station
+ * reported none, the sd is the usual share of the mean, but no more than fits under its 10 kt reporting threshold.
+ * The wind above 10 m follows the median late-March 2 pm forecast profile of 2021 to 2026.
  *
  * <p>{@link #check} then flies a design on every one of those afternoons, which says how often it would score rather
  * than how it does on one tidy day.
@@ -30,7 +32,11 @@ public final class LateMarch {
     public static final String LABEL = "Late March, 2 pm, SPAAR Lancaster";
     /** NAR model rocket safety code: no launches in winds over 20 mph. */
     public static final double MAX_WIND_MS = 20 * 0.44704;
-    static final double GUST_SD = 7.71 / 2.29;
+    static final double GUST_SD = 2.5;
+    /** Median turbulence intensity on the afternoons with a reported gust. */
+    static final double USUAL_TURBULENCE = 0.21;
+    /** The station reports a gust when peaks and lulls are 10 kt apart, so without one the sd is under a fifth of that. */
+    static final double MAX_SD_NO_GUST_MS = 10 * 0.514444 / (2 * GUST_SD);
     /** Turbulence is capped here: on near-calm afternoons the ratio to the mean wind loses its meaning. */
     static final double MAX_TURBULENCE = 0.50;
 
@@ -38,9 +44,9 @@ public final class LateMarch {
     private static final double[] HEIGHT_M = {10, 80, 234, 452, 674, 896}, SPEED_RATIO = {1, 1.25, 1.35, 1.43, 1.50, 1.58},
             VEER_DEG = {0, 2, 2, 4, 5, 6};
 
-    public record Afternoon(String date, double tempC, double pressureMbar, double windMs, double gustMs, double fromDeg, double rainMm) {
+    public record Afternoon(String date, double tempC, double pressureMbar, double windMs, double gustMs, double fromDeg, boolean wet) {
         public boolean flyable() {
-            return rainMm <= 0 && windMs <= MAX_WIND_MS;
+            return !wet && windMs <= MAX_WIND_MS;
         }
 
         public double windSdMs() {
@@ -70,7 +76,9 @@ public final class LateMarch {
             for (String line; (line = r.readLine()) != null; ) {
                 if (line.isBlank() || !Character.isDigit(line.charAt(0))) continue;
                 String[] f = line.split(",");
-                l.add(new Afternoon(f[0], d(f[1]), d(f[2]), d(f[3]), d(f[4]), d(f[5]), d(f[6])));
+                double wind = d(f[3]);
+                double gust = f[4].isEmpty() ? wind + GUST_SD * Math.min(USUAL_TURBULENCE * wind, MAX_SD_NO_GUST_MS) : d(f[4]);
+                l.add(new Afternoon(f[0], d(f[1]), d(f[2]), wind, gust, d(f[5]), f[6].equals("1")));
             }
         } catch (IOException e) {
             throw new IllegalStateException("Could not read the late-March weather: " + e.getMessage(), e);
@@ -96,7 +104,7 @@ public final class LateMarch {
         }
         double dir = (Math.toDegrees(Math.atan2(x, y)) + 360) % 360;
         return new Afternoon("typical", round(median(f, Afternoon::tempC), 1), round(median(f, Afternoon::pressureMbar), 1),
-                round(median(f, Afternoon::windMs), 1), round(median(f, Afternoon::gustMs), 1), Math.round(dir / 5) * 5, 0);
+                round(median(f, Afternoon::windMs), 1), round(median(f, Afternoon::gustMs), 1), Math.round(dir / 5) * 5, false);
     }
 
     private static double round(double v, int digits) {
@@ -164,7 +172,7 @@ public final class LateMarch {
         public String text() {
             String margin = Double.isNaN(railMarginCal) ? "" : String.format(Locale.ROOT, " Static margin off the rail %.2f cal in calm air%s", railMarginCal,
                     railMarginCal < MIN_MARGIN_CAL - 0.02 ? ": under 1.0, so do not fly it without more nose weight or bigger fins." : ".");
-            return String.format(Locale.ROOT, "Over %d real late-March 2 pm afternoons at SPAAR (2007 to 2026): apogee %.0f ft (%.0f to %.0f on "
+            return String.format(Locale.ROOT, "Over %d real late-March 2 pm afternoons in Lancaster (2007 to 2026): apogee %.0f ft (%.0f to %.0f on "
                             + "the middle 80%%), time %.1f s (%.1f to %.1f), %.0f%% inside the time window, ARC score %.0f (90%% of days under %.0f).",
                     flights, apogeeP50M / ArcScore.FT, apogeeP10M / ArcScore.FT, apogeeP90M / ArcScore.FT, timeP50S, timeP10S, timeP90S,
                     100 * inWindow, scoreP50, scoreP90) + margin;

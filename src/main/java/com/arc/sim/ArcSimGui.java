@@ -666,8 +666,8 @@ public class ArcSimGui extends JFrame {
         return withPadding(panel);
     }
 
-    private static final String LATE_MARCH_HINT = "Late March solves for the median of 195 real afternoons (dry, wind up to 20 mph) at 2 pm, "
-            + "20 to 31 March 2007 to 2026, at the SPAAR field, then flies the design on every one of them and logs how often it scores.";
+    private static final String LATE_MARCH_HINT = "Late March solves for the median of 190 real afternoons (dry, wind up to 20 mph) at 2 pm, "
+            + "20 to 31 March 2007 to 2026, with the wind measured at Lancaster Airport, then flies the design on every one of them and logs how often it scores.";
 
     /** Late March at SPAAR (the default, first) or the tab's own conditions; {@code apply} gets true for late March, now and on each change. */
     private static JComboBox<String> conditionsBox(String key, String other, java.util.function.Consumer<Boolean> apply) {

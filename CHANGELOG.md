@@ -3,8 +3,8 @@
 ## Unreleased
 
 ### Added (late-March weather, NAR sites)
-- *Late March, 2 pm, SPAAR Lancaster* is the default weather in the Design Solver and Weather-Driven Design, in the window and the browser. It comes from ERA5 at 2 pm EDT on 20 to 31 March, 2007 to 2026: 195 of the 240 afternoons were flyable (dry, wind up to 20 mph). The typical one is 4.1 m/s gusting 9.8 from 280 degrees, 41% turbulence, 10.6 C and 1004.6 mbar at the pad, with wind above 10 m following the median forecast profile. Pick *Entered below* or *Live weather or forecast* for anything else.
-- With it, the solver flies each design on all 195 afternoons and solves again, aimed off, so the median real day hits the targets. The log and the result show apogee, time, share inside the window and ARC score over those days.
+- *Late March, 2 pm, SPAAR Lancaster* is the default weather in the Design Solver and Weather-Driven Design, in the window and the browser. The wind is what Lancaster Airport measured at 2 pm EDT on 20 to 31 March, 2007 to 2026: 190 of the 240 afternoons were flyable (dry, wind up to 20 mph). The typical one is 4.6 m/s (10 mph) gusting 7.7 from 285 degrees, 27% turbulence, 10.6 C and 1004.8 mbar at the pad, with wind above 10 m following the median forecast profile. The first version used the ERA5 grid, whose wind ran 15 to 20% under the station. Pick *Entered below* or *Live weather or forecast* for anything else.
+- With it, the solver flies each design on all 190 afternoons and solves again, aimed off, so the median real day hits the targets. The log and the result show apogee, time, share inside the window and ARC score over those days.
 - It also holds the fins to 1.0 cal or more off the rail. Before this, asking MOD3C-CAD on the F15-4 for 800 ft gave 39 mm fins, no static margin, and a crash on more than 1 real afternoon in 10.
 - Every club on NAR's club finder is a launch site: SPAAR first and the default, MDRA second, then 257 clubs by state. Their positions are the ones clubs list with NAR (to about 1 km), usually not the launch field.
 - Weather-Driven Design no longer fetches today's weather by itself unless *Live weather* is picked.

@@ -1238,7 +1238,7 @@ function conditionsBox(key, other, apply) {
   apply(box.march());
   return box;
 }
-const LATE_MARCH_HINT = 'Late March solves for the median of 195 real afternoons (dry, wind up to 20 mph) at 2 pm, 20 to 31 March 2007 to 2026, at the SPAAR field, then flies the design on every one of them and reports how often it scores.';
+const LATE_MARCH_HINT = 'Late March solves for the median of 190 real afternoons (dry, wind up to 20 mph) at 2 pm, 20 to 31 March 2007 to 2026, with the wind measured at Lancaster Airport, then flies the design on every one of them and reports how often it scores.';
 
 // ================================================================== Design Solver (buildDesignTab)
 function engine2Tab() {

@@ -38,16 +38,16 @@ class LateMarchTest {
     void typicalAfternoonIsTheMedianOfTheFlyableOnes() {
         assertEquals(240, LateMarch.all().size(), "20 years of 20 to 31 March");
         List<LateMarch.Afternoon> f = LateMarch.flyable();
-        assertEquals(195, f.size());
-        for (LateMarch.Afternoon a : f) assertTrue(a.rainMm() == 0 && a.windMs() <= 8.95 && a.turbulence() <= 0.5, a.toString());
+        assertEquals(190, f.size());
+        for (LateMarch.Afternoon a : f) assertTrue(!a.wet() && a.windMs() <= 8.95 && a.turbulence() <= 0.5, a.toString());
         LateMarch.Afternoon t = LateMarch.typical();
-        assertEquals(4.1, t.windMs(), 1e-9);
-        assertEquals(9.8, t.gustMs(), 1e-9);
+        assertEquals(4.6, t.windMs(), 1e-9);
+        assertEquals(7.7, t.gustMs(), 1e-9);
         assertEquals(10.6, t.tempC(), 1e-9);
-        assertEquals(1004.6, t.pressureMbar(), 1e-9);
-        assertEquals(280, t.fromDeg(), 1e-9);
-        assertEquals(4.1, LateMarch.profile().surfaceSpeed(), 1e-9);
-        assertTrue(LateMarch.profile().at(250)[0] > 5.4 && LateMarch.profile().at(250)[0] < 5.7);
+        assertEquals(1004.8, t.pressureMbar(), 1e-9);
+        assertEquals(285, t.fromDeg(), 1e-9);
+        assertEquals(4.6, LateMarch.profile().surfaceSpeed(), 1e-9);
+        assertTrue(LateMarch.profile().at(250)[0] > 6.1 && LateMarch.profile().at(250)[0] < 6.4);
     }
 
     @Test
@@ -63,7 +63,7 @@ class LateMarchTest {
         DesignSolver.Result res = DesignSolver.run(r, ork, 243.84, 37.5, 39.5, LaunchSite.DEFAULT, 0, 0, 0, 0, 15, 1013,
                 null, b, dir, ProgressListener.NONE);
         assertNotNull(res.lateMarch);
-        assertEquals(195, res.lateMarch.flights + res.lateMarch.failed);
+        assertEquals(190, res.lateMarch.flights + res.lateMarch.failed);
         assertTrue(res.finHeightM >= 0.047, "fins " + res.finHeightM);
         assertTrue(res.lateMarch.railMarginCal >= 0.98, "margin " + res.lateMarch.railMarginCal);
         assertTrue(res.lateMarch.apogeeP10M > 150, "no crashes: " + res.lateMarch.text());

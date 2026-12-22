@@ -68,7 +68,7 @@
       "layout": "As MOD3C with 50 mm fin span; 653 mm. The app shows and exports the real printable parts",
       "massModel": "PLA Basic from the MOD3C CAD (241.6 g printed); no ballast; add 5.4 g for the spacer with 83 mm motors",
       "motors": "Estes F15-4 (default), F20W-4, AeroTech F42T-4",
-      "summary": "The default rocket, with an 18 in chute. Over 195 real late-March 2 pm afternoons at SPAAR the F15-4 has a median of 757 ft and 39.2 s with no ballast. The F20W-4 with 80 g in the nose and the spacer has 807 ft and 37.7 s, and scores better: median 17 against 44."
+      "summary": "The default rocket, with an 18 in chute. Over 190 real late-March 2 pm afternoons in Lancaster the F15-4 has a median of 736 ft and 38.6 s with no ballast, and loses about 60 ft for every 5 mph of wind past 10. The F20W-4 with 75 to 80 g in the nose and the spacer has about 802 ft and 37.5 s, and scores better: median 23 against 65."
     }
   ]
 }
