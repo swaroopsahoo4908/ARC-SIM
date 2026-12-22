@@ -69,9 +69,9 @@ public class ArcSimGui extends JFrame {
         redirectSystemStreamsToLog();
 
         JTabbedPane tabs = new JTabbedPane();
-        tabs.addTab("Engine 1: Full Factorial Sweep", buildFullSweepTab());
-        tabs.addTab("Engine 2: Design Solver", buildDesignTab());
-        tabs.addTab("Engine 3: Weather-Driven Design", buildWeatherTab());
+        tabs.addTab("Full Factorial Sweep", buildFullSweepTab());
+        tabs.addTab("Design Solver", buildDesignTab());
+        tabs.addTab("Weather-Driven Design", buildWeatherTab());
         tabs.addTab("Geometry Exporter", buildGeometryExportTab());
         builderPanel = new RocketBuilderPanel();
         tabs.addTab("Rocket Builder", builderPanel);
@@ -361,7 +361,7 @@ public class ArcSimGui extends JFrame {
 
             leaderboardPanel.clear();
             long finalResumeFrom = resumeFrom;
-            runJob("Engine 1: Full Factorial Sweep", listener -> {
+            runJob("Full Factorial Sweep", listener -> {
                 GridAxis.SweepConfig cfg = buildSweepConfig(configFile, axes, siteSelector.getSelectedSites());
                 File runOrk = prepareRocket(rocketOptions, ork);
                 File out = FullFactorialSweep.run(runOrk, cfg, finalResumeFrom, outDir, force, listener, leaderboardPanel::update);
@@ -385,7 +385,7 @@ public class ArcSimGui extends JFrame {
 
         reportButton.addActionListener(e -> {
             if (lastOutputFile[0] == null) return;
-            runJob("Engine 1: Generate PDF Report", listener -> {
+            runJob("Full Factorial Sweep: Generate PDF Report", listener -> {
                 File parquet = lastOutputFile[0];
                 File reportPdf = new File(parquet.getParentFile(), OutputNaming.baseName(parquet) + "_report.pdf");
                 ReportGenerator.generateFullFactorialReport(parquet, reportPdf);
@@ -453,7 +453,7 @@ public class ArcSimGui extends JFrame {
         props.setProperty("maxCombosSafety", props.getProperty("maxCombosSafety", "50000000"));
         props.setProperty("threads", props.getProperty("threads", String.valueOf(Runtime.getRuntime().availableProcessors())));
         try (java.io.FileOutputStream out = new java.io.FileOutputStream(configFile)) {
-            props.store(out, "Full-factorial sweep grid for FullFactorialSweep (Engine 1).");
+            props.store(out, "Full-factorial sweep grid for the Full Factorial Sweep.");
         }
     }
 
@@ -605,7 +605,7 @@ public class ArcSimGui extends JFrame {
             File outDir = resolveOutDir(outDirField, ork, OutputNaming.OPENROCKET_SOLVES_FOLDER);
 
             leaderboardPanel.clear();
-            runJob("Engine 2: Design Solver", listener -> {
+            runJob("Design Solver", listener -> {
                 File runOrk = prepareRocket(rocketOptions, ork, selection.parachute);
                 // The inspected rocket has the options applied in memory; reuse it only when it's exactly the file.
                 boolean reuse = runOrk.equals(ork) && inspectedPlain[0];
@@ -978,13 +978,13 @@ public class ArcSimGui extends JFrame {
         boundsForm.addRow("", bigRocketButton);
         boundsForm.addRow("", hintLabel("The local-conditions sweep re-uses the ALREADY-SOLVED design (fixed ballast/" +
                 "fin height/hole radius) across a narrow, realistic day-of envelope centered on the pulled weather -- " +
-                "not Engine 1's wide worst-case envelope. Margin fin sets always re-solve fin height only at +/-0.5 " +
+                "not Full Factorial Sweep's wide worst-case envelope. Margin fin sets always re-solve fin height only at +/-0.5 " +
                 "and +/-1.0 wind-speed std deviations around the pulled average, holding ballast and hole radius fixed."));
 
         JTextField outDirField = new JTextField();
         bindPersistentText("engine4.outDir", outDirField);
         FormBuilder outputForm = new FormBuilder();
-        outputForm.addDirRow("Output folder (blank = \"" + OutputNaming.ENGINE_3_FOLDER + "\" next to the rocket file):", outDirField);
+        outputForm.addDirRow("Output folder (blank = \"" + OutputNaming.WEATHER_DESIGN_FOLDER + "\" next to the rocket file):", outDirField);
         outputForm.addRow("CAD export mesh:", new MeshSourceCheckBox("Use ARC V2 CAD model for the main design and margin fin sets (unchecked = generated mesh)"));
         outputForm.addRow("", hintLabel("Each run gets its own new subfolder (&lt;rocketName&gt;_weatherdesign_&lt;timestamp&gt;/) " +
                 "inside the output folder above -- the solved .ork, both CAD exports, the local sweep .xlsx, and all " +
@@ -1046,7 +1046,7 @@ public class ArcSimGui extends JFrame {
 
             SimRunner runner = inspectedRunner[0];
             File ork = new File(orkField.getText().trim());
-            File outDir = resolveOutDir(outDirField, ork, OutputNaming.ENGINE_3_FOLDER);
+            File outDir = resolveOutDir(outDirField, ork, OutputNaming.WEATHER_DESIGN_FOLDER);
             int sweepSamples = (Integer) localSweepSamples.getValue();
 
             WeatherClient.Reading base = weatherClient.cachedReading();
@@ -1060,7 +1060,7 @@ public class ArcSimGui extends JFrame {
             mainLeaderboard.clear();
             localLeaderboard.clear();
             engine4EtaLabel.setText("Starting...");
-            runJob("Engine 3: Weather-Driven Design", listener -> {
+            runJob("Weather-Driven Design", listener -> {
                 ProgressListener combined = (processed, total, etaSeconds) -> {
                     listener.onProgress(processed, total, etaSeconds);
                     SwingUtilities.invokeLater(() -> {
@@ -1099,7 +1099,7 @@ public class ArcSimGui extends JFrame {
 
         reportButton.addActionListener(e -> {
             if (lastResult[0] == null) return;
-            runJob("Engine 3: Generate PDF Report", listener -> {
+            runJob("Weather-Driven Design: Generate PDF Report", listener -> {
                 File runDir = lastResult[0].runDir != null ? lastResult[0].runDir : AppConfig.appDir();
                 File reportPdf = new File(runDir, "weather_design_report.pdf");
                 ReportGenerator.generateWeatherDesignReport(lastResult[0], lastWeather[0],
@@ -1126,7 +1126,7 @@ public class ArcSimGui extends JFrame {
     }
 
     /**
-     * Inspect Rocket for Engines 2 and 3: loads the rocket, applies the tab's rocket options in memory (the file isn't
+     * Inspect Rocket for the Design Solver and Weather-Driven Design: loads the rocket, applies the tab's rocket options in memory (the file isn't
      * touched) so the components listed are the ones that will fly, fills the combos and the "Flies with" line. When
      * re-inspecting after an option changed ({@code quiet}), the picks are kept by component id, which the options
      * don't change.
@@ -1176,9 +1176,9 @@ public class ArcSimGui extends JFrame {
                     engine == 2 ? " Defaults pre-selected -- override any of them below if the guess is wrong." : ""));
             if (!o.isEmpty()) appendLog("  With the rocket options (" + o.describe() + "). " + line + "\n");
             if (fins.isEmpty()) {
-                appendLog(engine == 2 ? "WARNING: no trapezoidal fin sets found -- Engine 2 needs one to drive fin height/sweep. "
+                appendLog(engine == 2 ? "WARNING: no trapezoidal fin sets found -- Design Solver needs one to drive fin height/sweep. "
                         + "If your fins are a different shape (freeform/elliptical), this engine can't solve fin geometry for this rocket.\n"
-                        : "WARNING: no trapezoidal fin sets found -- Engine 3 needs one, same as Engine 2.\n");
+                        : "WARNING: no trapezoidal fin sets found -- Weather-Driven Design needs one, same as Design Solver.\n");
             }
         }
         return runner;
@@ -2297,7 +2297,7 @@ public class ArcSimGui extends JFrame {
         gc.gridwidth = 1;
         row++;
 
-        JLabel hint = new JLabel("<html><font color=gray>Used by Engine 3 (live weather) and " +
+        JLabel hint = new JLabel("<html><font color=gray>Used by Weather-Driven Design (live weather) and " +
                 "\"Use Current Location\". Get a free key at weatherapi.com &mdash; you can skip " +
                 "this and set it later via File &gt; Preferences.</font></html>");
         gc.gridx = 0; gc.gridy = ++row; gc.gridwidth = 2;

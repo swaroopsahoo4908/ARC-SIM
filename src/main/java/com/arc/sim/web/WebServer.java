@@ -394,7 +394,7 @@ public final class WebServer {
         }
     }
 
-    static final String ENGINE1_APP_ONLY = "Engine 1 (the full-factorial sweep) runs in the Arc-Sim app only, not on the website.";
+    static final String ENGINE1_APP_ONLY = "The Full Factorial Sweep runs in the Arc-Sim app only, not on the website.";
 
     private void handle(HttpExchange ex) throws IOException {
         Req r = new Req(ex);
@@ -916,7 +916,7 @@ public final class WebServer {
                 "cpu", cpuText(), "atOnce", Jobs.atOnce(), "maxAtOnce", Jobs.maxAtOnce(),
                 "printMaterial", PrintMaterial.current().name(), "printMaterials", printMaterials(),
                 "folders", Json.map("fullFactorial", OutputNaming.FULL_FACTORIAL_FOLDER, "solves", OutputNaming.OPENROCKET_SOLVES_FOLDER,
-                        "engine3", OutputNaming.ENGINE_3_FOLDER, "cad", OutputNaming.CAD_FILES_FOLDER));
+                        "engine3", OutputNaming.WEATHER_DESIGN_FOLDER, "cad", OutputNaming.CAD_FILES_FOLDER));
     }
 
     private static List<Object> printMaterials() {
@@ -1771,7 +1771,7 @@ public final class WebServer {
         Map<String, Object> spec = new LinkedHashMap<>(b);
         spec.putIfAbsent("useCad", MeshSource.useCad());
         EngineRuns.Ctx here = here();
-        return Jobs.start("Engine 2: Design Solver", "design", l -> {
+        return Jobs.start("Design Solver", "design", l -> {
             System.out.print(log);
             return EngineRuns.design(ork, spec, out, l, here);
         });
@@ -1791,11 +1791,11 @@ public final class WebServer {
     private Object startWeather(Map<String, Object> b) throws Exception {
         StringBuilder log = new StringBuilder();
         File ork = jobRocket(b, log);
-        File out = outDir(b, ork, OutputNaming.ENGINE_3_FOLDER);
+        File out = outDir(b, ork, OutputNaming.WEATHER_DESIGN_FOLDER);
         Map<String, Object> spec = new LinkedHashMap<>(b);
         spec.putIfAbsent("useCad", MeshSource.useCad());
         EngineRuns.Ctx here = here();
-        return Jobs.start("Engine 3: Weather-Driven Design", "weather", l -> {
+        return Jobs.start("Weather-Driven Design", "weather", l -> {
             System.out.print(log);
             EngineRuns.Weather w = EngineRuns.weather(ork, spec, out, l, here, false);
             if (w == null) return null;
@@ -2221,7 +2221,7 @@ public final class WebServer {
     private Object startReport(Map<String, Object> b) throws Exception {
         Object[] run = lastWeatherRuns.get(Json.str(b, "runKey", ""));
         if (run == null) throw new HttpError(404, "Run that weather design again; its result is no longer in memory.");
-        return Jobs.start("Engine 3: Generate PDF Report", "report", l -> {
+        return Jobs.start("Weather-Driven Design: Generate PDF Report", "report", l -> {
             WeatherDrivenDesign.Result res = (WeatherDrivenDesign.Result) run[0];
             File pdf = new File(res.runDir != null ? res.runDir : appDir, "weather_design_report.pdf");
             return Json.map("pdf", rel(ReportGenerator.generateWeatherDesignReport(res, (WeatherClient.Reading) run[1],

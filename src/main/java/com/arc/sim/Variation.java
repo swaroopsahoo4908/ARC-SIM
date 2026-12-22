@@ -13,7 +13,7 @@ import java.util.Random;
 
 /**
  * How one flight's rocket differs from the nominal one: the things that change from one real launch to the next
- * besides the weather. Engine 3's local sweep draws one per sample ({@link #draw}); {@code null} flies the rocket as
+ * besides the weather. Weather-Driven Design's local sweep draws one per sample ({@link #draw}); {@code null} flies the rocket as
  * designed.
  *
  * <p>Default spreads (one standard deviation, each can be set per run):

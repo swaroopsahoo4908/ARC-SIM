@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Hosting: every visitor signs in with a user ID and gets their own folder, jobs and log; the host can kick or block
- * them and reorder their jobs; the multi-hour runs (Live Launch) stay off shared links and Engine 1 is off the website.
+ * them and reorder their jobs; the multi-hour runs (Live Launch) stay off shared links and Full Factorial Sweep is off the website.
  */
 class WebUsersTest {
 
@@ -165,14 +165,14 @@ class WebUsersTest {
 
     @Test
     void multiHourRunsStayOffSharedLinks() throws Exception {
-        assertEquals(403, as("bob", "POST", "api/jobs/sweep", "{}").statusCode(), "Engine 1");
-        assertEquals(403, as("bob", "POST", "api/jobs/preview", "{}").statusCode(), "Engine 1 size preview");
+        assertEquals(403, as("bob", "POST", "api/jobs/sweep", "{}").statusCode(), "Full Factorial Sweep");
+        assertEquals(403, as("bob", "POST", "api/jobs/preview", "{}").statusCode(), "Full Factorial Sweep size preview");
         assertEquals(403, as("bob", "GET", "api/gridconfig", null).statusCode());
         assertEquals(403, as("bob", "GET", "api/view/bob-launch.png?kind=launch", null).statusCode(), "Live Launch");
         assertNotNull(WebServer.heavyWork("CFD finite volume (rocket)"));
         assertNotNull(WebServer.heavyWork("Live launch: ARC V2"));
         assertNull(WebServer.heavyWork("CFD fast analysis"));
-        // Engine 1 is off the website for the host too: it stays in the Arc-Sim app.
+        // Full Factorial Sweep is off the website for the host too: it stays in the Arc-Sim app.
         HttpResponse<String> local = http.send(HttpRequest.newBuilder(URI.create(base + "api/gridconfig")).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
         assertEquals(403, local.statusCode(), local.body());

@@ -14,7 +14,7 @@ package com.arc.sim;
  *   (the full criterion, two windows within 0.02%, can be fooled that way).</li>
  * </ul>
  * Runs in the window keep the full criterion and a free-stream start, so they give the same numbers as before.
- * Engines 2 and 3 are unchanged: stopping their solvers at build resolution (0.05 mm, 0.1 g, 0.01 in) was tried on
+ * The Design Solver and Weather-Driven Design are unchanged: stopping their solvers at build resolution (0.05 mm, 0.1 g, 0.01 in) was tried on
  * MOD3C, saved about 5% and landed on the same design, so it was left out.
  */
 public final class Resolution {

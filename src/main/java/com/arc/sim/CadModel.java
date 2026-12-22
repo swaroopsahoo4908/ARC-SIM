@@ -15,7 +15,7 @@ import java.util.zip.GZIPInputStream;
  * Parts are stored as gzip-compressed indexed triangle meshes (see src/main/resources/cad) already placed in the
  * rocket frame used by {@link MeshExporter}: x runs from the nose tip aft, y and z are radial, units millimetres.
  * The fin is stored once in a fin-local frame (axial, radial, thickness) and is re-conformed to whatever fin
- * planform and thickness the loaded rocket has, so Engines 2 and 3 can resize fins and still get a matching CAD mesh.
+ * planform and thickness the loaded rocket has, so the Design Solver and Weather-Driven Design can resize fins and still get a matching CAD mesh.
  */
 public final class CadModel {
 

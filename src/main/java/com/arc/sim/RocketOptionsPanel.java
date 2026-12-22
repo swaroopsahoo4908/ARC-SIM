@@ -215,7 +215,7 @@ public class RocketOptionsPanel extends JPanel {
     // ----------------------------------------------------------------------------------------------------------------
 
     /**
-     * Engines 2 and 3 choose components on the loaded rocket. After {@link RocketOptions#prepare} writes a modified
+     * The Design Solver and Weather-Driven Design choose components on the loaded rocket. After {@link RocketOptions#prepare} writes a modified
      * copy, this finds the same components (by OpenRocket component id) in the copy's rocket.
      */
     public static DesignSolver.ComponentSelection remap(DesignSolver.ComponentSelection sel, Rocket target) {

@@ -46,10 +46,10 @@ public class DesignSolver {
         public double minHoleRadiusM = 0.0;
         public double maxHoleRadiusM = MAX_HOLE_RADIUS_IN * IN_TO_M;
         public int maxOuterIters = DEFAULT_MAX_OUTER_ITERS;
-        /** Engine 3's local sweep varies motor impulse, dry mass and CG, parachute Cd and rod tilt too ({@link Variation}). */
+        /** Weather-Driven Design's local sweep varies motor impulse, dry mass and CG, parachute Cd and rod tilt too ({@link Variation}). */
         public boolean varyBuild = true;
         /**
-         * A re-solve (Engine 3's auto-widen) continues from the previous best: the parachute's diameter before any hole
+         * A re-solve (Weather-Driven Design's auto-widen) continues from the previous best: the parachute's diameter before any hole
          * was cut, and the hole radius to start from. NaN = take the parachute as it is and start without a hole.
          */
         public double chuteBaseDiameterM = Double.NaN, startHoleRadiusM = Double.NaN;
@@ -96,7 +96,7 @@ public class DesignSolver {
     }
 
     /**
-     * Engine 2's CAD output: every part of the solved design as its own STL and OBJ, in
+     * Design Solver's CAD output: every part of the solved design as its own STL and OBJ, in
      * {@code <solved .ork name>_parts/} next to the solved .ork. Fins are exported as one fin per fin set.
      */
     public static File exportParts(Result result, SimRunner runner, boolean useCad) {

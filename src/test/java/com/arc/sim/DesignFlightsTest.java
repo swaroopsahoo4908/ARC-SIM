@@ -10,7 +10,7 @@ import java.io.PrintStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Engine 3's solver must land on the same design, by the same path, whether it flies on one thread or several. */
+/** Weather-Driven Design's solver must land on the same design, by the same path, whether it flies on one thread or several. */
 class DesignFlightsTest {
 
     @TempDir

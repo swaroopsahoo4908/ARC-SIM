@@ -134,7 +134,7 @@ class CadModelTest {
     void finsConformToTheLoadedFinSet() throws Exception {
         RocketGeometryExtractor.Geometry g = geo(template);
         RocketGeometryExtractor.FinShape f = g.fins.get(0);
-        f.height = 0.100;   // taller fins, as Engine 3 might solve for
+        f.height = 0.100;   // taller fins, as Weather-Driven Design might solve for
         CadModel.Flat fins = CadModel.get().buildFins(List.of(f));
         double maxR = 0;
         for (int i = 0; i < fins.xyz.length; i += 9)

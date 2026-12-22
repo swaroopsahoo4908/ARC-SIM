@@ -115,7 +115,7 @@ public class WeatherDrivenDesign {
         result.effectiveBounds = bounds;
         result.mainSolveWidenAttempts = mainWidenAttempts;
         if (mainSolve == null) {
-            System.out.println("Main solve was cancelled before any pass completed -- stopping Engine 3 here.");
+            System.out.println("Main solve was cancelled before any pass completed -- stopping Weather-Driven Design here.");
             return result;
         }
 

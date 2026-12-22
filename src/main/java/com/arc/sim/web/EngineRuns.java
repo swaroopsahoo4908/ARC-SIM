@@ -25,7 +25,7 @@ public final class EngineRuns {
         String rel(File f);
     }
 
-    // ------------------------------------------------------------------ Engine 2
+    // ------------------------------------------------------------------ Design Solver
 
     public static Map<String, Object> design(File ork, Map<String, Object> b, File out, ProgressListener l, Ctx c) throws Exception {
         Map<String, Object> env = Json.obj(b.get("env"));
@@ -45,7 +45,7 @@ public final class EngineRuns {
         return j;
     }
 
-    // ------------------------------------------------------------------ Engine 3
+    // ------------------------------------------------------------------ Weather-Driven Design
 
     public static final class Weather {
         public Map<String, Object> json;

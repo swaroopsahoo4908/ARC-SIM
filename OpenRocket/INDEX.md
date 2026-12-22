@@ -23,26 +23,26 @@ so nothing here ever gets clobbered by a later run.
 
 | Subfolder | Written by | Contents |
 |---|---|---|
-| `Full Factorial/` | Engine 1 (Full Factorial Sweep) | `<rocket>_fullfactorial_<timestamp>.parquet` + companion `_summary.csv` |
-| `OpenRocket Solves/` | Engine 2 (Design Solver), run standalone | `<rocket>_solved_<timestamp>.ork` |
+| `Full Factorial/` | Full Factorial Sweep | `<rocket>_fullfactorial_<timestamp>.parquet` + companion `_summary.csv` |
+| `OpenRocket Solves/` | Design Solver, run standalone | `<rocket>_solved_<timestamp>.ork` |
 | `CAD Files/` | Geometry Exporter | One `<rocket>_geometry_<timestamp>/` folder per run, each with `.stl` + `.obj` |
-| `Engine 3/` | Engine 3 (Weather-Driven Design) | One `<rocket>_weatherdesign_<timestamp>/` folder per run, each with its own solved `.ork`, main CAD `.stl`/`.obj`, a local-conditions `.xlsx`, and 4 margin fin-set `.stl`/`.obj` pairs |
+| `Weather-Driven Design/` | Weather-Driven Design | One `<rocket>_weatherdesign_<timestamp>/` folder per run, each with its own solved `.ork`, main CAD `.stl`/`.obj`, a local-conditions `.xlsx`, and 4 margin fin-set `.stl`/`.obj` pairs |
 | `Rocket Builder/` | Rocket Builder | New from-scratch `.ork` designs, saved wherever/whenever you choose to "Save As" -- filenames aren't auto-timestamped since it's an editor, not a batch tool, so name them yourself (this folder is just the default starting point the first time you save a never-before-saved rocket in a session). |
 
-Note: a Design Solver run launched directly from Engine 2's tab lands in `OpenRocket Solves/`; a
-solve run as *step 1* of an Engine 3 pipeline instead lands inside that run's own
-`Engine 3/<rocket>_weatherdesign_<timestamp>/` folder alongside the rest of that pipeline's output
+Note: a Design Solver run launched directly from the Design Solver tab lands in `OpenRocket Solves/`; a
+solve run as *step 1* of a Weather-Driven Design pipeline instead lands inside that run's own
+`Weather-Driven Design/<rocket>_weatherdesign_<timestamp>/` folder alongside the rest of that pipeline's output
 — check both if you're hunting for a particular solved design.
 
 ### Latest standalone solve (`OpenRocket Solves/`)
 
-`CSWARCMOD1E_solved_20260720_220917.ork` is the most recent standalone Engine 2 run. Files with the
+`CSWARCMOD1E_solved_20260720_220917.ork` is the most recent standalone Design Solver run. Files with the
 `_solved_YYYYMMDD_HHMMSS` suffix are timestamped solver outputs; sort by timestamp for the current
 best.
 
-### Latest Engine 3 pipeline run
+### Latest Weather-Driven Design pipeline run
 
-`Engine 3/CSWARCMOD1E_weatherdesign_20260727_131209/` is the most recent end-to-end weather-driven
+`Weather-Driven Design/CSWARCMOD1E_weatherdesign_20260727_131209/` is the most recent end-to-end weather-driven
 run, with its own solved `.ork`, CAD, local-conditions sweep, and margin fin sets.
 
 > Always open the latest solved `.ork` in OpenRocket 23.09+ to verify the stability margin

@@ -14,7 +14,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Per-part CAD export used by Engines 2 and 3 and the Geometry Exporter. */
+/** Per-part CAD export used by the Design Solver, Weather-Driven Design and the Geometry Exporter. */
 class CadPartsTest {
 
     private static RocketGeometryExtractor.Geometry geo(File ork) throws Exception {

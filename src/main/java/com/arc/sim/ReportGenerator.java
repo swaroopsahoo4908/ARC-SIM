@@ -75,7 +75,7 @@ public class ReportGenerator {
         w.blank();
 
         w.heading("Notes");
-        w.body("This report reflects the .parquet/.csv output at generation time -- re-run Engine 1 and");
+        w.body("This report reflects the .parquet/.csv output at generation time -- re-run Full Factorial Sweep and");
         w.body("regenerate this report if the grid, rocket, or targets change.");
         w.body("Always verify the stability margin (1-2 calibers) of any promising design in OpenRocket");
         w.body("directly before committing to it -- this sweep only reports apogee/flight-time, not stability.");

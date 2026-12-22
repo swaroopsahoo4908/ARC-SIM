@@ -210,9 +210,9 @@ Ranges for root chord, tip chord, span and sweep (plus 3 or 4 fins) generate eve
 
 ## ARC score and its +/-
 
-Every leaderboard has an *ARC score* column: |apogee - target| in feet plus 4 points per second the flight time falls outside the window, lower is better (2027: 800 ft, 37-40 s, so 812 ft and 41.5 s score 12 + 6 = 18). Engine 1 scores against its target +/- tolerance, Engines 2 and 3 against their apogee target and time window.
+Every leaderboard has an *ARC score* column: |apogee - target| in feet plus 4 points per second the flight time falls outside the window, lower is better (2027: 800 ft, 37-40 s, so 812 ft and 41.5 s score 12 + 6 = 18). Full Factorial Sweep scores against its target +/- tolerance, the Design Solver and Weather-Driven Design against their apogee target and time window.
 
-When a run ends, the top 5 rows are flown again 12 times each, with other gust draws and the average wind scaled by a normal factor (sd 10%, clipped at 2 sd), and the cell turns into mean +/- one standard deviation, e.g. `6.8 +/- 4.1`. Before that it shows the row's own single-flight score. Engine 2's result box reports the best design's +/-, and Engine 3 prints the score spread across all its weather samples. The +/- is weather only: build-to-build variation (motor impulse, real mass) adds on top. Cancelling skips the re-flights.
+When a run ends, the top 5 rows are flown again 12 times each, with other gust draws and the average wind scaled by a normal factor (sd 10%, clipped at 2 sd), and the cell turns into mean +/- one standard deviation, e.g. `6.8 +/- 4.1`. Before that it shows the row's own single-flight score. Design Solver's result box reports the best design's +/-, and Weather-Driven Design prints the score spread across all its weather samples. The +/- is weather only: build-to-build variation (motor impulse, real mass) adds on top. Cancelling skips the re-flights.
 
 ## Launch Day (phone)
 
@@ -232,7 +232,7 @@ OpenRocket's drag and a parachute's catalogue Cd are both estimates; a printed a
 2. Enter that day's site and weather.
 3. Pick the log (*Browse...* lists your files, and *Upload from this computer...* takes a CSV or text file). The delimiter, header, columns and units are read from the file: time in s, ms or µs; altitude in ft or m; or pressure in Pa, mbar, kPa, inHg or psi when there is no altitude column (converted with the ISA barometric formula from the pad pressure). Pre-launch samples are found and dropped, the pad becomes zero, and the log's apogee, descent rate (least-squares slope between 60% and 10% of apogee height), flight time and top speed are shown. When the altitude column doesn't name its unit, the fit reads it as whichever of feet or metres lands closer to the simulation and says so. Every guess can be changed in the column and unit boxes.
 4. *Fit Drag + Parachute*. The drag factor scales OpenRocket's drag coefficient through boost and coast (a simulation listener on the aerodynamic forces) and is found by regula falsi on ln(apogee) against ln(factor) over three fixed gust draws. The parachute factor scales every parachute's Cd and is fitted to the descent rate, which goes as 1/sqrt(Cd). The chart overlays the log, the simulation as drawn and calibrated; the table compares apogee, descent rate, flight time, RMS altitude error and the flight's ARC score.
-5. *Save to Notebook*. With *Use it for this rocket* ticked, the factors are saved as `<rocket>.flightcal.json` beside the .ork, and from then on every engine and Launch Day fly that rocket calibrated (their output says so). Rocket-option copies and Engine 2's solved designs carry the file along. A web user's fit of a shared ARC design goes into their own `Flight Logs/` folder with a copy of the design. *Remove Calibration* deletes the file; Launch Day also has a tick box to fly as drawn. The CFD tab always uses OpenRocket's own drag, since checking it is the point.
+5. *Save to Notebook*. With *Use it for this rocket* ticked, the factors are saved as `<rocket>.flightcal.json` beside the .ork, and from then on every engine and Launch Day fly that rocket calibrated (their output says so). Rocket-option copies and Design Solver's solved designs carry the file along. A web user's fit of a shared ARC design goes into their own `Flight Logs/` folder with a copy of the design. *Remove Calibration* deletes the file; Launch Day also has a tick box to fly as drawn. The CFD tab always uses OpenRocket's own drag, since checking it is the point.
 
 The drag factor's +/- is printed for a 1% altimeter error. Apogee is not very sensitive to drag on these rockets (on MOD3B, +30% drag costs about 5% of apogee), so a 1% altitude error moves the factor about 5%. Fitting two or three flights and comparing their factors in the notebook is the honest way to read it. If the fit hits its limits (drag x0.4 to x3, parachute x0.25 to x4) the mismatch is almost surely something else: the mass, the motor, the delay, the wind, or the log's units.
 
@@ -310,7 +310,7 @@ Rocket previews in browser mode are drawn by the browser with WebGL. The server 
 
 ## CAD parts
 
-Engines 2 and 3 and the Geometry Exporter (*Each part separately*, on by default), in the window and in browser mode, write every part of the rocket to its own file:
+The Design Solver, Weather-Driven Design and the Geometry Exporter (*Each part separately*, on by default), in the window and in browser mode, write every part of the rocket to its own file:
 
 - With the ARC V2 CAD model ticked and the V2 airframe loaded: `nose_cone`, `upper_tube`, `transition`, `lower_tube`, `motor_mount`, `retainer_cap` and `fin`, from the Onshape export.
 - Any other rocket: one closed solid per body section of the .ork (`01_nose_cone`, `02_body_tube`, ...; outer surface and end caps, no wall thickness), plus the fin. The fin is still the V2 airfoil fin when the CAD model is ticked, since it conforms to any planform, and a flat plate when it isn't.
@@ -318,11 +318,11 @@ Engines 2 and 3 and the Geometry Exporter (*Each part separately*, on by default
 - Placement for printing: body parts stand on their aft face with the axis along +Z; a fin lies flat with the root along +X. Millimetres. STL files are binary.
 - `parts.csv` in the same folder lists each part's size, volume, triangle count and source.
 
-Engine 2 writes `<solved .ork name>_parts/` next to the solved .ork; Engine 3 writes `<name>_weatherdesign_<time>_parts/` in its run folder and `..._fin_wind<speed>ms_<plus|minus><n>sigma.stl/.obj` for each margin condition.
+Design Solver writes `<solved .ork name>_parts/` next to the solved .ork; Weather-Driven Design writes `<name>_weatherdesign_<time>_parts/` in its run folder and `..._fin_wind<speed>ms_<plus|minus><n>sigma.stl/.obj` for each margin condition.
 
 ## Rocket options
 
-Engines 1, 2 and 3 each have a *Rocket options* group that changes the rocket for that run only: motor and delay, payload preset, parachute, shock cord and length, ballast, and print profile. The engine writes a modified copy to `OpenRocket/Prepared/` (the input `.ork` is never touched) and logs every change. The same options work in browser mode and on the command line (`prepare`).
+The Full Factorial Sweep, Design Solver and Weather-Driven Design each have a *Rocket options* group that changes the rocket for that run only: motor and delay, payload preset, parachute, shock cord and length, ballast, and print profile. The engine writes a modified copy to `OpenRocket/Prepared/` (the input `.ork` is never touched) and logs every change. The same options work in browser mode and on the command line (`prepare`).
 
 ## Component library
 
@@ -408,7 +408,7 @@ The *Hosting* tab (also *File > Hosting...*) runs the ngrok address from inside 
 - Users: visitors pick a user ID on the sign-in page (2 to 32 letters, digits, `.`, `_`, `-`) along with the password. The ID is their workspace: their own folder `OpenRocket/Web Users/<ID>/` (uploads, saved rockets, outputs), their own open rockets, CFD and Fin Lab pages, jobs and log. They can read the bundled designs in `OpenRocket/Designs/` and the motors, but not each other's folders. Signing in again with the same ID gets the files back. IDs are self-chosen, not accounts: two people typing the same ID share a workspace.
 - The Users table shows each ID, whether it's connected (seen in the last 20 s), the tab it's on, its address, browsers and jobs. *Kick* signs it out and stops its jobs; *Block* also refuses that ID and the addresses it used until *Unblock All* or a restart.
 - The Web jobs table lists every visitor's job with its priority, state, progress, threads and memory. *Raise Priority*, *Lower Priority* and *Run Next* reorder the queue (highest priority first, then oldest), *Cancel Job* stops one, *Kick Its User* removes its owner. Each user may have 3 jobs queued or running.
-- Left out of shared links because they run for hours: Live Launch, the 2D and 3D finite-volume solvers (the button is greyed out) and the Fin Lab 3D model. The CFD fast solver, fin sweep and Fin Lab's quick models stay. Your own browser on the Mac, and `/admin`, keep them. Engine 1 is off the website for everyone, your own browser included; it runs in the window.
+- Left out of shared links because they run for hours: Live Launch, the 2D and 3D finite-volume solvers (the button is greyed out) and the Fin Lab 3D model. The CFD fast solver, fin sweep and Fin Lab's quick models stay. Your own browser on the Mac, and `/admin`, keep them. Full Factorial Sweep is off the website for everyone, your own browser included; it runs in the window.
 - Stopping hosting signs everyone out and stops their jobs; browser mode on this Mac stays on.
 - ngrok needs the internet, so the site is down whenever the Mac is offline.
 
@@ -517,7 +517,7 @@ At 30% turbulence and 5 m/s wind, different seeds move apogee by about 6.5 m (st
 
 ## ARC V2 CAD template
 
-The Onshape model `ARC_V2_1` (revision of 2026-12-04, STEP AP242, nose cone, upper tube, mid section, lower body, motor mount, retainer cap, four fins) is the default shape for the 3D views in Engines 2 and 3, the Geometry Exporter and the Rocket Builder. Each preview has an *ARC V2 CAD model* checkbox, and the generators carry their own (*Mesh source* in the Geometry Exporter form, *CAD export mesh* in Engine 3's Output group), so the STL/OBJ files, including the Engine 2 and 3 part exports and Engine 3's margin fins, come from whichever source is ticked when the run starts; one setting (`mesh.source` in the app config) drives all four, and unchecking it returns the generated revolve-and-extrude mesh. The preview is software rendered (`MeshRenderer`: depth-buffered, smooth shading with creases kept, 2 × 2 supersampling at rest and full speed while dragging). Drag to rotate, right-drag or Shift-drag to pan, wheel to zoom at the cursor (up to 24 ×), double-click to reset.
+The Onshape model `ARC_V2_1` (revision of 2026-12-04, STEP AP242, nose cone, upper tube, mid section, lower body, motor mount, retainer cap, four fins) is the default shape for the 3D views in the Design Solver and Weather-Driven Design, the Geometry Exporter and the Rocket Builder. Each preview has an *ARC V2 CAD model* checkbox, and the generators carry their own (*Mesh source* in the Geometry Exporter form, *CAD export mesh* in Weather-Driven Design's Output group), so the STL/OBJ files, including the Design Solver and Weather-Driven Design part exports and Weather-Driven Design's margin fins, come from whichever source is ticked when the run starts; one setting (`mesh.source` in the app config) drives all four, and unchecking it returns the generated revolve-and-extrude mesh. The preview is software rendered (`MeshRenderer`: depth-buffered, smooth shading with creases kept, 2 × 2 supersampling at rest and full speed while dragging). Drag to rotate, right-drag or Shift-drag to pan, wheel to zoom at the cursor (up to 24 ×), double-click to reset.
 
 - *Template rocket.* `OpenRocket/ARC_V2_template.ork` is CSWARCMOD1E (the 2026-12-04 file, kept as `OpenRocket/CSWARCMOD1E_2026-12-04.ork`) loaded through the OpenRocket API and edited to the CAD. Airframe: 726.84 mm (nose 152, upper 160, transition 114.84, lower 300), radii 27.0 and 33.0 mm, ellipsoid nose (0.08 mm RMS against the CAD), parabolic-series transition (parameter 0.015, 0.54 mm RMS; the CAD is an S-curve). Fins: trapezoid 130 / 55 mm chords, 55 mm sweep, 70 mm span, airfoil, 2.66 mm (area-weighted; the CAD tapers from 2.41 mm at the root to 3.00 mm at the tip), flush with the aft face. The motor mount and retainer cap sit 12 mm behind the airframe, which is also the motor overhang (the cap holds every motor's aft end there; the forward stop at 102 mm takes a 114 mm F15). Two printed rail guides are modelled for drag with zero mass. Eggs (80 g each), altimeter (10 g), parachute, shock cord and the ballast component come from MOD1E, placed in the V2.1 bays: altimeter ending at the nose's threaded socket, eggs stacked on the upper's conical bulkhead, chute and cord 80 to 125 mm aft of the upper/mid joint. MOD1E's separate bulkhead is dropped (the upper print has one).
 - *Masses.* Each part is sliced at 0.20 mm in its print orientation with Bambu Studio's 0.20 mm Standard settings (2 walls, 5 top and 3 bottom layers, 15% sparse infill); walls and solid layers count fully and sparse regions at 15%, which gives the extruded volume (248.53 cm³ for V2.1, 92% of the 270.53 cm³ solid). The same model on the V2 parts reproduces the weighed prints: *PLA Basic* 306 g at 1.2406 g/cm³ (Bambu's PLA Basic TDS V2.0 gives 1.24 g/cm³, ISO 1183), *PLA Aero* 180.6 g at 0.7322 g/cm³ (inside the 0.55 to 1.05 g/cm³ print density Bambu lists for Aero). V2.1 estimates: Basic 308.34 g, Aero 181.97 g. Each printed part carries a mass override and a CG override at the centroid of its extruded material; the per-part table is `src/main/resources/cad/arc_v2_parts.json`.
@@ -543,11 +543,11 @@ ArcSim.jar, ArcSim.command, ArcSim.app      the app and its macOS launchers
 ArcSim.bat, ArcSim-Debug.bat,
 Install-Windows.bat, ArcSim.ico             Windows launchers and installer (see docs/WINDOWS.md)
 README.md, QUICKSTART.md, CHANGELOG.md      read me, user guide (also under Help), release notes
-sweep_grid.properties                       default Engine 1 grid
+sweep_grid.properties                       default Full Factorial Sweep grid
 docs/                                       PHYSICS_AUDIT.md, WINDOWS.md, screenshots/
 OpenRocket/                                 team .ork files and V2 templates
   CAD Files/                                ARC V2 CAD exports
-  CFD/, Engine 3/, Full Factorial/,
+  CFD/, Weather-Driven Design/, Full Factorial/,
   OpenRocket Solves/, Rocket Builder/       run outputs, one folder per engine or tool
   Designs/, Prepared/                       written by the app (ARC design copies, rocket-option copies); not tracked
 motors/                                     imported and synced motor files, loaded at every start

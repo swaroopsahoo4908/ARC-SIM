@@ -1181,8 +1181,8 @@ function inspector(field, preview, engineName, opts) {
     logLine(engineName === 2
       ? `Inspected ${r.file}: found ${r.masses.length} mass component(s), ${r.parachutes.length} parachute(s), ${r.fins.length} trapezoidal fin set(s). Defaults pre-selected -- override any of them below if the guess is wrong.`
       : `Inspected ${r.file}: found ${r.masses.length} mass component(s), ${r.parachutes.length} parachute(s), ${r.fins.length} trapezoidal fin set(s).`);
-    if (!r.fins.length) logLine(engineName === 2 ? "WARNING: no trapezoidal fin sets found -- Engine 2 needs one to drive fin height/sweep. If your fins are a different shape (freeform/elliptical), this engine can't solve fin geometry for this rocket."
-      : 'WARNING: no trapezoidal fin sets found -- Engine 3 needs one, same as Engine 2.');
+    if (!r.fins.length) logLine(engineName === 2 ? "WARNING: no trapezoidal fin sets found -- Design Solver needs one to drive fin height/sweep. If your fins are a different shape (freeform/elliptical), this engine can't solve fin geometry for this rocket."
+      : 'WARNING: no trapezoidal fin sets found -- Weather-Driven Design needs one, same as Design Solver.');
   };
   const button = W.button('Inspect Rocket', () => inspect(false));
   // A rocket option changed after inspecting: list the components again as they'll now fly.
@@ -1197,7 +1197,7 @@ function requireFile(field, label) {
   return p;
 }
 
-// ================================================================== Engine 2: Design Solver (buildDesignTab)
+// ================================================================== Design Solver (buildDesignTab)
 function engine2Tab() {
   const ork = P.text('engine2.orkFile', W.tf(0, ''));
   const preview = Previews.make(180, false);
@@ -1244,7 +1244,7 @@ function engine2Tab() {
       env: { site: site.site(), windAvg: windAvg.value, windStdDev: windStd.value, turbulencePct: turb.value, windDir: windDir.value, tempC: tempC.value, pressureMbar: press.value },
       targets: { apogeeM: targetApogee.value, timeMinS: tMin.value, timeMaxS: tMax.value },
       bounds: { maxBallastKg: maxBallast.value, maxFinHeightM: maxFin.value, maxHoleRadiusIn: maxHole.value, maxPasses: maxPasses.value },
-    }, (j) => board.update(j.boards && j.boards.main), (j) => { if (j.state === 'done' && j.result) designSummary('Engine 2: solved design', j.result); });
+    }, (j) => board.update(j.boards && j.boards.main), (j) => { if (j.state === 'done' && j.result) designSummary('Design Solver: solved design', j.result); });
   }, { primary: true });
   const top = el('div', { class: 'fill' }, preview.box, el('div', { class: 'scroll fill' }, grouped));
   return el('div', { class: 'pad fill' }, W.split(top, board, { weight: 0.6, key: 'e2' }), el('div', { class: 'buttonrow' }, run));
@@ -1277,7 +1277,7 @@ function meshSourceCheck(label) {
 }
 const MeshChecks = [];
 
-// ================================================================== Engine 3: Weather-Driven Design (buildWeatherTab)
+// ================================================================== Weather-Driven Design (buildWeatherTab)
 function engine3Tab() {
   const opts = rocketOptions('engine3');
   const site = siteSelector('engine3');
@@ -1349,7 +1349,7 @@ function engine3Tab() {
     { tip: 'Each sweep sample also draws its own motor (3% impulse), mass (1%), CG (3 mm), parachute Cd (5%) and rod tilt (1 deg), so the ARC score +/- includes what changes between real launches.' }));
   bf.row('', varyBuild);
   bf.row('', el('div', {}, big));
-  bf.row('', W.hint("The local-conditions sweep re-uses the ALREADY-SOLVED design (fixed ballast/fin height/hole radius) across a narrow, realistic day-of envelope centered on the pulled weather -- not Engine 1's wide worst-case envelope. Margin fin sets always re-solve fin height only at +/-0.5 and +/-1.0 wind-speed std deviations around the pulled average, holding ballast and hole radius fixed."));
+  bf.row('', W.hint("The local-conditions sweep re-uses the ALREADY-SOLVED design (fixed ballast/fin height/hole radius) across a narrow, realistic day-of envelope centered on the pulled weather -- not Full Factorial Sweep's wide worst-case envelope. Margin fin sets always re-solve fin height only at +/-0.5 and +/-1.0 wind-speed std deviations around the pulled average, holding ballast and hole radius fixed."));
   const outDir = P.text('engine4.outDir', W.tf(0, ''));
   const of = W.form();
   of.row(`Output folder (blank = "${S.info.folders.engine3}" next to the rocket file):`, dirRow(outDir));
@@ -1382,7 +1382,7 @@ function engine3Tab() {
     }, (j) => {
       eta.textContent = 'Done.';
       if (j.result && j.result.runKey) { lastKey = j.result.runKey; report.disabled = false; }
-      if (j.state === 'done' && j.result && j.result.main) designSummary('Engine 3: design for today\'s weather', j.result.main, j.result);
+      if (j.state === 'done' && j.result && j.result.main) designSummary('Weather-Driven Design: design for today\'s weather', j.result.main, j.result);
     });
   }, { primary: true });
   const top = el('div', { class: 'fill' }, preview.box, el('div', { class: 'scroll fill' }, grouped));
@@ -2145,7 +2145,7 @@ async function preferences() {
   const p = await api('/api/prefs');
   const key = W.tf(28, p.weatherApiKey || ''); key.style.width = '100%';
   const body = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', width: '420px' } }, 'Weather API key (optional):', key,
-    el('div', { style: { color: 'gray' }, html: 'Used by Engine 3 (live weather) and "Use Current Location". Get a free key at weatherapi.com &mdash; you can skip this and set it later via File &gt; Preferences.' }));
+    el('div', { style: { color: 'gray' }, html: 'Used by Weather-Driven Design (live weather) and "Use Current Location". Get a free key at weatherapi.com &mdash; you can skip this and set it later via File &gt; Preferences.' }));
   if (await D.show('Preferences', body, ['Cancel', 'OK']) === 1) {
     await api('/api/prefs', { body: { weatherApiKey: key.value.trim() } });
     S.info.weatherKeySet = !!key.value.trim();
@@ -2910,10 +2910,10 @@ async function init() {
   menuBar();
   statusBar();
   mainSplit();
-  // Engine 1 (multi-hour full-factorial sweeps) is only in the Arc-Sim app, not on the website.
+  // The Full Factorial Sweep (multi-hour) is only in the Arc-Sim app, not on the website.
   MainTabs = W.tabs([
-    ['Engine 2: Design Solver', engine2Tab()],
-    ['Engine 3: Weather-Driven Design', engine3Tab()],
+    ['Design Solver', engine2Tab()],
+    ['Weather-Driven Design', engine3Tab()],
     ['Geometry Exporter', geometryTab()],
     ['Rocket Builder', builderTab()],
     ['Component Library', libraryTab()],

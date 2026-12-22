@@ -25,7 +25,7 @@ import java.util.Map;
  * Studio's Standard settings, walls and solid layers count fully and sparse regions at 15%; the material factor is
  * calibrated on the weighed V2 prints). Non-printed items keep the MOD1E masses.
  *
- * Solver structure is the one Engines 2 and 3 expect (see {@link RocketComponents}): the ballast MassComponent sits
+ * Solver structure is the one the Design Solver and Weather-Driven Design expect (see {@link RocketComponents}): the ballast MassComponent sits
  * inside the lowest body tube of the last stage, there is one main Parachute, and the fins are a TrapezoidFinSet.
  * No other MassComponent may be added to the lowest tube, because the solver scales every MassComponent found there.
  *

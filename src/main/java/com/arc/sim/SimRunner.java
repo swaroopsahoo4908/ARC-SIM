@@ -335,7 +335,7 @@ public class SimRunner {
 
     private volatile Variation variation;
 
-    /** The build and motor differences for the next flights (null = as designed). Engine 3's sweep sets one per sample. */
+    /** The build and motor differences for the next flights (null = as designed). Weather-Driven Design's sweep sets one per sample. */
     public void setVariation(Variation v) {
         variation = v;
     }

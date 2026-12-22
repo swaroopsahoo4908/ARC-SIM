@@ -11,7 +11,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 
 /**
- * Flies Engine 3's design points (ballast, fin height, parachute hole) for the solver, several at once when the CPU
+ * Flies Weather-Driven Design's design points (ballast, fin height, parachute hole) for the solver, several at once when the CPU
  * allows. The solver's searches are sequential (each step depends on the last), so it asks ahead: the points a step
  * might need next (the Newton probes, the next Levenberg-Marquardt trials, the next levels of a bisection, both
  * sides of a pattern-search move) go out together, and the solver then walks them in its usual order, ignoring the
