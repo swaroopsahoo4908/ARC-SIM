@@ -450,7 +450,8 @@ public class SimRunner {
                 speed = surf >= 1.0 ? w[0] * env.windSpeedAvgMs / surf : Math.max(0, w[0] + env.windSpeedAvgMs - surf);
                 dirRad = Math.toRadians(w[1] + env.windDirectionDeg - surfDir);
             }
-            double stddev = speed * env.turbulenceIntensity;
+            double stddev = altitude > 0 && aloft != null && aloft.gustRatio != null
+                    ? env.windSpeedAvgMs * env.turbulenceIntensity * aloft.gustRatioAt(altitude) : speed * env.turbulenceIntensity;
             // OpenRocket's signature is addWindLevel(altitude, speed, direction, stddev).
             shear.addWindLevel(altitude, speed, dirRad, stddev);
         }

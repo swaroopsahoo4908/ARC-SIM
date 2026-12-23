@@ -902,18 +902,27 @@ public final class WebServer {
 
     // =================================================================================================== info
 
+    /** The typical late-March day at each launch time on file, for the conditions boxes. */
+    private static List<Object> lateMarchHours() {
+        List<Object> out = new ArrayList<>();
+        for (int h = LateMarch.FIRST_HOUR; h <= LateMarch.LAST_HOUR; h++) {
+            LateMarch.Afternoon lm = LateMarch.typical(h);
+            out.add(Json.map("hour", h, "label", LateMarch.label(h), "windAvg", lm.windMs(), "windGust", lm.gustMs(), "windStdDev", Math.round(lm.windSdMs() * 100) / 100.0,
+                    "turbulencePct", Math.round(lm.turbulence() * 1000) / 10.0, "windDir", lm.fromDeg(), "tempC", lm.tempC(), "pressureMbar", lm.pressureMbar(),
+                    "location", LateMarch.label(h), "condition", LateMarch.reading(h).conditionText));
+        }
+        return out;
+    }
+
     private Object info() {
         List<Object> sites = new ArrayList<>();
         for (LaunchSite s : LaunchSite.all()) sites.add(site(s.id, s));
-        LateMarch.Afternoon lm = LateMarch.typical();
         boolean remote = REMOTE.get();
         return Json.map("app", "Arc-Sim", "version", ArcSimGui.APP_VERSION, "appDir", remote ? "(host computer)" : appDir.getAbsolutePath(),
                 "libraryFile", remote ? "arc-sim-library.json" : Library.get().file().getAbsolutePath(), "motorCount", MotorLibrary.motorCount(),
                 "motorFolder", remote ? "motors" : MotorLibrary.motorDir().getAbsolutePath(), "localMotors", MotorLibrary.localReport(),
                 "weatherKeySet", !AppConfig.get().weatherApiKey.isBlank(), "sites", sites, "sitesNote", LaunchSite.NAR_NOTE,
-                "lateMarch", Json.map("label", LateMarch.LABEL, "windAvg", lm.windMs(), "windGust", lm.gustMs(), "windStdDev", Math.round(lm.windSdMs() * 100) / 100.0,
-                        "turbulencePct", Math.round(lm.turbulence() * 1000) / 10.0, "windDir", lm.fromDeg(), "tempC", lm.tempC(), "pressureMbar", lm.pressureMbar(),
-                        "location", LateMarch.LABEL, "condition", LateMarch.reading().conditionText),
+                "lateMarch", Json.map("hour", LateMarch.HOUR, "hours", lateMarchHours()),
                 "busy", Jobs.busy(), "meshUsesCad", MeshSource.useCad(), "shared", lan, "publicUrl", Tunnel.url() != null ? Tunnel.url() : Ngrok.url() != null ? Ngrok.url() : Funnel.url(), "remote", remote,
                 "passwordSet", Access.hasPassword(), "user", user(), "userFolder", remote && user() != null ? "OpenRocket/Web Users/" + user() : null,
                 "admin", USER.get() != null && USER.get().admin, "host", !remote,
@@ -1673,6 +1682,7 @@ public final class WebServer {
             case "design" -> startDesign(b);
             case "weather" -> startWeather(b);
             case "launchday" -> startLaunchDay(b);
+            case "windcard" -> startWindCard(b);
             case "calibrate" -> startCalibrate(b);
             case "motorcompare" -> startMotorCompare(b);
             case "report" -> startReport(b);
@@ -1749,6 +1759,7 @@ public final class WebServer {
         bd.maxOuterIters = (int) Json.num(m, "maxPasses", bd.maxOuterIters);
         bd.varyBuild = Json.bool(b, "varyBuild", true);
         bd.lateMarch = Json.bool(b, "lateMarch", false);
+        bd.hour = LateMarch.hour(Json.num(b, "lateMarchHour", LateMarch.HOUR));
         return bd;
     }
 
@@ -1897,6 +1908,21 @@ public final class WebServer {
             }
             Object r = EngineRuns.launchDay(ork, b, l);
             ResultCache.put(key, r);
+            return r;
+        });
+    }
+
+    /** Launch Day's windy-day card: nose weight, height, time and go/no-go for winds from calm to 20 mph. */
+    private Object startWindCard(Map<String, Object> b) throws Exception {
+        StringBuilder log = new StringBuilder();
+        File ork = jobRocket(b, log);
+        String key = ResultCache.key("windcard", ork, b);
+        return Jobs.start("Windy-day card: " + ork.getName().replaceFirst("(?i)\\.ork$", ""), "launchday", l -> {
+            System.out.print(log);
+            Object same = ResultCache.get(key);
+            if (same != null) return same;
+            Object r = EngineRuns.windCard(ork, b, l);
+            if (r != null) ResultCache.put(key, r);
             return r;
         });
     }
@@ -2448,6 +2474,7 @@ public final class WebServer {
                 case "loads" -> new com.arc.sim.loads.AirframePanel(host, com.arc.sim.loads.AirframePanel.Mode.LOADS);
                 case "stability" -> new com.arc.sim.loads.AirframePanel(host, com.arc.sim.loads.AirframePanel.Mode.STABILITY);
                 case "atmosphere" -> new com.arc.sim.atmo.AtmospherePanel(host);
+                case "setup" -> new com.arc.sim.SetupPanel(host);
                 case "launch" -> new com.arc.sim.cfd.LaunchPanel(host);
                 default -> throw new HttpError(400, "No panel " + kind);
             };

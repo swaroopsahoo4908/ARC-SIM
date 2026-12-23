@@ -222,7 +222,9 @@ A phone opening the site gets just the *Launch Day* page (on a computer it's the
 2. Pick the field or *Here (use GPS)*, and *Pull weather here*, or type wind, gust, direction, temperature, pressure and rail tilt.
 3. *Check this flight* (8, 12 or 20 flights per prediction, about 20-40 s).
 
-It answers with the ballast to add or remove for the altitude target (bisection on the mean apogee of a fixed set of flights), the predicted ARC score, apogee and flight time as mean +/- sd, how often the time lands in the window, where it lands (distance and compass direction, with a small compass), speed off the rail, stability at rail exit, and a go / no-go list: wind against the NAR 20 mph limit, rail exit speed (15 m/s), stability (1.0 cal minimum, a caution above 3 cal in wind), the time window, parachute deployment speed (with the delay that would put it at apogee) and landing speed for the eggs. The rocket needs a mass component named as ballast for the ballast answer.
+It answers with the ballast to add or remove for the altitude target (bisection on the mean apogee of a fixed set of flights), the predicted ARC score, apogee and flight time as mean +/- sd, how often the time lands in the window, where it lands (distance and compass direction, with a small compass), speed off the rail, stability at rail exit, and a go / no-go list: wind against the NAR 20 mph limit, rail exit speed (15 m/s), stability (1.0 cal minimum, a caution above 3 cal in wind), the time window, parachute deployment speed (with the delay that would put it at apogee) and landing speed for the eggs. The rocket needs a mass component named as ballast for the ballast answer; one in the nose cone is used first.
+
+*Windy-day card.* *Work out the card* flies the rocket in calm, 5, 10, 15 and 20 mph at several nose weights and keeps the answer on the phone. At the pad, type the wind measured there: it shows how many nickels to add or take out, the height and time to expect, and go, go with care, or no-go. It needs no signal by then. Make it again if the motor, chute or weighed mass changes. Cautions that hold in calm air too are listed apart, since they are about the rocket.
 
 ## Flight logs and calibration
 
@@ -351,7 +353,7 @@ Six team rockets ship inside the jar and open from *ARC designs* in any engine's
 | MOD3A | Boattail layout, team mass model | Estes F15-4 |
 | MOD3B | MOD3A with PLA Basic skins and the MOD2B internal mounts | AeroTech F42T-4 (59.4 g ballast, 20.0 in chute), F20W-4, F15-4 |
 | MOD3C | MOD3B light build: 0.84 mm ribbed skins, 273.8 g printed, 15 in chute, no ballast | Estes F15-4, F20W-4, F42T-4 |
-| MOD3C-CAD | The default rocket in every tab. MOD3C as printed: masses from the MOD3C CAD (241.6 g), 50 mm fins, 18 in chute, no ballast; on the F15-4, a median of 736 ft and 38.6 s over real late-March afternoons | Estes F15-4 (default), F20W-4, F42T-4 |
+| MOD3C-CAD | The default rocket in every tab. MOD3C as printed: masses from the MOD3C CAD (254.6 g, nickel cup included), 50 mm fins, 18 in chute, 13 US nickels (65 g) screwed into the nose; on the F20W-4, a median of 806 ft and 37.7 s over real late-March afternoons | AeroTech F20W-4 (default), F42T-4, Estes F15-4 |
 
 The ballast and chute sizes in MOD2B and MOD3B were tuned in OpenRocket 24.12 for 800 ft on the F42T-4.
 
@@ -519,9 +521,19 @@ At 30% turbulence and 5 m/s wind, different seeds move apogee by about 6.5 m (st
 
 ## Late-March weather and launch sites
 
-*Weather.* `src/main/resources/weather/late_march_2pm_lancaster.csv` holds the 2 pm EDT weather on 20 to 31 March 2007 to 2026: wind, gust, direction, temperature and rain measured at Lancaster Airport (KLNS, about 10 miles from the field; Iowa Environmental Mesonet), and pressure at the pad from ERA5. `LateMarch` takes the median flyable afternoon as the typical day, a gust as 2.5 sd above the mean, and scales the wind above 10 m by the median 2 pm forecast profile of 2021 to 2026. The ERA5 grid's own wind was tried first: it ran 15 to 20% under the station and had 1 afternoon over 20 mph where the station had 15. Nobody measures wind at the field itself, so a reading there on the day still beats all of this.
+*Weather.* `src/main/resources/weather/late_march_lancaster.csv` holds the weather at each hour from 7 am to 6 pm EDT on 20 to 31 March 2007 to 2026: wind, gust, direction, temperature and rain measured at Lancaster Airport (KLNS, about 10 miles from the field; Iowa Environmental Mesonet), with pressure at the pad from ERA5 at 2 pm and from the airport's altimeter setting at the other hours. `LateMarch` takes the median flyable day (dry, 20 mph or less) as the typical one and a gust as 2.5 sd above the mean. 2 pm is the default; *Conditions* in the Design Solver and Weather-Driven Design lists the other launch times. Nobody measures wind at the field itself, so a reading there on the day still beats all of this.
 
-*Solving for it.* `DesignSolver.Bounds.lateMarch` solves on the typical day, flies the result on all 190 flyable afternoons (`LateMarch.check`), then solves again aimed off by what the median day missed by, up to three rounds. Fins never go below the height that keeps 1.0 cal off the rail in calm air.
+*Wind above the field.* At 2 pm the wind above 10 m follows the median forecast profile of 2021 to 2026. The other hours use a straight-line fit of the same forecasts, wind aloft = A + B x surface wind at each height. Mornings need it: at 7 am the median pad has 6 mph while the wind at 800 ft is near 19, and that wind is smooth, so gusts there scale with B, not with the wind.
+
+*Solving for it.* `DesignSolver.Bounds.lateMarch` solves on the typical day, flies the result on every flyable day at that hour (`LateMarch.check`), then solves again aimed off by what the median day missed by, up to three rounds. Fins never go below the height that keeps 1.0 cal off the rail in calm air.
+
+### Setup Finder
+
+For a rocket that is already printed: which motor, parachute and nose weight, and what time to fly (`SetupSearch`, window and browser).
+
+- *Find Best Setup* flies each motor you list on its two delays nearest the ideal one, with each chute, at four nose weights on 24 days spread evenly over the winds. Height and time are interpolated between those weights for each day, and the weight with the lowest mean ARC score is read off in 5 g steps (a US nickel is 5.000 g). A delay that opens the chute over 25% faster than the motor's best delay is dropped. The best two of each motor then fly every day on file, at that weight and 10 g either side. Anything over 645 g at liftoff, under 1.0 cal off the rail, or over the 23 nickels the printed cup holds is left out. The winner is saved as an `.ork`.
+- *Best Hour to Fly* takes the rocket as it is and flies it at each hour from 7 am to 6 pm, as it is and with the nose weight that suits the hour.
+- A crash or failed flight counts as 400 points in the mean.
 
 *Launch sites.* `LaunchSite.all()` is SPAAR (default), MDRA, then the 257 other clubs on NAR's club finder (nar.org/LocalClubs, read 22 Dec 2026) from `src/main/resources/sites/nar_clubs.csv`. Section numbers are their ids (`NAR_464`). Positions are the clubs' listed ones rounded to 0.01 degrees, not their launch fields; heights are the ground there.
 

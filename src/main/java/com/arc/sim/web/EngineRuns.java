@@ -102,17 +102,11 @@ public final class EngineRuns {
 
     public static Map<String, Object> launchDay(File ork, Map<String, Object> b, ProgressListener l) throws Exception {
         Map<String, Object> w = Json.obj(b.get("weather"));
-        Map<String, Object> t = Json.obj(b.get("targets"));
         LaunchSite site = WebServer.parseSite(w.getOrDefault("site", LaunchSite.DEFAULT.id));
         WindsAloft.Profile aloft = WindsAloft.ensure(site, null);
-        double avg = Json.num(w, "windAvg", 0), gust = Math.max(avg, Json.num(w, "windGust", avg));
-        // Gusts as a turbulence intensity for the multi-level wind model: a gust is about 2.5 sd above the mean.
-        double turbIn = Json.num(w, "turbulencePct", Double.NaN);
-        double turb = !Double.isNaN(turbIn) ? turbIn : avg < 0.5 ? 10 : Math.max(5, Math.min(40, 100 * (gust - avg) / (2.5 * avg)));
-        EnvironmentPoint env = new EnvironmentPoint(avg, Math.max(0, (gust - avg) / 2.5), turb / 100.0, Json.num(w, "windDir", 0),
-                Json.num(w, "tempC", 15), Json.num(w, "pressureMbar", 1013.25), Json.num(b, "rodAngleDeg", 0), site);
-        ArcScore.Targets targets = new ArcScore.Targets(Json.num(t, "apogeeFt", ArcScore.TARGET_FT_2027),
-                Json.num(t, "timeMinS", ArcScore.TIME_MIN_2027), Json.num(t, "timeMaxS", ArcScore.TIME_MAX_2027));
+        EnvironmentPoint env = launchEnv(b, site);
+        double avg = env.windSpeedAvgMs, gust = Math.max(avg, Json.num(w, "windGust", avg)), turb = 100 * env.turbulenceIntensity;
+        ArcScore.Targets targets = targets(b);
         double massG = Json.num(b, "massG", Double.NaN);
         boolean solve = Json.bool(b, "solveBallast", true);
         int flights = (int) Math.max(4, Math.min(40, Json.num(b, "flights", 12)));
@@ -150,6 +144,53 @@ public final class EngineRuns {
                 "windsAloft", aloft == null ? null : aloft.describe(),
                 "calibration", runner.calibration() == null || runner.calibration().isIdentity() ? null : runner.calibration().describe(),
                 "safety", safety);
+    }
+
+    /** Launch Day's weather card as flying conditions. */
+    private static EnvironmentPoint launchEnv(Map<String, Object> b, LaunchSite site) {
+        Map<String, Object> w = Json.obj(b.get("weather"));
+        double avg = Json.num(w, "windAvg", 0), gust = Math.max(avg, Json.num(w, "windGust", avg));
+        // Gusts as a turbulence intensity for the multi-level wind model: a gust is about 2.5 sd above the mean.
+        double turbIn = Json.num(w, "turbulencePct", Double.NaN);
+        double turb = !Double.isNaN(turbIn) ? turbIn : avg < 0.5 ? 10 : Math.max(5, Math.min(40, 100 * (gust - avg) / (2.5 * avg)));
+        return new EnvironmentPoint(avg, Math.max(0, (gust - avg) / 2.5), turb / 100.0, Json.num(w, "windDir", 0),
+                Json.num(w, "tempC", 15), Json.num(w, "pressureMbar", 1013.25), Json.num(b, "rodAngleDeg", 0), site);
+    }
+
+    private static ArcScore.Targets targets(Map<String, Object> b) {
+        Map<String, Object> t = Json.obj(b.get("targets"));
+        return new ArcScore.Targets(Json.num(t, "apogeeFt", ArcScore.TARGET_FT_2027),
+                Json.num(t, "timeMinS", ArcScore.TIME_MIN_2027), Json.num(t, "timeMaxS", ArcScore.TIME_MAX_2027));
+    }
+
+    /** Gusts on the windy-day card: the usual late-March share of the wind, unless today's weather says more. */
+    private static final double CARD_TURBULENCE = 0.21;
+
+    public static Map<String, Object> windCard(File ork, Map<String, Object> b, ProgressListener l) throws Exception {
+        LaunchSite site = WebServer.parseSite(Json.obj(b.get("weather")).getOrDefault("site", LaunchSite.DEFAULT.id));
+        WindsAloft.ensure(site, null);
+        EnvironmentPoint e = launchEnv(b, site);
+        EnvironmentPoint day = new EnvironmentPoint(e.windSpeedAvgMs, e.windSpeedStdDevMs, Math.max(CARD_TURBULENCE, e.windSpeedAvgMs < 2 ? 0 : e.turbulenceIntensity),
+                e.windDirectionDeg, e.temperatureC, e.pressureMbar, e.rodAngleDeg, site);
+        SimRunner runner = new SimRunner(ork);
+        double eggG = Json.num(b, "eggMassG", Double.NaN), massG = Json.num(b, "massG", Double.NaN);
+        if (!Double.isNaN(eggG)) LaunchDay.setEggMass(runner.getDocument().getRocket(), Math.max(50, Math.min(70, eggG)) / 1000);
+        WindCard.Result r = WindCard.run(runner, day, targets(b), Double.isNaN(massG) ? Double.NaN : massG / 1000,
+                (int) Math.max(6, Math.min(20, Json.num(b, "flights", 12))), l);
+        if (r == null) return null;
+        List<Object> rows = new ArrayList<>();
+        for (WindCard.Row x : r.rows) {
+            List<Object> why = new ArrayList<>();
+            for (LaunchDay.Check c : x.why) why.add(Json.map("level", c.level, "text", c.text));
+            rows.add(Json.map("mph", x.mph, "ballastG", x.ballastG, "changeG", x.changeG, "asIsScore", nan(x.asIsScore), "level", x.level, "why", why,
+                    "p", WebServer.predictionJson(x.p)));
+        }
+        List<Object> always = new ArrayList<>();
+        for (LaunchDay.Check c : r.always) always.add(Json.map("level", c.level, "text", c.text));
+        String picked = Json.str(b, "path", "");
+        return Json.map("always", always, "rocket", (picked.isBlank() ? ork.getName() : new File(picked).getName()).replaceFirst("(?i)\\.ork$", ""), "motor", runner.motorLabel(),
+                "ballast", r.ballast, "nowG", r.nowG, "liftoffG", r.liftoffG, "maxG", r.maxG, "tempC", day.temperatureC, "turbulencePct", 100 * day.turbulenceIntensity,
+                "rows", rows, "made", java.time.LocalDateTime.now().withNano(0).toString());
     }
 
     private static Double nan(double v) {

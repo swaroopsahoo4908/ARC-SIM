@@ -30,11 +30,67 @@ public class RocketComponents {
         return lowest;
     }
 
+    public static final String NOSE_BALLAST = "Nose ballast";
+
+    /** The ballast in the nose cone: a mass component there with "ballast" in its name. Null if there is none. */
+    public static MassComponent findNoseBallast(Rocket rocket) {
+        for (RocketComponent c : rocket) {
+            if (c instanceof MassComponent m && c.getParent() instanceof info.openrocket.core.rocketcomponent.NoseCone && c.getName() != null
+                    && c.getName().toLowerCase(java.util.Locale.ROOT).contains("ballast")) return m;
+        }
+        return null;
+    }
+
+    /** {@link #findNoseBallast}, or a new empty one a third of the way down the nose. */
+    public static MassComponent noseBallast(Rocket rocket) {
+        MassComponent m = findNoseBallast(rocket);
+        if (m != null) return m;
+        info.openrocket.core.rocketcomponent.NoseCone nose = findFirst(rocket, info.openrocket.core.rocketcomponent.NoseCone.class)
+                .orElseThrow(() -> new IllegalStateException("The rocket has no nose cone to put weight in."));
+        m = new MassComponent();
+        m.setName(NOSE_BALLAST);
+        m.setLength(0.02);
+        m.setRadius(Math.min(0.0106, nose.getAftRadius() / 2));
+        m.setComponentMass(0);
+        nose.addChild(m);
+        m.setAxialMethod(info.openrocket.core.rocketcomponent.position.AxialMethod.TOP);
+        m.setAxialOffset(Math.max(0, nose.getLength() / 3 - 0.01));
+        return m;
+    }
+
+    /** MOD3C's printed cup for the nose ballast, and the most it holds: 23 nickels. */
+    static final String NICKEL_CUP = "Nickel cup";
+    static final double NICKEL_CUP_G = 115;
+
+    /** The most nose ballast (g) there is room for: the printed cup's 23 nickels, or no limit without one. */
+    static double noseRoomG(Rocket rocket) {
+        for (RocketComponent c : rocket) if (c instanceof MassComponent && c.getName() != null && c.getName().startsWith(NICKEL_CUP)) return NICKEL_CUP_G;
+        return Double.MAX_VALUE;
+    }
+
+    /** The MOD3C spacer that fills the mount ahead of an 83 mm motor. */
+    public static final String MOTOR_SPACER = "Motor spacer";
+    static final double MOTOR_SPACER_KG = 0.0054, SPACER_MOTOR_M = 0.100;
+
+    /** Counts the motor spacer, if the file has one, only with a motor short enough to need it. */
+    public static void fitMotorSpacer(Rocket rocket, info.openrocket.core.rocketcomponent.FlightConfigurationId id) {
+        for (RocketComponent c : rocket) {
+            if (!(c instanceof MassComponent spacer) || c.getName() == null || !c.getName().startsWith(MOTOR_SPACER)) continue;
+            for (info.openrocket.core.rocketcomponent.MotorMount mm : com.arc.sim.lib.MotorLibrary.mounts(rocket)) {
+                var mc = mm.getMotorConfig(id);
+                if (mc != null && mc.getMotor() != null) setMassExactly(spacer, mc.getMotor().getLength() < SPACER_MOTOR_M ? MOTOR_SPACER_KG : 0);
+            }
+        }
+    }
+
+    /** The ballast the solvers move: the nose ballast if the file has one, else every mass component in the lowest body tube. */
     public static List<MassComponent> findBallastComponents(Rocket rocket) {
+        MassComponent nose = findNoseBallast(rocket);
+        if (nose != null) return List.of(nose);
         BodyTube lowest = findLowestBodyTube(rocket);
         List<MassComponent> ballast = new ArrayList<>();
         for (RocketComponent c : lowest.getChildren()) {
-            if (c instanceof MassComponent) ballast.add((MassComponent) c);
+            if (c instanceof MassComponent && !(c.getName() != null && c.getName().startsWith(MOTOR_SPACER))) ballast.add((MassComponent) c);
         }
         if (ballast.isEmpty()) {
             throw new IllegalStateException("No MassComponent found inside the lowest body tube ('" +

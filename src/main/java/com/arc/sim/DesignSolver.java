@@ -58,6 +58,8 @@ public class DesignSolver {
          * and solve again aimed off by what the median day missed by, so the median of the real days hits the targets.
          */
         public boolean lateMarch = false;
+        /** The launch time with {@link #lateMarch}, 7 to 18 (EDT). */
+        public int hour = LateMarch.HOUR;
 
         public static Bounds defaults() {
             return new Bounds();
@@ -180,7 +182,7 @@ public class DesignSolver {
     private static Result solveForLateMarch(SimRunner runner, File orkFile, double targetApogeeM, double targetTimeMinS, double targetTimeMaxS,
                                             ComponentSelection selection, Bounds bounds, File outDir, ProgressListener listener,
                                             LeaderboardListener leaderboardListener) throws Exception {
-        LateMarch.Afternoon day = LateMarch.typical();
+        LateMarch.Afternoon day = LateMarch.typical(bounds.hour);
         ArcScore.Targets targets = ArcScore.Targets.of(targetApogeeM, targetTimeMinS, targetTimeMaxS);
         double centreS = (targetTimeMinS + targetTimeMaxS) / 2, aimM = targetApogeeM, shiftS = 0;
         double base0 = bounds.chuteBaseDiameterM, hole0 = bounds.startHoleRadiusM;
@@ -191,9 +193,9 @@ public class DesignSolver {
         TrapezoidFinSet fins = selection != null && selection.finSet != null ? selection.finSet : RocketComponents.findFinSet(rocket);
         Parachute chute = selection != null && selection.parachute != null ? selection.parachute : RocketComponents.findMainParachute(rocket);
         WindsAloft.Profile before = runner.windsAloft();
-        runner.setWindsAloft(LateMarch.profile());
+        runner.setWindsAloft(LateMarch.profile(bounds.hour));
         System.out.printf("Conditions: %s. Typical day: wind %.1f m/s gusting %.1f from %.0f deg, turbulence %.0f%%, %.1f C, %.1f mbar at the pad.%n",
-                LateMarch.LABEL, day.windMs(), day.gustMs(), day.fromDeg(), 100 * day.turbulence(), day.tempC(), day.pressureMbar());
+                LateMarch.label(bounds.hour), day.windMs(), day.gustMs(), day.fromDeg(), 100 * day.turbulence(), day.tempC(), day.pressureMbar());
         Result best = null, last = null;
         double minFin0 = bounds.minFinHeightM;
         try {
@@ -204,7 +206,7 @@ public class DesignSolver {
                         day.windMs(), day.windSdMs(), 100 * day.turbulence(), day.fromDeg(), day.tempC(), day.pressureMbar(),
                         selection, bounds, outDir, listener, leaderboardListener);
                 if (last == null || Thread.currentThread().isInterrupted()) break;
-                last.lateMarch = LateMarch.check(runner, targets);
+                last.lateMarch = LateMarch.check(runner, targets, bounds.hour, null);
                 if (last.lateMarch == null) break;
                 System.out.println(last.lateMarch.text());
                 Result worse = best == null || last.lateMarch.scoreP50 <= best.lateMarch.scoreP50 ? best : last;

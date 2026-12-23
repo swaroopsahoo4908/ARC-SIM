@@ -66,10 +66,10 @@ public class WeatherDrivenDesign {
         double targetTimeCenterS = (targetTimeMinS + targetTimeMaxS) / 2.0;
 
         File runDir = OutputNaming.uniqueDir(orkFile, outDir, "weatherdesign");
-        if (bounds.lateMarch) runner.setWindsAloft(LateMarch.profile());   // the day-of sweep below flies it too
+        if (bounds.lateMarch) runner.setWindsAloft(LateMarch.profile(bounds.hour));   // the day-of sweep below flies it too
         final boolean useCadMesh = MeshSource.useCad();
 
-        System.out.println("=== ENGINE 3: Weather-Driven Design ===");
+        System.out.println("=== Weather-Driven Design ===");
         System.out.println("Writing this run's output to: " + runDir.getAbsolutePath());
         System.out.printf("Weather @ %s (fetched %s): wind %.2f m/s (gust %.2f m/s, std dev used %.2f m/s), " +
                         "dir %.0f deg, %.1f C, %.1f mbar -- \"%s\"%n",
@@ -176,7 +176,7 @@ public class WeatherDrivenDesign {
         runner.run(new EnvironmentPoint(weather.windAvgMs, windStdDevMs, turbulencePct / 100.0,
                 weather.windDirDeg, weather.tempC, weather.pressureMbar, site));
 
-        System.out.println("=== ENGINE 3 complete ===");
+        System.out.println("=== Weather-Driven Design complete ===");
         return result;
     }
 
@@ -188,7 +188,7 @@ public class WeatherDrivenDesign {
         return () -> {
             if (Thread.currentThread().isInterrupted()) return null;
             SimRunner marginRunner = new SimRunner(mainSolve.savedOrkFile);
-            if (bounds.lateMarch) marginRunner.setWindsAloft(LateMarch.profile());
+            if (bounds.lateMarch) marginRunner.setWindsAloft(LateMarch.profile(bounds.hour));
             Rocket marginRocket = marginRunner.getDocument().getRocket();
             TrapezoidFinSet marginFinSet = RocketComponents.findFinSet(marginRocket);
 
@@ -389,6 +389,7 @@ public class WeatherDrivenDesign {
         b.maxOuterIters = src.maxOuterIters;
         b.varyBuild = src.varyBuild;
         b.lateMarch = src.lateMarch;
+        b.hour = src.hour;
         b.chuteBaseDiameterM = src.chuteBaseDiameterM;
         b.startHoleRadiusM = src.startHoleRadiusM;
         return b;

@@ -153,7 +153,7 @@ class CadModelTest {
         RocketGeometryExtractor.Geometry b = geo(com.arc.sim.lib.Designs.extract(com.arc.sim.lib.Designs.byId("MOD3B")));
         assertNull(CadModel.match(b));
         assertTrue(CadModel.noMatchReason(b).contains("MOD3C"), CadModel.noMatchReason(b));
-        assertEquals("printed mass 241.6 g, PLA Basic", CadModel.mod3c().massNote(g));
+        assertEquals("printed mass 254.6 g, PLA Basic", CadModel.mod3c().massNote(g));
 
         CadModel.Flat f = CadModel.mod3c().build(g, true);
         assertTrue(signedVolumeMm3(f) > 0);

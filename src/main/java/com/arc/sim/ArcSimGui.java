@@ -73,6 +73,18 @@ public class ArcSimGui extends JFrame {
         tabs.addTab("Full Factorial Sweep", buildFullSweepTab());
         tabs.addTab("Design Solver", buildDesignTab());
         tabs.addTab("Weather-Driven Design", buildWeatherTab());
+        com.arc.sim.cfd.CfdPanel.Host panelHost = new com.arc.sim.cfd.CfdPanel.Host() {
+            @Override
+            public void run(String name, com.arc.sim.cfd.CfdPanel.Task task) {
+                runJob(name, task::run);
+            }
+
+            @Override
+            public void log(String text) {
+                appendLog(tagLines(text));
+            }
+        };
+        tabs.addTab("Setup Finder", new SetupPanel(panelHost));
         tabs.addTab("Geometry Exporter", buildGeometryExportTab());
         builderPanel = new RocketBuilderPanel();
         tabs.addTab("Rocket Builder", builderPanel);
@@ -85,25 +97,14 @@ public class ArcSimGui extends JFrame {
         });
         tabs.addTab("Component Library", libraryPanel);
         tabs.addTab("Data Viewer", new DataViewerPanel());
-        com.arc.sim.cfd.CfdPanel.Host cfdHost = new com.arc.sim.cfd.CfdPanel.Host() {
-            @Override
-            public void run(String name, com.arc.sim.cfd.CfdPanel.Task task) {
-                runJob(name, task::run);
-            }
-
-            @Override
-            public void log(String text) {
-                appendLog(tagLines(text));
-            }
-        };
         JTabbedPane cfdTabs = new JTabbedPane();
-        cfdTabs.addTab("Rocket", new com.arc.sim.cfd.CfdPanel(cfdHost));
-        cfdTabs.addTab("Live Launch", new com.arc.sim.cfd.LaunchPanel(cfdHost));
+        cfdTabs.addTab("Rocket", new com.arc.sim.cfd.CfdPanel(panelHost));
+        cfdTabs.addTab("Live Launch", new com.arc.sim.cfd.LaunchPanel(panelHost));
         tabs.addTab("CFD", cfdTabs);
-        tabs.addTab("Fin Lab", new com.arc.sim.fin.FinLabPanel(cfdHost));
-        tabs.addTab("Structural Loads", new com.arc.sim.loads.AirframePanel(cfdHost, com.arc.sim.loads.AirframePanel.Mode.LOADS));
-        tabs.addTab("Dynamic Stability", new com.arc.sim.loads.AirframePanel(cfdHost, com.arc.sim.loads.AirframePanel.Mode.STABILITY));
-        tabs.addTab("Atmosphere", new com.arc.sim.atmo.AtmospherePanel(cfdHost));
+        tabs.addTab("Fin Lab", new com.arc.sim.fin.FinLabPanel(panelHost));
+        tabs.addTab("Structural Loads", new com.arc.sim.loads.AirframePanel(panelHost, com.arc.sim.loads.AirframePanel.Mode.LOADS));
+        tabs.addTab("Dynamic Stability", new com.arc.sim.loads.AirframePanel(panelHost, com.arc.sim.loads.AirframePanel.Mode.STABILITY));
+        tabs.addTab("Atmosphere", new com.arc.sim.atmo.AtmospherePanel(panelHost));
         hostingPanel = new HostingPanel(this::showPasswordDialog);
         tabs.addTab("Hosting", hostingPanel);
         mainTabs = tabs;
@@ -510,10 +511,11 @@ public class ArcSimGui extends JFrame {
         bindPersistentSpinner("engine2.windDir", windDir);
         bindPersistentSpinner("engine2.tempC", tempC);
         bindPersistentSpinner("engine2.pressureMbar", pressureMbar);
-        LateMarch.Afternoon march = LateMarch.typical();
-        JComboBox<String> conditions = conditionsBox("engine2.conditions", "Entered below", on -> {
+        JComboBox<String> conditions = conditionsBox("engine2.conditions", "Entered below", hour -> {
+            boolean on = hour > 0;
             siteSelector.lockToSpaar(on);
             if (on) {
+                LateMarch.Afternoon march = LateMarch.typical(hour);
                 windAvg.setValue(march.windMs());
                 windStdDev.setValue(march.windSdMs());
                 turbulencePct.setValue(100 * march.turbulence());
@@ -618,7 +620,8 @@ public class ArcSimGui extends JFrame {
             bounds.maxFinHeightM = (Double) maxFinHeightM.getValue();
             bounds.maxHoleRadiusM = (Double) maxHoleRadiusIn.getValue() * 0.0254;
             bounds.maxOuterIters = (Integer) maxSolverPasses.getValue();
-            bounds.lateMarch = conditions.getSelectedIndex() == 0;
+            bounds.lateMarch = marchHour(conditions) > 0;
+            bounds.hour = LateMarch.hour(marchHour(conditions));
 
             SimRunner runner = inspectedRunner[0];
             File ork = new File(orkField.getText().trim());
@@ -666,19 +669,37 @@ public class ArcSimGui extends JFrame {
         return withPadding(panel);
     }
 
-    private static final String LATE_MARCH_HINT = "Late March solves for the median of 190 real afternoons (dry, wind up to 20 mph) at 2 pm, "
+    private static final String LATE_MARCH_HINT = "Late March solves for the median of about 190 real days (dry, wind up to 20 mph) at that launch time, "
             + "20 to 31 March 2007 to 2026, with the wind measured at Lancaster Airport, then flies the design on every one of them and logs how often it scores.";
 
-    /** Late March at SPAAR (the default, first) or the tab's own conditions; {@code apply} gets true for late March, now and on each change. */
-    private static JComboBox<String> conditionsBox(String key, String other, java.util.function.Consumer<Boolean> apply) {
-        JComboBox<String> box = new JComboBox<>(new String[]{LateMarch.LABEL + " (default)", other});
-        if ("own".equals(AppConfig.get().getField(key, "march"))) box.setSelectedIndex(1);
+    /**
+     * Late March at SPAAR, 2 pm (the default, first) or another launch time, or the tab's own conditions; {@code apply} gets the
+     * hour, or 0 for the tab's own, now and on each change.
+     */
+    private static JComboBox<String> conditionsBox(String key, String other, java.util.function.IntConsumer apply) {
+        JComboBox<String> box = new JComboBox<>();
+        box.addItem(LateMarch.LABEL + " (default)");
+        for (int h = LateMarch.FIRST_HOUR; h <= LateMarch.LAST_HOUR; h++) if (h != LateMarch.HOUR) box.addItem(LateMarch.label(h));
+        box.addItem(other);
+        box.setMaximumRowCount(14);
+        String saved = AppConfig.get().getField(key, "march");
+        if ("own".equals(saved)) box.setSelectedIndex(box.getItemCount() - 1);
+        else if (saved.matches("march\\d+")) box.setSelectedItem(LateMarch.label(Integer.parseInt(saved.substring(5))));
         box.addActionListener(e -> {
-            AppConfig.get().setField(key, box.getSelectedIndex() == 0 ? "march" : "own");
-            apply.accept(box.getSelectedIndex() == 0);
+            int h = marchHour(box);
+            AppConfig.get().setField(key, h == 0 ? "own" : h == LateMarch.HOUR ? "march" : "march" + h);
+            apply.accept(h);
         });
-        apply.accept(box.getSelectedIndex() == 0);
+        apply.accept(marchHour(box));
         return box;
+    }
+
+    /** The launch hour picked in a {@link #conditionsBox}, or 0 for the tab's own conditions. */
+    private static int marchHour(JComboBox<String> box) {
+        int i = box.getSelectedIndex();
+        if (i == 0) return LateMarch.HOUR;
+        for (int h = LateMarch.FIRST_HOUR; h <= LateMarch.LAST_HOUR; h++) if (LateMarch.label(h).equals(box.getSelectedItem())) return h;
+        return 0;
     }
 
     private JPanel buildGeometryExportTab() {
@@ -903,13 +924,14 @@ public class ArcSimGui extends JFrame {
         });
 
         JSpinner[] weatherSpinners = {windAvgSpinner, windGustSpinner, windStdDevSpinner, turbulencePctSpinner, windDirSpinner, tempSpinner, pressureSpinner};
-        JComboBox<String> conditions = conditionsBox("engine4.conditions", "Live weather or forecast", on -> {
+        JComboBox<String> conditions = conditionsBox("engine4.conditions", "Live weather or forecast", hour -> {
+            boolean on = hour > 0;
             weatherSiteSelector.lockToSpaar(on);
             for (JSpinner sp : weatherSpinners) sp.setEnabled(!on);
             fetchButton.setEnabled(!on);
             fetchForecastButton.setEnabled(!on);
             if (on) {
-                LateMarch.Afternoon march = LateMarch.typical();
+                LateMarch.Afternoon march = LateMarch.typical(hour);
                 windAvgSpinner.setValue(march.windMs());
                 windGustSpinner.setValue(march.gustMs());
                 windStdDevSpinner.setValue(march.windSdMs());
@@ -917,7 +939,7 @@ public class ArcSimGui extends JFrame {
                 windDirSpinner.setValue(march.fromDeg());
                 tempSpinner.setValue(march.tempC());
                 pressureSpinner.setValue(march.pressureMbar());
-                weatherStatusLabel.setText(LateMarch.LABEL + ": " + LateMarch.reading().conditionText);
+                weatherStatusLabel.setText(LateMarch.label(hour) + ": " + LateMarch.reading(hour).conditionText);
             } else {
                 turbulencePctSpinner.setValue(17.0);
                 SwingUtilities.invokeLater(() -> doFetch[0].run());
@@ -1079,7 +1101,7 @@ public class ArcSimGui extends JFrame {
                         "ballast/parachute/fin set to use.", "Not inspected yet", JOptionPane.WARNING_MESSAGE);
                 return;
             }
-            boolean march = conditions.getSelectedIndex() == 0;
+            boolean march = marchHour(conditions) > 0;
             if (!march && !weatherClient.hasCached()) {
                 JOptionPane.showMessageDialog(this, "No weather data yet -- wait for the fetch to finish (see status above).",
                         "Weather not ready", JOptionPane.WARNING_MESSAGE);
@@ -1102,13 +1124,14 @@ public class ArcSimGui extends JFrame {
             bounds.maxOuterIters = (Integer) maxSolverPasses.getValue();
             bounds.varyBuild = varyBuild.isSelected();
             bounds.lateMarch = march;
+            bounds.hour = LateMarch.hour(marchHour(conditions));
 
             SimRunner runner = inspectedRunner[0];
             File ork = new File(orkField.getText().trim());
             File outDir = resolveOutDir(outDirField, ork, OutputNaming.WEATHER_DESIGN_FOLDER);
             int sweepSamples = (Integer) localSweepSamples.getValue();
 
-            WeatherClient.Reading base = march ? LateMarch.reading() : weatherClient.cachedReading();
+            WeatherClient.Reading base = march ? LateMarch.reading(bounds.hour) : weatherClient.cachedReading();
             WeatherClient.Reading effective = new WeatherClient.Reading(
                     base.locationName, (Double) windAvgSpinner.getValue(), (Double) windGustSpinner.getValue(),
                     (Double) windDirSpinner.getValue(), (Double) tempSpinner.getValue(), (Double) pressureSpinner.getValue(),

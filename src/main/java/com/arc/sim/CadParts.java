@@ -51,7 +51,8 @@ public final class CadParts {
         if (m != null) {
             for (Map.Entry<String, CadModel.Flat> e : m.airframeParts().entrySet()) {
                 parts.add(new Part(e.getKey(), upright(CadModel.toTriangles(e.getValue()), m.printsForeEndDown(e.getKey())),
-                        m.name() + " CAD" + ("motor_spacer".equals(e.getKey()) ? ", for 83 mm motors (F20W, F42T)" : "")));
+                        m.name() + " CAD" + ("motor_spacer".equals(e.getKey()) ? ", for 83 mm motors (F20W, F42T)"
+                        : "ballast_cup".equals(e.getKey()) ? ", screws into the nose; holds up to 23 US nickels" : "")));
             }
             int i = 1;
             for (RocketGeometryExtractor.FinShape fs : geo.fins) {

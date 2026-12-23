@@ -1230,15 +1230,19 @@ function requireFile(field, label) {
   return p;
 }
 
-/** Late March at SPAAR (the default) or the tab's own conditions; apply(true) for late March, now and on each change. */
+/** Late March at SPAAR, 2 pm (the default) or another launch time, or the tab's own conditions; apply(typical day, or null for the tab's own), now and on each change. */
 function conditionsBox(key, other, apply) {
-  const box = W.combo([{ value: 'march', label: S.info.lateMarch.label + ' (default)' }, { value: 'own', label: other }], store.get('f.' + key, 'march'));
-  box.march = () => box.value === 'march';
-  box.addEventListener('change', () => { store.set('f.' + key, box.value); apply(box.march()); });
-  apply(box.march());
+  const { hour, hours } = S.info.lateMarch, first = hours.find((h) => h.hour === hour);
+  const value = (h) => (h.hour === hour ? 'march' : 'march' + h.hour);
+  const box = W.combo([{ value: 'march', label: first.label + ' (default)' }, ...hours.filter((h) => h !== first).map((h) => ({ value: value(h), label: h.label })), { value: 'own', label: other }],
+    store.get('f.' + key, 'march'));
+  box.day = () => hours.find((h) => value(h) === box.value) || null;
+  box.fields = () => ({ lateMarch: !!box.day(), ...(box.day() ? { lateMarchHour: box.day().hour } : {}) });
+  box.addEventListener('change', () => { store.set('f.' + key, box.value); apply(box.day()); });
+  apply(box.day());
   return box;
 }
-const LATE_MARCH_HINT = 'Late March solves for the median of 190 real afternoons (dry, wind up to 20 mph) at 2 pm, 20 to 31 March 2007 to 2026, with the wind measured at Lancaster Airport, then flies the design on every one of them and reports how often it scores.';
+const LATE_MARCH_HINT = 'Late March solves for the median of about 190 real days (dry, wind up to 20 mph) at that launch time, 20 to 31 March 2007 to 2026, with the wind measured at Lancaster Airport, then flies the design on every one of them and reports how often it scores.';
 
 // ================================================================== Design Solver (buildDesignTab)
 function engine2Tab() {
@@ -1249,8 +1253,8 @@ function engine2Tab() {
   const targetApogee = sp('targetApogee', 243.84, 0, 100000, 1), tMin = sp('targetTimeMin', 37.5, 0, 600, 0.5), tMax = sp('targetTimeMax', 39.5, 0, 600, 0.5);
   const windAvg = sp('windAvg', 3.8, 0, 20, 0.1), windStd = sp('windStdDev', 0.6, 0, 5, 0.1), turb = sp('turbulencePct', 17, 0, 50, 0.5), windDir = sp('windDir', 270, 0, 360, 0.5),
     tempC = sp('tempC', 7.06, -50, 60, 0.5), press = sp('pressureMbar', 999.76, 800, 1100, 0.5);
-  const conditions = conditionsBox('engine2.conditions', 'Entered below', (on) => {
-    const m = S.info.lateMarch;
+  const conditions = conditionsBox('engine2.conditions', 'Entered below', (m) => {
+    const on = !!m;
     site.lock(on);
     if (on) { windAvg.setValue(m.windAvg); windStd.setValue(m.windStdDev); turb.setValue(m.turbulencePct); windDir.setValue(m.windDir); tempC.setValue(m.tempC); press.setValue(m.pressureMbar); }
     [windAvg, windStd, turb, windDir, tempC, press].forEach((x) => x.setEnabled(!on));
@@ -1290,7 +1294,7 @@ function engine2Tab() {
     if (!ins.state.inspected) return D.message('Not inspected yet', "Click 'Inspect Rocket' first so the solver knows which ballast/parachute/fin set to use.", 'warn');
     board.clear();
     Jobs.start('/api/jobs/design', {
-      path: ork.value.trim(), options: opts.read(), selection: ins.selection(), outDir: outDir.value.trim(), useCad: S.info.meshUsesCad, lateMarch: conditions.march(),
+      path: ork.value.trim(), options: opts.read(), selection: ins.selection(), outDir: outDir.value.trim(), useCad: S.info.meshUsesCad, ...conditions.fields(),
       env: { site: site.site(), windAvg: windAvg.value, windStdDev: windStd.value, turbulencePct: turb.value, windDir: windDir.value, tempC: tempC.value, pressureMbar: press.value },
       targets: { apogeeM: targetApogee.value, timeMinS: tMin.value, timeMaxS: tMax.value },
       bounds: { maxBallastKg: maxBallast.value, maxFinHeightM: maxFin.value, maxHoleRadiusIn: maxHole.value, maxPasses: maxPasses.value },
@@ -1361,8 +1365,8 @@ function engine3Tab() {
     catch (e) { status.textContent = 'Forecast fetch failed: ' + e.message; }
     finally { fetchFc.disabled = false; }
   });
-  const conditions = conditionsBox('engine4.conditions', 'Live weather or forecast', (on) => {
-    const m = S.info.lateMarch;
+  const conditions = conditionsBox('engine4.conditions', 'Live weather or forecast', (m) => {
+    const on = !!m;
     site.lock(on);
     [windAvg, windGust, windStd, turb, windDir, temp, press].forEach((x) => x.setEnabled(!on));
     fetchNow.disabled = on; fetchFc.disabled = on;
@@ -1438,14 +1442,14 @@ function engine3Tab() {
         turbulencePct: turb.value, windDir: windDir.value, tempC: temp.value, pressureMbar: press.value },
       targets: { apogeeM: targetApogee.value, timeMinS: tMin.value, timeMaxS: tMax.value },
       bounds: { maxBallastKg: maxBallast.value, maxFinHeightM: maxFin.value, maxHoleRadiusIn: maxHole.value, maxPasses: maxPasses.value },
-      localSweepSamples: samples.value, varyBuild: varyBuild.checked, lateMarch: conditions.march(),
+      localSweepSamples: samples.value, varyBuild: varyBuild.checked, ...conditions.fields(),
     }, (j) => {
       mainBoard.update(j.boards && j.boards.main); localBoard.update(j.boards && j.boards.local);
       if (j.total > 0 && j.state === 'running') eta.textContent = `Progress: ${grp(j.processed)} / ${grp(j.total)} -- ETA ${j.eta || '--'}`;
     }, (j) => {
       eta.textContent = 'Done.';
       if (j.result && j.result.runKey) { lastKey = j.result.runKey; report.disabled = false; }
-      if (j.state === 'done' && j.result && j.result.main) designSummary('Weather-Driven Design: design for ' + (conditions.march() ? 'late March' : 'today\'s weather'), j.result.main, j.result);
+      if (j.state === 'done' && j.result && j.result.main) designSummary('Weather-Driven Design: design for ' + (conditions.day() ? 'late March' : 'today\'s weather'), j.result.main, j.result);
     });
   }, { primary: true });
   const top = el('div', { class: 'fill' }, preview.box, el('div', { class: 'scroll fill' }, grouped));
@@ -1511,7 +1515,7 @@ function builderTab() {
   B.remove = W.button('Remove Component', async () => { const ok = await D.confirm('Remove component', 'Remove the selected component and everything inside it?', ['No', 'Yes']); if (ok === 1) comp('remove', {}); });
   B.up = W.button('Move Up', () => comp('move', { dir: 'up' })); B.down = W.button('Move Down', () => comp('move', { dir: 'down' }));
   const newB = W.button('New Rocket', async () => { if (!await discardOk()) return; openRocket({ source: 'template' }); },
-    { tip: 'Starts from a copy of MOD3C-CAD, the default rocket (50 mm fins, F15-4, printed masses from its CAD). The other designs are under Library' });
+    { tip: 'Starts from a copy of MOD3C-CAD, the default rocket (50 mm fins, F20W-4, printed masses from its CAD). The other designs are under Library' });
   const openB = W.button('Open .ork...', async () => { if (!await discardOk()) return; const f = await chooseFile('Open', ['ork']); if (f) openRocket({ source: 'file', path: f }); });
   const saveB = W.button('Save', () => doSave()), saveAsB = W.button('Save As...', () => doSaveAs());
   const addB = W.button('Add Component ▾');
@@ -2743,6 +2747,15 @@ function launchDayTab() {
     solve: solve.checked, flights: flights.value, wx: wxStatus.textContent, useCal: useCal.checked, eggOn: eggOn.checked, eggG: egg.value, eggLimit: eggLimit.value, padding: padding.value });
   [rocket, mass, egg, eggOn, eggLimit, padding, useCal, delay, wAvg, wGust, wDir, temp, press, rod, tFt, tMin, tMax, solve, flights].forEach((i) => i.addEventListener('change', save));
 
+  /** What the server needs to fly this rocket here. */
+  const request = (path) => ({
+    path, options: { ...(motor ? { motor: motor.spec } : {}), ...(delay.value !== '' ? { delayS: +delay.value } : {}) }, calibrated: useCal.checked, solveBallast: solve.checked, flights: +flights.value, rodAngleDeg: +rod.value || 0,
+    massG: mass.value.trim() ? +mass.value : undefined, eggMassG: eggOn.checked ? +egg.value : undefined,
+    eggLimitN: eggLimit.value.trim() ? +eggLimit.value : undefined, paddingMm: padding.value.trim() ? +padding.value : undefined,
+    weather: { site: siteSpec(), windAvg: +wAvg.value || 0, windGust: +wGust.value || 0, windDir: +wDir.value || 0, tempC: +temp.value, pressureMbar: +press.value },
+    targets: { apogeeFt: +tFt.value || 800, timeMinS: +tMin.value || 37, timeMaxS: +tMax.value || 40 },
+  });
+
   // Run
   const out = el('div', { class: 'ld-out' });
   const prog = el('div', { class: 'ld-prog', style: { display: 'none' } }, el('i'), el('span', {}, ''));
@@ -2753,8 +2766,7 @@ function launchDayTab() {
     if (!rocket.value) return D.message('Pick a rocket', 'Choose the .ork file of the rocket you are flying.', 'warn');
     save();
     const qkey = 'quick.' + [rocket.value, motor ? motor.spec : '', delay.value, useCal.checked ? 'cal' : 'raw'].join('|');
-    const weather = { site: siteSpec(), windAvg: +wAvg.value || 0, windGust: +wGust.value || 0, windDir: +wDir.value || 0, tempC: +temp.value, pressureMbar: +press.value };
-    const targets = { apogeeFt: +tFt.value || 800, timeMinS: +tMin.value || 37, timeMaxS: +tMax.value || 40 };
+    const { weather, targets } = request('');
     const offline = (why) => {
       running = null; go.textContent = 'Check this flight'; prog.style.display = 'none';
       const model = store.get(qkey, null);
@@ -2769,11 +2781,7 @@ function launchDayTab() {
     out.innerHTML = '';
     prog.style.display = ''; prog.lastChild.textContent = 'Starting...'; prog.firstChild.style.width = '0%';
     go.textContent = 'Cancel';
-    const body = {
-      path, options: { ...(motor ? { motor: motor.spec } : {}), ...(delay.value !== '' ? { delayS: +delay.value } : {}) }, calibrated: useCal.checked, solveBallast: solve.checked, flights: +flights.value, rodAngleDeg: +rod.value || 0,
-      massG: mass.value.trim() ? +mass.value : undefined, eggMassG: eggOn.checked ? +egg.value : undefined,
-      eggLimitN: eggLimit.value.trim() ? +eggLimit.value : undefined, paddingMm: padding.value.trim() ? +padding.value : undefined, weather, targets,
-    };
+    const body = request(path);
     try {
       const j = await Jobs.start('/api/jobs/launchday', body, (u) => {
         if (u.state === 'queued') prog.lastChild.textContent = 'Waiting for a free core...';
@@ -2844,6 +2852,39 @@ function launchDayTab() {
     out.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  // Windy-day card: worked out once on the server, kept on this phone, then only looked up at the pad.
+  const wcBox = el('div', { class: 'ld-out' }), wcMph = num('', 1, 'mph'), wcMake = el('button', { type: 'button', class: 'ld-btn' }, 'Work out the card'), wcNote = el('div', { class: 'ld-hint' });
+  const drawCard = () => {
+    const c = store.get('windcard', null);
+    wcBox.innerHTML = '';
+    if (!c) { wcNote.textContent = 'Not made yet. Do it with a connection (tonight, or in the car); after that it works with no signal.'; return; }
+    wcMake.textContent = 'Work it out again';
+    wcNote.textContent = `For ${c.rocket}, ${c.motor}, ${c.liftoffG.toFixed(0)} g ready to fly with ${c.nowG.toFixed(0)} g in "${c.ballast}". Made ${c.made.replace('T', ' ')} for ${c.tempC.toFixed(0)} C, gusts ${(2.5 * c.turbulencePct).toFixed(0)}% over the mean.`;
+    if (wcMph.value.trim() === '') return;
+    wcBox.append(windCardAt(c, +wcMph.value));
+  };
+  wcMph.addEventListener('input', drawCard);
+  wcMake.addEventListener('click', async () => {
+    if (!rocket.value) return D.message('Pick a rocket', 'Choose the .ork file of the rocket you are flying.', 'warn');
+    save();
+    const label = wcMake.textContent;
+    wcMake.disabled = true; wcMake.textContent = 'Starting...';
+    const back = (why) => { wcMake.disabled = false; wcMake.textContent = label; if (why) wcNote.textContent = why; };
+    try {
+      let path = rocket.value;
+      if (path.startsWith('design:')) path = (await api('/api/designs/' + path.slice(7), { quiet: true })).path;
+      await Jobs.start('/api/jobs/windcard', request(path), (u) => {
+        wcMake.textContent = u.state === 'queued' ? 'Waiting for a free core...' : u.total > 0 ? `Flying it... ${(100 * u.processed / u.total).toFixed(0)}%` : 'Flying it...';
+      }, (u) => {
+        back();
+        if (u.state !== 'done' || !u.result) { wcNote.textContent = 'The card was not finished.'; return; }
+        store.set('windcard', u.result);
+        if (wcMph.value.trim() === '') wcMph.value = mph(+wAvg.value || 0);
+        drawCard();
+      });
+    } catch (e) { back('The server could not be reached.'); }
+  });
+
   // Model scorecard: predictions against what flew, and the model's bias per rocket over the season.
   const scoreBox = el('div', {}, el('div', { class: 'ld-hint' }, 'Loading...'));
   const signed = (v, d, u) => (v === null || v === undefined ? '-' : `${v >= 0 ? '+' : ''}${v.toFixed(d)}${u}`);
@@ -2891,7 +2932,36 @@ function launchDayTab() {
       el('div', { class: 'ld-row' }, field('Temp (C)', temp), field('Pressure (mbar)', press), field('Rail tilt (deg)', rod))),
     card('Targets', el('div', { class: 'ld-row' }, field('Altitude (ft)', tFt), field('Time min (s)', tMin), field('Time max (s)', tMax)),
       el('label', { class: 'ld-checkrow' }, solve, ' Find the ballast for the altitude target'), field('Accuracy', flights)),
-    go, prog, out, card('Model scorecard', scoreBox));
+    go, prog, out,
+    card('Windy-day card', field('Wind at the pad now (mph)', wcMph, 'Average over a minute or so, held up at arm\'s length.'), wcBox, wcMake, wcNote),
+    card('Model scorecard', scoreBox));
+}
+
+/** The windy-day card read at one wind: numbers go straight between the two winds either side, the worse go/no-go of the two counts. */
+function windCardAt(c, mph) {
+  const rows = c.rows, rank = { go: 0, caution: 1, nogo: 2 };
+  if (!(mph >= 0)) return el('div', { class: 'ld-hint' }, 'Type the wind in mph.');
+  if (mph > rows[rows.length - 1].mph) return el('div', {}, el('div', { class: 'ld-big wc-nogo' }, 'No-go'), el('div', { class: 'ld-hint' }, `${mph} mph is over the NAR safety code's 20 mph limit. Wait for it to drop.`));
+  let i = 1;
+  while (i < rows.length - 1 && rows[i].mph < mph) i++;
+  const a = rows[i - 1], b = rows[i], f = (mph - a.mph) / (b.mph - a.mph);
+  const mix = (g) => { const x = g(a), y = g(b); return x === null || x === undefined || y === null || y === undefined ? null : x + f * (y - x); };
+  const change = 5 * Math.round(mix((r) => r.changeG) / 5), nickels = Math.abs(change) / 5;
+  const fx = (v, d = 0) => (v === null ? '-' : v.toFixed(d));
+  const used = f <= 0 ? [a] : f >= 1 ? [b] : [a, b], worst = used.reduce((m, r) => (rank[r.level] >= rank[m.level] ? r : m));
+  const stat = (label, val, sub) => el('div', { class: 'ld-stat' }, el('span', { class: 'ld-label' }, label), el('b', {}, val), sub ? el('span', { class: 'ld-hint' }, sub) : null);
+  return el('div', { class: 'ld-out' },
+    el('div', { class: 'ld-big wc-' + worst.level }, { go: 'Go', caution: 'Go, with care', nogo: 'No-go' }[worst.level]),
+    el('div', { class: 'ld-big' }, change === 0 ? 'Leave the nose weight as it is' : `${change > 0 ? 'Add' : 'Take out'} ${Math.abs(change)} g (${nickels} nickel${nickels === 1 ? '' : 's'})`),
+    el('div', { class: 'ld-hint' }, `${(c.nowG + change).toFixed(0)} g in the nose, ${(c.liftoffG + change).toFixed(0)} g ready to fly.`),
+    el('div', { class: 'ld-grid' },
+      stat('Height', `${fx(mix((r) => r.p.apogeeFt))} +/- ${fx(mix((r) => r.p.apogeeSdFt))} ft`),
+      stat('Flight time', `${fx(mix((r) => r.p.timeS), 1)} +/- ${fx(mix((r) => r.p.timeSdS), 1)} s`, `${fx(100 * mix((r) => r.p.inWindow))}% inside the window`),
+      stat('ARC score', fx(mix((r) => r.p.score)), change === 0 ? '' : `${fx(mix((r) => r.asIsScore))} if you change nothing`),
+      stat('Drift', `${fx(mix((r) => r.p.driftM))} m`, 'downwind')),
+    ...worst.why.map((w) => el('div', { class: 'ld-check ' + w.level }, el('i'),
+      el('span', {}, w.text.startsWith('Gusts may') ? `Gusts may reach ${(mph * (1 + c.turbulencePct / 50)).toFixed(0)} mph; the NAR limit is 20 mph. Launch in a lull.` : w.text))),
+    c.always && c.always.length ? el('details', { class: 'ld-hint' }, el('summary', {}, `${c.always.length} cautions about the rocket itself, in any wind`), ...c.always.map((w) => el('div', { class: 'ld-check info' }, el('i'), el('span', {}, w.text)))) : null);
 }
 
 /**
@@ -3005,6 +3075,7 @@ async function init() {
   MainTabs = W.tabs([
     ['Design Solver', engine2Tab()],
     ['Weather-Driven Design', engine3Tab()],
+    ['Setup Finder', remotePanel('setup')],
     ['Geometry Exporter', geometryTab()],
     ['Rocket Builder', builderTab()],
     ['Component Library', libraryTab()],

@@ -290,7 +290,7 @@ public final class LaunchDay {
         return p;
     }
 
-    private static void checks(Result r, EnvironmentPoint env, ArcScore.Targets t) {
+    static void checks(Result r, EnvironmentPoint env, ArcScore.Targets t) {
         Prediction p = r.withBallast != null ? r.withBallast : r.asWeighed;
         double gust = env.windSpeedAvgMs + 2 * env.windSpeedStdDevMs;
         if (env.windSpeedAvgMs > MAX_WIND_MS) {

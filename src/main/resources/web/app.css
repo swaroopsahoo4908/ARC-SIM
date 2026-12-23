@@ -255,6 +255,9 @@ table.jt.auto { table-layout: auto; }
 .ld-prog i { position: absolute; left: 0; top: 0; bottom: 0; background: #6382bf; transition: width .3s; }
 .ld-prog span { position: relative; display: block; text-align: center; line-height: 30px; font-size: 14px; color: #1f3f73; }
 .ld-big { font-size: 26px; font-weight: bold; color: #1f5fa8; }
+.wc-go { color: #2e7d32; }
+.wc-caution { color: #9a6a00; }
+.wc-nogo { color: #b01c2e; }
 .ld-big.small { font-size: 18px; color: #9a6a00; }
 .ld-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ld-stat { display: flex; flex-direction: column; gap: 2px; padding: 8px; background: #f4f7fb; border-radius: 8px; }

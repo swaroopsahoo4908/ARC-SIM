@@ -37,6 +37,8 @@ public class RocketInspector {
 
     public static MassComponent suggestBallastDefault(Rocket rocket) {
         try {
+            MassComponent nose = RocketComponents.findNoseBallast(rocket);
+            if (nose != null) return nose;
             List<RocketComponent> topLevel = rocket.getChildren();
             if (topLevel.isEmpty()) return null;
             RocketComponent lastStage = topLevel.get(topLevel.size() - 1);

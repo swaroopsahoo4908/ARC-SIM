@@ -144,7 +144,7 @@ public final class AirframePanel extends JPanel {
         browse.addActionListener(e -> com.arc.sim.Dialogs.chooseInto(this, orkField,
                 orkField.getText().isBlank() ? AppConfig.appDir() : new File(orkField.getText()).getParentFile(), false, "ork", "OpenRocket files (*.ork)"));
         JButton template = new JButton(com.arc.sim.lib.DefaultRocket.ID);
-        template.setToolTipText("Use the default rocket, MOD3C with its CAD masses, 50 mm fins and an F15-4");
+        template.setToolTipText("Use the default rocket, MOD3C with its CAD masses, 50 mm fins and an F20W-4");
         template.addActionListener(e -> {
             try {
                 orkField.setText(com.arc.sim.lib.Designs.extract(com.arc.sim.lib.DefaultRocket.design()).getPath());

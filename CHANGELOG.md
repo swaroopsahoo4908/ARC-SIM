@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Added (setup finder, launch time, windy-day card)
+- *Setup Finder* tab (window and browser): picks the motor, delay, parachute and nose weight together over the real late-March days, without touching the printed parts. For MOD3C-CAD it picks the F20W-4 with an 18 in chute and 65 g in the nose: mean ARC score 26, against 40 for the best F42T and 105 for the best F15. `SetupSearch`, `SetupPanel`, `SetupSearchTest`.
+- *Best Hour to Fly* on the same tab, 7 am to 6 pm. With the F20W-4 the hour matters little: mean score 17 at 7 am with the nose weight set for it, 26 at 2 pm.
+- *Launch time* for late March in the Design Solver and Weather-Driven Design. Weather for each hour is from Lancaster Airport, with its own wind aloft: at 7 am the pad has 6 mph and 800 ft has about 19.
+- Launch Day, *Windy-day card*: type the wind at the pad, get the nickels to add or take out, the height and time to expect, and go or no-go. It works with no signal once made. `WindCard`.
+- MOD3C CAD: a printed cup for up to 23 US nickels (115 g) that screws into a threaded socket in the nose, shown and exported with the other parts.
+
+### Changed (default rocket)
+- *MOD3C-CAD* now flies the F20W-4 with 13 nickels in the nose and the motor spacer: median 806 ft and 37.7 s over the 190 afternoons, 62% inside the time window. An untouched copy of the F15-4 version is brought up to date.
+- Ballast in the nose cone is used before ballast in the lowest tube by the Design Solver, Launch Day, rocket options and flight-log fits.
+- The motor spacer counts only with motors short enough to need it.
+
 ### Added (late-March weather, NAR sites)
 - *Late March, 2 pm, SPAAR Lancaster* is the default weather in the Design Solver and Weather-Driven Design, in the window and the browser. The wind is what Lancaster Airport measured at 2 pm EDT on 20 to 31 March, 2007 to 2026: 190 of the 240 afternoons were flyable (dry, wind up to 20 mph). The typical one is 4.6 m/s (10 mph) gusting 7.7 from 285 degrees, 27% turbulence, 10.6 C and 1004.8 mbar at the pad, with wind above 10 m following the median forecast profile. The first version used the ERA5 grid, whose wind ran 15 to 20% under the station. Pick *Entered below* or *Live weather or forecast* for anything else.
 - With it, the solver flies each design on all 190 afternoons and solves again, aimed off, so the median real day hits the targets. The log and the result show apogee, time, share inside the window and ARC score over those days.

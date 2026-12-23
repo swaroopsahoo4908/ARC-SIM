@@ -66,9 +66,9 @@
       "date": "2026-12-22",
       "title": "MOD3C as printed, 50 mm fins",
       "layout": "As MOD3C with 50 mm fin span; 653 mm. The app shows and exports the real printable parts",
-      "massModel": "PLA Basic from the MOD3C CAD (241.6 g printed); no ballast; add 5.4 g for the spacer with 83 mm motors",
-      "motors": "Estes F15-4 (default), F20W-4, AeroTech F42T-4",
-      "summary": "The default rocket, with an 18 in chute. Over 190 real late-March 2 pm afternoons in Lancaster the F15-4 has a median of 736 ft and 38.6 s with no ballast, and loses about 60 ft for every 5 mph of wind past 10. The F20W-4 with 75 to 80 g in the nose and the spacer has about 802 ft and 37.5 s, and scores better: median 23 against 65."
+      "massModel": "PLA Basic from the MOD3C CAD (254.6 g printed, nickel cup included), 13 US nickels (65 g) in the nose, 5.4 g spacer with 83 mm motors",
+      "motors": "AeroTech F20W-4 (default), F42T-4, Estes F15-4",
+      "summary": "The default rocket, with an 18 in chute. Over 190 real late-March 2 pm afternoons in Lancaster it has a median of 806 ft and 37.7 s on the F20W-4, inside the time window on 62% of them, median ARC score 24. The nickels are for 80 g eggs; with 59 g eggs use 21. The F42T-4 needs more nose weight than the cup holds (mean score 40 against 26). On the F15-4 take the nickels out."
     }
   ]
 }

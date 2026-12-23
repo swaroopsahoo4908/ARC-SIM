@@ -92,7 +92,7 @@ public final class CadModel {
     /**
      * MOD3C: 66 mm payload tube, boattail to a 40 mm tail, fins drawn at 50 mm span. The printed joints are not at the
      * .ork section ends (the tail is one part with the boattail), so its parts keep their own names. Masses are PLA
-     * Basic, 1.2406 g per cm3 of extruded volume; the fin mass is for one fin as drawn.
+     * Basic, 1.2406 g per cm3 of extruded volume, the nickel cup in the nose included; the fin mass is for one fin as drawn.
      */
     private static final Spec MOD3C = new Spec("ARC MOD3C", "/cad/mod3c/",
             new double[]{0.100, 0.300, 0.115, 0.138},
@@ -101,7 +101,7 @@ public final class CadModel {
             new String[]{"nose cone", "payload tube", "boattail", "tail tube"},
             0.130, 0.055, 0.055, 0.050, 0.00266,
             new String[]{"nose_cone", "upper", "mid", "lower_body", "motor_mount", "retainer_cap"},
-            List.of("lower_body", "motor_mount"), 205.48, 9.041);
+            List.of("lower_body", "motor_mount"), 218.47, 9.041);
 
     private static final java.util.Map<Spec, CadModel> LOADED = new java.util.HashMap<>();
 
@@ -176,7 +176,7 @@ public final class CadModel {
         return spec.foreEndDown.contains(part);
     }
 
-    /** "printed mass 241.6 g, PLA Basic" for this rocket: ARC V2 in the chosen filament, MOD3C (PLA Basic only) with its fins. */
+    /** "printed mass 254.6 g, PLA Basic" for this rocket: ARC V2 in the chosen filament, MOD3C (PLA Basic only) with its fins. */
     public String massNote(RocketGeometryExtractor.Geometry g) {
         if (Double.isNaN(spec.bodyMassG)) {
             return String.format("printed mass %.1f g, %s", PrintMaterial.current().printedMassG, PrintMaterial.current().label);
@@ -287,7 +287,7 @@ public final class CadModel {
 
     /**
      * Each printed part of the airframe on its own, in the rocket frame: nose, upper, mid, lower, motor mount and
-     * retainer cap (and MOD3C's 83 mm motor spacer). Fins come from {@link #singleFin}.
+     * retainer cap (and MOD3C's nickel cup and 83 mm motor spacer). Fins come from {@link #singleFin}.
      */
     public synchronized java.util.LinkedHashMap<String, Flat> airframeParts() {
         java.util.LinkedHashMap<String, Flat> m = new java.util.LinkedHashMap<>();
@@ -300,6 +300,7 @@ public final class CadModel {
         m.put(n[5], flatten(new Mesh[]{retainer}, new byte[]{CLASS_INTERNAL}));
         if (spec == MOD3C) {
             try {
+                m.put("ballast_cup", flatten(new Mesh[]{read(spec, "ballast_cup")}, new byte[]{CLASS_INTERNAL}));
                 m.put("motor_spacer", flatten(new Mesh[]{read(spec, "motor_spacer")}, new byte[]{CLASS_INTERNAL}));
             } catch (IOException e) {
                 throw new IllegalStateException(e);
@@ -326,8 +327,18 @@ public final class CadModel {
 
     private Flat airframeWithInternals() {
         if (airframeWithInternals == null) {
-            airframeWithInternals = flatten(new Mesh[]{nose, upper, mid, lower, retainer, motorMount},
-                    new byte[]{CLASS_AIRFRAME, CLASS_AIRFRAME, CLASS_AIRFRAME, CLASS_AIRFRAME, CLASS_INTERNAL, CLASS_INTERNAL});
+            Mesh[] all = {nose, upper, mid, lower, retainer, motorMount};
+            byte[] cls = {CLASS_AIRFRAME, CLASS_AIRFRAME, CLASS_AIRFRAME, CLASS_AIRFRAME, CLASS_INTERNAL, CLASS_INTERNAL};
+            if (spec == MOD3C) {
+                try {
+                    all = new Mesh[]{nose, upper, mid, lower, retainer, motorMount, read(spec, "ballast_cup"), read(spec, "motor_spacer")};
+                    cls = java.util.Arrays.copyOf(cls, 8);
+                    cls[6] = cls[7] = CLASS_INTERNAL;
+                } catch (IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            airframeWithInternals = flatten(all, cls);
         }
         return airframeWithInternals;
     }

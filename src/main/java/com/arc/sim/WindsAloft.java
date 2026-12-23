@@ -43,12 +43,31 @@ public final class WindsAloft {
     public static final class Profile implements java.io.Serializable {
         public final double[] heightM, speedMs, fromDeg;
         public final String when;
+        /**
+         * Gust sd at each height over the surface gust sd; null = gusts grow with the wind, which suits a mixed afternoon.
+         * On a still morning the wind aloft is fast but smooth, so there it has to be given.
+         */
+        public final double[] gustRatio;
 
         public Profile(double[] heightM, double[] speedMs, double[] fromDeg, String when) {
+            this(heightM, speedMs, fromDeg, when, null);
+        }
+
+        public Profile(double[] heightM, double[] speedMs, double[] fromDeg, String when, double[] gustRatio) {
             this.heightM = heightM;
             this.speedMs = speedMs;
             this.fromDeg = fromDeg;
             this.when = when;
+            this.gustRatio = gustRatio;
+        }
+
+        double gustRatioAt(double z) {
+            int n = heightM.length;
+            if (z <= heightM[0]) return gustRatio[0];
+            if (z >= heightM[n - 1]) return gustRatio[n - 1];
+            int i = 1;
+            while (heightM[i] < z) i++;
+            return gustRatio[i - 1] + (gustRatio[i] - gustRatio[i - 1]) * (z - heightM[i - 1]) / (heightM[i] - heightM[i - 1]);
         }
 
         /** Speed and direction at height z, interpolated as a vector between levels (held beyond the ends). */

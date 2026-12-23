@@ -126,6 +126,7 @@ public final class RocketOptions {
                 d = std != null && std.length > 0 ? std[0] : 0;
             }
             MotorMount mm = MotorLibrary.assign(rocket, fcid, m, d);
+            RocketComponents.fitMotorSpacer(rocket, fcid);
             rep.add(String.format(Locale.ROOT, "Motor: %s %s (%.2f Ns curve), delay %s s, in %s", m.getManufacturer().getSimpleName(),
                     m.getDesignation(), m.getTotalImpulseEstimate(), fmt(d), ((RocketComponent) mm).getName()));
             String note = MotorLibrary.curveNote(m);

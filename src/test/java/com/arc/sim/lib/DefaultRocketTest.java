@@ -50,14 +50,16 @@ class DefaultRocketTest {
             if (c instanceof info.openrocket.core.rocketcomponent.Parachute p) assertEquals(18 * 0.0254, p.getDiameter(), 1e-9);
         }
 
-        // Flown as it comes: the F15-4, stable off the rail.
+        // Flown as it comes: the F20W-4 with nickels in the nose, stable off the rail.
         com.arc.sim.SimRunner r = new com.arc.sim.SimRunner(DefaultRocket.tempCopy());
         var sim = r.getDocument().getSimulation(0);
         sim.simulate();
         var b = sim.getSimulatedData().getBranch(0);
         var cfg = r.getDocument().getRocket().getSelectedConfiguration().getFlightConfigurationID();
         assertEquals(cfg, sim.getFlightConfigurationId(), "the first simulation flies the file's default motor");
-        assertTrue(sim.getName().startsWith("F15-4"), sim.getName());
+        assertTrue(sim.getName().startsWith("F20W-4"), sim.getName());
+        assertEquals("AeroTech F20W/L-4", r.motorLabel());
+        assertEquals(0.065, com.arc.sim.RocketComponents.findNoseBallast(r.getDocument().getRocket()).getComponentMass(), 1e-9);
         double rail = b.getFirstEvent(info.openrocket.core.simulation.FlightEvent.Type.LAUNCHROD).getTime();
         var t = b.get(info.openrocket.core.simulation.FlightDataType.TYPE_TIME);
         int i = 0;
