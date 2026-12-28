@@ -29,11 +29,12 @@ final class AskRunner {
     private static final int FLIGHTS = 12;
 
     /** What a task found: all of it to read, and the short version to hear. */
+    /** @param mood what the remark after it is about; null = the kind of job, empty = no remark, because something is wrong */
     private record Answer(String text, String spoken, String mood) {
     }
 
     interface Say {
-        /** @param mood how a flight went (great, high, low, windy), for a remark; null = nothing to remark on */
+        /** @param mood how a flight went (great, okay, high, low, windy) or what kind of job it was, for a remark; null = nothing to remark on */
         void say(String text, String spoken, String mood);
     }
 
@@ -102,7 +103,7 @@ final class AskRunner {
                     say.say(head + "Stopped.", "Okay, I stopped it there.", null);
                     return;
                 }
-                say.say(head + answer.text.strip(), answer.spoken, answer.mood);
+                say.say(head + answer.text.strip(), answer.spoken, answer.mood == null ? t.kind : answer.mood.isEmpty() ? null : answer.mood);
             } catch (Exception | LinkageError e) {
                 if (Thread.currentThread().isInterrupted()) return;
                 String why = e.getMessage() == null ? e.toString() : e.getMessage();
@@ -222,9 +223,10 @@ final class AskRunner {
                 }
                 double m = x.weakest == null ? Double.NaN : Math.min(Double.isNaN(x.weakest.tensionMargin) ? 1e9 : x.weakest.tensionMargin, Double.isNaN(x.weakest.bucklingMargin) ? 1e9 : x.weakest.bucklingMargin);
                 for (var f : x.fins) m = Math.min(m, f.margin);
-                return answer(a.said + com.arc.sim.loads.AirframePanel.loadsText(x, base.getName()),
+                return new Answer(a.said + com.arc.sim.loads.AirframePanel.loadsText(x, base.getName()),
                         Double.isNaN(m) ? "The numbers are on the screen." : m < 0 ? "It isn't strong enough: the weakest spot is over its limit. The numbers are on the screen."
-                                : String.format(Locale.ROOT, "It's strong enough in flight: the weakest spot takes about %.0f times the load, with a safety factor in there already. Joints and threads aren't in that number.", m + 1));
+                                : String.format(Locale.ROOT, "It's strong enough in flight: the weakest spot takes about %.0f times the load, with a safety factor in there already. Joints and threads aren't in that number.", m + 1),
+                        m >= 0 ? null : "");
             }
             case "ballast" -> {
                 SimRunner r = changed(base, s);
@@ -233,8 +235,8 @@ final class AskRunner {
                 if (Thread.currentThread().isInterrupted()) return null;
                 if (!d.hasBallast) throw new IllegalStateException("The rocket has no ballast component to change.");
                 double now = d.ballastFileKg * 1000, want = d.ballastSolvedKg * 1000, lift = d.modelMassKg * 1000 + want - now;
-                if (d.cannotReach) return answer(a.said + (want <= 0 ? String.format(Locale.ROOT, "It can't reach %.0f ft even with no ballast: ", goal.targetFt()) : "Even a lot more ballast leaves it too high: ") + flight(d.withBallast),
-                        a.spoken + nickels(d, goal));
+                if (d.cannotReach) return new Answer(a.said + (want <= 0 ? String.format(Locale.ROOT, "It can't reach %.0f ft even with no ballast: ", goal.targetFt()) : "Even a lot more ballast leaves it too high: ") + flight(d.withBallast),
+                        a.spoken + nickels(d, goal), "");
                 long coins = Math.round(want / 5) - Math.round(now / 5);
                 return answer(a.said + String.format(Locale.ROOT, "%.0f g of ballast (%.0f in the file), about %d nickels: %s. %.0f g at liftoff%s.%n", want, now, Math.round(want / 5),
                         coins == 0 ? "leave it as it is" : coins > 0 ? "add " + coins : "take out " + -coins, lift, lift > 650 ? ", over the 650 g limit" : "") + "Then: " + flight(d.withBallast),
@@ -275,7 +277,7 @@ final class AskRunner {
                 }
                 List<SafetyCheck.Item> bad = c.items.stream().filter(i -> i.level().equals("nogo")).toList(), care = c.items.stream().filter(i -> i.level().equals("caution")).toList();
                 String spoken = !bad.isEmpty() ? "No go. The problem is " + titles(bad) + (care.isEmpty() ? "." : ", and watch " + titles(care) + ".") : !care.isEmpty() ? "It passes, with a caution on " + titles(care) + "." : "It passes every check.";
-                return answer(b.append(good).append(" other checks passed.").toString(), a.spoken + spoken);
+                return new Answer(b.append(good).append(" other checks passed.").toString(), a.spoken + spoken, !bad.isEmpty() ? "" : care.isEmpty() ? "safety pass" : "safety caution");
             }
             case "parts" -> {
                 File dir = OutputNaming.uniqueDir(base, folder(base, OutputNaming.CAD_FILES_FOLDER), "parts");
@@ -569,7 +571,7 @@ final class AskRunner {
         b.append(impulse(s)).append(warnings(d.checks));
         long bad = d.checks.stream().filter(c -> c.level.equals("nogo")).count();
         if (bad > 0 && !several) spoken += " It's a no go: " + d.checks.stream().filter(c -> c.level.equals("nogo")).findFirst().orElseThrow().text;
-        String mood = bad > 0 ? null : a.env.windSpeedAvgMs / MPH > 13 ? "windy" : x.scoreMean < 20 ? "great" : off > 60 ? "high" : off < -60 ? "low" : null;
+        String mood = bad > 0 ? "" : a.env.windSpeedAvgMs / MPH > 13 ? "windy" : x.scoreMean < 20 ? "great" : off > 60 ? "high" : off < -60 ? "low" : x.scoreMean < 50 ? "okay" : "bad";
         return new Answer(b.toString(), spoken, mood);
     }
 
@@ -604,9 +606,8 @@ final class AskRunner {
         outcome = new Outcome(off, outside(goal, c.timeP50S), c.scoreP50, ft, c.timeP50S, false, bad.isEmpty() ? null : bad.get(0).title(), r.motorLabel(), c.inWindow, c.timeP50S - 0.5 * (goal.timeMinS() + goal.timeMaxS()));
         boolean crash = c.failed > c.flights / 50 || c.railMarginCal < LateMarch.MIN_MARGIN_CAL - 0.02;
         String verdict = !bad.isEmpty() ? "As it sits, they won't let you fly it: " + titles(bad) + "."
-                : crash ? "Cooked, for now. It isn't stable enough to trust."
-                : c.scoreP50 < 25 ? "Not cooked. It's actually good, which I'm trying to be calm about."
-                : c.scoreP50 < 50 ? "Lightly toasted. It flies, but it's leaving points on the field." : "Cooked, as it stands. Fixable, though.";
+                : crash ? AskText.reply("standing crash")
+                : AskText.reply(c.scoreP50 < 25 ? "standing good" : c.scoreP50 < 50 ? "standing okay" : "standing bad");
         String numbers = String.format(Locale.ROOT, "On the %s, over %d real March days, the usual flight is %.0f feet and %.0f seconds, a score of %.0f.", r.motorLabel(), c.flights, ft, c.timeP50S, c.scoreP50);
         String weak = Math.abs(off) > 25 ? String.format(Locale.ROOT, "The big miss is height, %.0f feet %s.", Math.abs(off), off > 0 ? "high" : "low")
                 : c.inWindow < 0.7 ? String.format(Locale.ROOT, "The weak spot is time: only %.0f percent of the days land inside the window.", 100 * c.inWindow)

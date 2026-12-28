@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed (Skye)
+- Drier: about 120 more lines, remarks after every kind of job and not only flights, and new ones in "are we cooked", "how do we fix it" and "wdym". Lines start at a random one each launch. Still no jokes when something is unsafe, broke, or someone is upset. All in `ask/replies.txt`.
+
 ### Added (Ask: actual conversation)
 - *Ask* follows a conversation about the rocket: "so are we cooked? data on the 3c airframe gives us what?" flies every late-March day on file, checks safety and gives the verdict first. "How do we fix it", "wdym", "says who", "what did the last one get again" and plain reactions work on the last result, and a flight answers the part you asked about first.
 - `AskMeaning`: a small sentence encoder (all-MiniLM-L6-v2, plain Java, 16 MB in the jar) reads phrases by what they mean, next to the word model. On 60 informal prompts neither had seen, 51 came out right; the word model alone got 42 of 80 on a similar set.

@@ -444,7 +444,8 @@ public final class AskPanel extends JPanel {
     static String explain(AskRunner.Outcome o) {
         String h = Math.abs(o.missFt()) < 8 ? "The height is right" : String.format(java.util.Locale.ROOT, "It goes %.0f feet too %s", Math.abs(o.missFt()), o.missFt() > 0 ? "high" : "low");
         String t = Math.abs(o.offS()) < 0.5 ? "the usual time is inside the window" : String.format(java.util.Locale.ROOT, "it's down %.0f seconds too %s", Math.max(1, Math.abs(o.offS())), o.offS() < 0 ? "early" : "late");
-        return String.format(java.util.Locale.ROOT, "Short version: %s, and %s. You pay a point a foot and four points a second, so that's a score around %.0f. Zero is perfect.", h.substring(0, 1).toLowerCase(java.util.Locale.ROOT) + h.substring(1), t, o.score());
+        return String.format(java.util.Locale.ROOT, "Short version: %s, and %s. You pay a point a foot and four points a second, so that's a score around %.0f. %s", h.substring(0, 1).toLowerCase(java.util.Locale.ROOT) + h.substring(1), t, o.score(),
+                AskText.reply(o.score() < 25 ? "explain good" : "explain bad"));
     }
 
     /** The one change that helps most, with an offer to run it. */
@@ -460,18 +461,20 @@ public final class AskPanel extends JPanel {
         }
         if (Math.abs(o.missFt()) > 15) {
             memory.offer("ballast");
-            return String.format(java.util.Locale.ROOT, "Height first. It's %.0f feet %s, so %s. Want me to work out how many?", Math.abs(o.missFt()), o.missFt() > 0 ? "high" : "low", o.missFt() > 0 ? "add nickels" : "take nickels out");
+            return String.format(java.util.Locale.ROOT, "Height first. It's %.0f feet %s, so %s. %s Want me to work out how many?", Math.abs(o.missFt()), o.missFt() > 0 ? "high" : "low", o.missFt() > 0 ? "add nickels" : "take nickels out",
+                    AskText.reply(o.missFt() > 0 ? "fix high" : "fix low"));
         }
         if (Math.abs(o.offS()) >= 0.5) {
             memory.offer("setup");
-            return String.format(java.util.Locale.ROOT, "Height's fine, so it's the chute. It's %.0f seconds %s: go one size %s. Want me to try the sizes?", Math.max(1, Math.abs(o.offS())), o.offS() < 0 ? "short" : "long", o.offS() < 0 ? "up" : "down");
+            return String.format(java.util.Locale.ROOT, "Height's fine, so it's the chute. It's %.0f seconds %s: go one size %s. %s Want me to try the sizes?", Math.max(1, Math.abs(o.offS())), o.offS() < 0 ? "short" : "long", o.offS() < 0 ? "up" : "down",
+                    AskText.reply("fix time"));
         }
         if (o.inWindow() < 0.7 && Math.abs(o.midS()) > 0.4) {
             memory.offer("setup");
-            return String.format(java.util.Locale.ROOT, "Height's fine. It's the time that's shaky: only %.0f percent of the flights land inside the window, mostly on the %s side. A slightly %s chute moves it to the middle. Want me to try the sizes?",
-                    100 * o.inWindow(), o.midS() < 0 ? "short" : "long", o.midS() < 0 ? "bigger" : "smaller");
+            return String.format(java.util.Locale.ROOT, "Height's fine. It's the time that's shaky: only %.0f percent of the flights land inside the window, mostly on the %s side. A slightly %s chute moves it to the middle. %s Want me to try the sizes?",
+                    100 * o.inWindow(), o.midS() < 0 ? "short" : "long", o.midS() < 0 ? "bigger" : "smaller", AskText.reply("fix time"));
         }
-        return "Honestly, leave it alone. Height and time are both where you want them. Set the nickels for the wind on the day, and practice.";
+        return AskText.reply("fix leave");
     }
 
     private String cancel() {
@@ -489,7 +492,7 @@ public final class AskPanel extends JPanel {
         if (now == null) return AskText.reply(asked.matches("(?i).*\\b(?:how'?s? (?:is )?(?:it|things)|hows)\\b.*") ? "how are you" : "nothing running");
         if (!now.started) return "It hasn't started yet. Another job has the computer.";
         double f = now.done, s = (System.currentTimeMillis() - now.since) / 1000.0;
-        String far = f < 0.03 || s < 4 ? "It only just started." : String.format(java.util.Locale.ROOT, "About %.0f percent done, %s left.", 100 * f, time(s * (1 - f) / f));
+        String far = f < 0.03 || s < 4 ? AskText.reply("status start") : String.format(java.util.Locale.ROOT, "About %.0f percent done, %s left.", 100 * f, time(s * (1 - f) / f));
         return far + (waiting.isEmpty() ? "" : " Then " + waiting.size() + " more.");
     }
 
@@ -541,8 +544,8 @@ public final class AskPanel extends JPanel {
             SwingUtilities.invokeLater(() -> {
                 // Cancelled: she has said so already.
                 if (page != mine || w.cancelled) return;
-                // A remark on every other flight; on all of them it would get old.
-                String quip = mood == null || w.tasks.size() > 1 || ++results % 2 == 0 ? "" : AskText.reply("quip " + mood);
+                // A remark on two results out of three; on all of them it would get old.
+                String quip = mood == null || w.tasks.size() > 1 || ++results % 3 == 0 ? "" : AskText.reply("quip " + mood);
                 say(s + (quip.isEmpty() ? "" : "\nSkye: " + quip));
                 speak(spoken + (quip.isEmpty() ? "" : " " + quip), false);
                 lastResult = spoken;

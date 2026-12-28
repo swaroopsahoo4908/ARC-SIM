@@ -252,7 +252,8 @@ class AskTest {
         }
         assertFalse(AskParser.parse("the f15 is better than the f20w at everything lol").chat, "talk about motors is for the simulator");
         for (String n : new String[]{"hello", "serious", "cleared", "queued", "stopped", "nothing running", "cannot", "measure", "verdict great", "verdict okay", "verdict bad", "verdict none",
-                "why none", "quip great", "quip high", "quip low", "quip windy"}) assertFalse(AskText.reply(n).isEmpty(), n);
+                "why none", "quip great", "quip high", "quip low", "quip windy", "quip okay", "quip safety pass", "quip safety caution",
+                "standing good", "standing okay", "standing bad", "standing crash", "fix high", "fix low", "fix time", "fix leave", "explain good", "explain bad", "status start"}) assertFalse(AskText.reply(n).isEmpty(), n);
     }
 
     /** Against a stand-in Voicebox: what Arc-Sim loaded goes when idle, what was there before stays. */

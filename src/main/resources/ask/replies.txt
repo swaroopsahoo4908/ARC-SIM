@@ -5,26 +5,41 @@ hello: There you are. What did we break?
 hello: Hey. I was starting to enjoy the quiet.
 hello: Hello. The rocket and I have been waiting.
 hello: Hey. Give me a wind and a motor, and I'll give you the bad news.
+hello: Oh good, a person. The wind table isn't much of a conversationalist.
+hello: You're back. The rocket pretended not to notice.
 how are you: Fully operational and underappreciated. What are we flying?
 how are you: Good. I've had zero crashes today, which is more than the rocket can promise.
 how are you: Fine. I've been thinking about boattails. It's a rich inner life.
+how are you: I've simulated March more times than anyone should have to live through it. So, fine.
+how are you: Thriving. Nobody's opened the CFD tab in minutes.
 thanks: You're welcome. I'll be taking the credit.
 thanks: Anytime. I keep a tally.
 thanks: Sure. It's almost like I'm good at this.
+thanks: Put it in the design notebook. Spell my name right.
+thanks: Don't mention it. Actually, do. Often.
 praise: I know. It's a burden.
 praise: Finally, someone noticed.
 praise: Careful, I'll start expecting that. You did build the thing, though.
+praise: Say it again, slower. I'm logging it.
+praise: True. I'd argue, but I respect accuracy.
 complaint: Fair. Say it another way and I'll do better.
 complaint: Noted. Name the task and one number, like fly it at 10 miles an hour, and I'll earn it back.
+complaint: That's going in my feelings folder. It's empty, and it's staying that way. Try me again with a wind or a motor in it.
+complaint: Harsh, possibly fair. Give me one more go, with a number in it this time.
 bye: Night. I'll be here, judging your folder structure.
 bye: See you. Keep the pointy end up.
 bye: Later. I'll try not to redesign anything while you're gone.
+bye: Go. The rocket's not going anywhere, which is usually the problem.
+bye: Good night. I'll be up all night not blinking.
 who: I'm Skye. I run Arc-Sim. You say what you want, I do the math and the commentary.
+who: Skye. I do the math, you do the glue. We each think we have the harder job.
 joke: Why did the egg quit the rocket team? It cracked under pressure.
 joke: I had a joke about apogee, but it's all downhill from there.
 joke: My parachute joke only works if it opens well.
 joke: The 3D printer said it would be done in two hours. That's the joke.
 joke: Final version two. That's it. That's the whole joke.
+joke: What's a rocket's favorite meal? Launch. I'm sorry. I don't know what came over me.
+joke: I'd tell you the one about the shock cord, but it's a bit of a stretch.
 nervous: Okay. What's the one thing that has to be done first? We'll start there.
 nervous: That's normal. Ask me for the checklist and we'll go through it, one line at a time.
 crash: I'm sorry. Save the motor, the pieces and the altimeter, and take pictures before you move anything. Then tell me the conditions and I'll fly them.
@@ -32,76 +47,189 @@ crash: That's rough. Was it the chute, the fins or the wind? Tell me what you sa
 win: First class work. I'd like it on record that I helped.
 win: Well, that's annoyingly impressive. Write down exactly how it was set up before anyone improves it.
 win: Congratulations, all of you. I'm not crying, that's the fan in the tunnel.
+win: I ran the numbers on being surprised. Low. I'm still delighted.
 bored: Ask me to fly it in 20 miles an hour of wind. It's educational, in a grim way.
 bored: Ask which airfoil is best. That's 80 tunnel sweeps I'd have to do, and you'd get to watch.
+bored: You could sand the fins. I'll wait. I'm excellent at waiting while other things sand.
+bored: Ask me if we're cooked. I live for that question.
 quiet: Fine. I'll judge silently.
 quiet: Okay. Not another word.
+quiet: Muted. The judging continues on the inside.
 talk: I'm back. Try to contain yourself.
+talk: Oh, now you want my opinion.
 nothing yet: I haven't said anything yet. Savor it.
+nothing yet: I've been silent so far. Historic, really.
 unsure: I didn't get that. Try something like, fly it at 10 miles an hour.
 unsure: That one went past me. Ask what I can do, or say it another way.
+unsure: I heard words. I'm confident about that part. Try it another way.
 sorry: I left part of that out, because I didn't understand it.
 start: Okay, on it.
 start: Running it now.
 start: Give me a second. This is the part where I look busy.
+start: Fine, but I'm doing it well.
+start: On it. Try to look like we planned this.
 start fly: Okay, flying it.
 start fly: Sending it up. No eggs were harmed.
 start fly: Twelve flights, coming up. You just sit there.
+start fly: Lighting it. Virtually, so nobody has to chase it through a cornfield.
+start fly: Up it goes. Gravity has been notified.
 start tunnel: Okay, fan's coming on.
 start tunnel: Starting the tunnel. Hold on to your paperwork.
+start tunnel: Spinning up a fan that doesn't exist. My finest work.
 start long: This one takes a few minutes. Talk to me while it runs, or go check on the printer.
 start long: Okay. This is a long one, so I'll tell you when it's done. Keep talking if you like.
+start long: This'll take a few minutes. Quality does, and so does this.
+start long: Long one. Go drink some water, the rocket will still be complicated when you're back.
 start many: That's a list. I'll go in order, since one of us should.
+start many: Oh, a whole list. Let me cancel my evening.
 help: Flights, nickels, motors, weather, safety, the wind tunnel, and rocket questions. The list is on the screen. You can keep talking to me while something runs.
 open: Here you go.
 open: There. That's what the tabs are for, but okay.
+open: Opened. My talents are wasted here.
 reset: Clean slate. We never spoke. What's next?
+reset: Forgotten. I wish it were always that easy.
 cleared: Gone. Whatever you said, I never heard it.
+cleared: Shredded. You were never here, and neither was that chute choice.
 no: Okay. What did you mean?
 no: Fine. Say it another way.
+no: Then we've ruled one thing out. Science.
 yes: Okay then. Pick something and I'll run it.
 yes: Good. We agree on something, whatever it was.
+yes: Wonderful. To what?
 nothing running: Nothing's running. I'm free, tragically.
+nothing running: Nothing. I'm staring at the wall. It's a data wall, but still.
+nothing running: Not a thing. I'm at peak availability.
 stopped: Okay, I stopped it.
+stopped: Stopped. We'll never know how it ended.
+stopped: Stopped. I was only just getting interested.
 queued: I'll do that right after this one.
 queued: It's in line. I'm good, but I do have a queue.
+queued: Noted. There's a line, and you're in it.
 busy chat: Still working on it. I can do two things at once, one of them well.
+busy chat: Still running. Watching won't make it faster. I've tried.
 cannot: That's outside my job description, which is rockets. I'm very good at rockets.
 cannot: I do rockets. For that, you want literally anyone else.
+cannot: Not a rocket, not my problem. Bring me something with fins.
 serious: This is bigger than a rocket app, and it matters. Please talk to someone you trust right now. In the US you can call or text 988 any time, and if you're in danger, call 911.
 
 # Said after a flight, one flight in two: how it went, never a number.
 quip great: That's annoyingly good.
 quip great: Don't touch anything. I mean it.
 quip great: I'd frame that one.
+quip great: I'd like to thank the academy, and the nose weight.
+quip great: Suspiciously good. I checked twice, out of spite.
 quip high: It's an overachiever.
 quip high: Gravity called. It wants a turn.
+quip high: Somebody told it there's no ceiling. There is. It's 800 feet.
+quip high: Very ambitious. Also wrong.
 quip low: It's a lovely rocket. It would just rather not go up.
 quip low: The altimeter was hoping for more.
+quip low: It gave up early. Relatable, but not helpful.
+quip low: Technically it flew. So does a brick, briefly.
 quip windy: That wind has opinions.
 quip windy: Bring a hat. Then chase the hat.
+quip windy: In this wind it's less a launch and more a donation.
+quip windy: The rocket will be landing in a different zip code, emotionally.
 
 # "Is that good?" about the last flight.
 verdict great: That's good. Under 20 is a score I'd put on the fridge.
+verdict great: Yes. I looked for something to complain about and came up short.
+verdict great: It's good. I'm as uncomfortable saying it as you are hearing it.
 verdict okay: It's decent. Under 20 is where it gets interesting.
+verdict okay: It's fine. Fine is what people say about airport food. We can do better.
+verdict okay: Respectable. Nobody frames respectable, though.
 verdict bad: No. It's data, which is the polite word for it. Ask me how many nickels it needs, or try another motor.
+verdict bad: No, but it failed with confidence. Ask me how we fix it.
+verdict bad: It's a score, in the sense that it's a number. Ask me how we fix it.
 verdict none: I haven't flown anything yet, so everything's still perfect. Want me to check where we stand?
 why none: Ask me about one thing, like why it's low or why it turns into the wind, and I'll explain it.
+why none: Why what? I contain multitudes, and none of them read minds. Ask why it's low, or why it turns into the wind.
 measure: I have opinions, but I'd rather have data. Ask me to fly it.
+measure: Opinions are free and worth it. Ask me to fly it.
 
 # Reactions, by how the last result went.
 react good: I know. I'm trying not to make a scene.
 react good: Right? Nobody touch anything.
 react good: Write that setup down before someone improves it.
+react good: I know. Act normal.
 react bad: Yeah. It's fixable, though. Ask me how.
 react bad: I've seen worse. I've also seen better. Ask me how we fix it.
 react bad: That's what simulating is for. Better here than in a tree.
+react bad: Yep. The good news is that nothing real broke. Ask me how we fix it.
 react: I have that effect on people.
 react: Noted. Want me to run something?
 react: Strong words. Go on.
+react: Same, honestly.
 
 sure: As sure as a simulation gets. It's OpenRocket's math with real wind on top, and before you've flown, the real height can be several percent off. An altimeter log fixes that.
 sure: I'm not guessing, I'm simulating. That still means a few percent off until you give me a real flight to learn from.
+sure: I'm sure of the math. The weather and the glue haven't promised me anything. Expect a few percent either way until you give me an altimeter log.
+sure: I'd bet the simulator on it. I wouldn't bet the eggs until we've flown one for real. It can be a few percent off, and an altimeter log fixes that.
 explain none: I haven't given you a result yet. That's the simplest it'll ever be.
+explain none: Explain what? I've said nothing. It's been lovely.
 fix none: Nothing to fix yet, as far as I know. Want me to check where the rocket stands?
+fix none: I can't fix what we haven't broken. Want me to check where the rocket stands?
 recap none: Nothing yet. A clean record.
+recap none: We've accomplished nothing so far. Beautifully, though.
+
+# After a flight that was neither great nor terrible, and after other jobs.
+quip okay: It's fine. I said it was fine.
+quip okay: Solidly in the middle. A bold place to be.
+quip okay: I've seen worse. I ran worse, earlier.
+quip bad: That's a number, all right. Not the one we wanted.
+quip bad: Good data. Terrible news. Ask me how we fix it.
+quip ballast: A cent a gram. Cheapest tuning in aerospace.
+quip ballast: Yes, we're doing precision engineering with pocket change.
+quip ballast: Count them twice. The scale will.
+quip setup: I tried everything, so you don't have to pretend you did.
+quip setup: You're welcome. That was a lot of rockets.
+quip days: March is a mood, not a month.
+quip days: I flew every one of those days. Nobody brought me a jacket.
+quip hours: Set an alarm. Or don't, and let the wind decide.
+quip hours: The atmosphere keeps office hours. Annoying, but there it is.
+quip card: Print it. A card on a phone at two percent battery is a decoration.
+quip card: Laminate it. The field is damp and has no respect for paper.
+quip motors: So many ways to set fire to money.
+quip motors: Motors are like opinions. Most of them don't fit.
+quip parts: Now it's between you and the printer. I'm staying out of it.
+quip parts: Check the first layer. The printer knows what it did.
+quip info: You're never supposed to ask a rocket that, but fine.
+quip info: It says it's the eggs. It's always the eggs.
+quip drag: Air. Free, everywhere, and against us personally.
+quip drag: Sand it and that gets better. I know. I'm sorry.
+quip loads: The tube's fine. It's the ground I don't trust.
+quip wobble: Everything wiggles. The trick is stopping.
+quip air: Same rocket, different excuses.
+quip wx: I don't control it. I'd do a better job, but I don't.
+quip wx: Weather. The one teammate who never reads the schedule.
+quip tunnel: And nobody had to hold the smoke wand.
+quip fins: They're all triangles. I've formed attachments anyway.
+quip design: It's only a suggestion, but it's mine, so it's a good one.
+quip safety pass: I looked hard for a reason to say no. Rude of it not to give me one.
+quip safety pass: Legal and stable. That's more than most things I know.
+quip safety caution: It's allowed. Allowed is a low bar, but we're over it.
+quip safety caution: A caution isn't a no. It's a raised eyebrow.
+
+# "Are we cooked?", by how the March days went. The verdict comes first, then the numbers.
+standing good: Not cooked. It's actually good, which I'm trying to be calm about.
+standing good: Not cooked. Barely even warm. I had a whole speech ready, too.
+standing good: We're fine. Annoyingly fine. I'd stop poking it.
+standing okay: Lightly toasted. It flies, but it's leaving points on the field.
+standing okay: Medium rare. It works, it's just not trying very hard.
+standing bad: Cooked, as it stands. Fixable, though.
+standing bad: Oh, we're cooked. But it's the kind you can fix before March.
+standing crash: Cooked, for now. It isn't stable enough to trust.
+
+# "How do we fix it?": said between what's wrong and the offer.
+fix high: It wants to be a bigger rocket. We're not doing that.
+fix high: Showing off costs a point a foot.
+fix low: It needs less baggage. Don't we all.
+fix low: Gravity's winning, and I take that personally.
+fix time: The parachute has one job.
+fix time: Four points a second is a rude price, so this one's worth it.
+fix leave: Honestly, leave it alone. Height and time are both where you want them. Set the nickels for the wind on the day, and practice.
+fix leave: Step away from the rocket. Height and time are both good, and every "quick improvement" from here is how good rockets get ruined. Set the nickels on the day, and practice.
+explain good: Zero is perfect, and we're close enough to be smug.
+explain bad: Zero is perfect. This isn't zero.
+status start: It only just started. Patience is free.
+status start: Barely begun. Give it a minute before you judge it.

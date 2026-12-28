@@ -91,7 +91,8 @@ final class AskText {
     static synchronized String reply(String name) {
         if (!hasReply(name)) return "";
         List<String> l = replies.get(name);
-        return l.get((TURN.merge(name, 1, Integer::sum) - 1) % l.size());
+        // Starts anywhere, so that the first line isn't the one heard after every launch, then goes round.
+        return l.get(TURN.merge(name, java.util.concurrent.ThreadLocalRandom.current().nextInt(l.size()), (a, b) -> a + 1) % l.size());
     }
 
     // ------------------------------------------------------------------ choices
