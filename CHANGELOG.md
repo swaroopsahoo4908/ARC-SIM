@@ -13,6 +13,7 @@
 - Menu bar icon: *Open Arc-Sim* / *Hide Arc-Sim* and *Ask Skye* at the top. With the Dock icon hidden, closing the window keeps Arc-Sim in the menu bar even when it isn't hosting.
 
 ### Fixed
+- The Mac menu bar icon was the full logo, a black blob on a dark bar. It is a one-colour rocket now (a template image), with a dot while hosting.
 - *Hide the Dock icon* did nothing. Java's switch for it (`apple.awt.UIElement`) needs a private Apple class that current systems don't have, and without it Java always gives itself a Dock icon. Arc-Sim now asks macOS directly (`MacDock`, with JNA), and the checkbox works without a restart.
 - The menu bar icon didn't show on macOS 26, which leaves out the icon of an app whose main program is a script that hands over to Java. `ArcSim.app` has a small compiled launcher now that runs Java inside itself (`tools/launcher/arcsim.c`, built for Apple silicon and Intel by `tools/launcher/build.py`). What the old script worked out is in `Contents/Resources/start.sh`. Opening `ArcSim.app` while it runs brings its window back. `ArcSim.command` opens the app. The background helpers (*Keep Arc-Sim running*, *Start from a message*) recognise it and update themselves once.
 

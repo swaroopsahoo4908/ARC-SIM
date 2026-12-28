@@ -47,6 +47,7 @@ final class HostingTray {
     static HostingTray install(Image appIcon, BooleanSupplier open, Runnable showWindow, Runnable hideWindow, Runnable ask, Runnable showHosting, Runnable quit, BooleanSupplier askPassword) {
         if (GraphicsEnvironment.isHeadless() || !SystemTray.isSupported()) return null;
         try {
+            System.setProperty("apple.awt.enableTemplateImages", "true"); // see glyph()
             HostingTray t = new HostingTray(appIcon, open, showWindow, hideWindow, ask, showHosting, quit, askPassword);
             SystemTray.getSystemTray().add(t.icon);
             t.refresh();
@@ -59,8 +60,9 @@ final class HostingTray {
         }
     }
 
-    /** The app icon with a green dot in the corner while hosting. */
+    /** The app icon with a green dot in the corner while hosting; on the Mac a plain rocket, with a dot beside its tail. */
     private Image iconImage(boolean hosting) {
+        if (CpuLimit.os() == CpuLimit.Os.MAC) return glyph(hosting, 88);
         int s = 44;
         BufferedImage img = new BufferedImage(s, s, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
@@ -77,6 +79,50 @@ final class HostingTray {
             g.fillOval(s - 18, s - 18, 18, 18);
             g.setColor(new Color(0x2e, 0xb8, 0x4b));
             g.fillOval(s - 16, s - 16, 14, 14);
+        }
+        g.dispose();
+        return img;
+    }
+
+    /**
+     * A rocket in one colour. macOS takes only its shape and draws it white or black to suit the menu bar (a "template"
+     * image), so nothing in it may depend on colour: the porthole and the ring around the dot are holes.
+     */
+    static BufferedImage glyph(boolean hosting, int size) {
+        BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+        g.scale(size / 22.0, size / 22.0);
+        java.awt.geom.AffineTransform flat = g.getTransform();
+        g.rotate(Math.PI / 4, 11, 11);
+        g.setColor(Color.BLACK);
+        java.awt.geom.Path2D body = new java.awt.geom.Path2D.Double();
+        body.moveTo(11, -0.6);
+        body.curveTo(13.6, 1.8, 14.3, 4.6, 14.3, 7.5);
+        body.lineTo(14.3, 15.2);
+        body.lineTo(7.7, 15.2);
+        body.lineTo(7.7, 7.5);
+        body.curveTo(7.7, 4.6, 8.4, 1.8, 11, -0.6);
+        body.closePath();
+        g.fill(body);
+        for (int side = -1; side <= 1; side += 2) {
+            java.awt.geom.Path2D fin = new java.awt.geom.Path2D.Double();
+            fin.moveTo(11 + side * 3.0, 10.2);
+            fin.lineTo(11 + side * 6.6, 14.2);
+            fin.lineTo(11 + side * 6.6, 17.6);
+            fin.lineTo(11 + side * 3.0, 15.2);
+            fin.closePath();
+            g.fill(fin);
+        }
+        g.fill(new java.awt.geom.RoundRectangle2D.Double(9.2, 16.3, 3.6, 4.2, 2.6, 2.6));
+        g.setComposite(AlphaComposite.DstOut);
+        g.fill(new java.awt.geom.Ellipse2D.Double(9.2, 5.6, 3.6, 3.6));
+        if (hosting) {
+            g.setTransform(flat);
+            g.fill(new java.awt.geom.Ellipse2D.Double(13.6, 13.6, 8.8, 8.8));
+            g.setComposite(AlphaComposite.SrcOver);
+            g.fill(new java.awt.geom.Ellipse2D.Double(15.2, 15.2, 5.6, 5.6));
         }
         g.dispose();
         return img;
