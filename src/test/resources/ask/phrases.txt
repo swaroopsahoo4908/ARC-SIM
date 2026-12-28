@@ -191,7 +191,7 @@ tab Data Viewer|show the data viewer
 =cg cp|cg vs cp
 =vortex lift|why is the wedge better
 hello|wsg
-how are you|hows it going
+how are you|how are you today
 thanks|appreciate u
 praise|ur goated
 praise|that was sick
@@ -271,7 +271,7 @@ none|can you fix my bike
 none|when is the superbowl
 none|write a python script
 none|is my girlfriend mad at me
-none|buy 3 f42s from amazon
+said|buy 3 f42s from amazon
 fly|3c on a f42 at higgs new years day 1pm w pla|F42;;1 pm
 fly|send mod3c up saturday at mdra pls|Sat 2 Jan;;Sod
 fly|yo whats 3c do in 12 mph wind w 60 gram eggs|12 mph;;60 g eggs
@@ -339,3 +339,27 @@ none|tell my mom hi
 none|how much does a tesla cost
 none|translate this to spanish
 none|remind me to charge my phone
+clear|clear the chat
+clear|clear chat logs
+clear|wipe the history
+cancel|cancel that
+cancel|nvm
+status|how long left
+status|are you done yet
+status|hows it going
+status|bruh why is this taking so long
+verdict|is that good or bad
+verdict|is that any good
+why|why
+why|how come
+chat|i think we should name the rocket dave
+chat|are you smarter than chris
+chat|my mom says rocketry is a waste of time
+chat|we lost the regional by like 3 points last year
+chat|how do you feel about duct tape
+chat|ur kinda mean
+chat|i had a long day
+chat|do you ever get bored
+chat|what do you think
+chat|the fins look kinda ugly ngl
+crash|my egg broke again

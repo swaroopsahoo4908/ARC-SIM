@@ -27,7 +27,7 @@ final class Voicebox {
     record VoiceName(String id, String name, String engine, boolean own, boolean slow) {
         @Override
         public String toString() {
-            return name + (own ? slow ? " (yours, slow to answer)" : " (yours)" : "");
+            return name.replaceFirst("(?i) fast$", "") + (own ? slow ? " (yours, slow to answer)" : " (yours)" : "");
         }
     }
 
@@ -56,6 +56,27 @@ final class Voicebox {
         } catch (java.net.ConnectException | java.net.http.HttpConnectTimeoutException e) {
             throw new IOException("Voicebox isn't open.");
         }
+    }
+
+    /** Names of the models Voicebox has on disk. */
+    static java.util.Set<String> models() throws IOException, InterruptedException {
+        HttpResponse<byte[]> r = send(HttpRequest.newBuilder(at("/models/status")).timeout(Duration.ofSeconds(15)).GET().build());
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (r.statusCode() != 200) return out;
+        for (Object o : Json.arr(Json.obj(Json.parse(new String(r.body(), StandardCharsets.UTF_8))).get("models"))) {
+            Map<String, Object> m = Json.obj(o);
+            if (Json.bool(m, "downloaded", false)) out.add(Json.str(m, "model_name", ""));
+        }
+        return out;
+    }
+
+    /** One reply from the language model; {@code turns} are {them, her} pairs said before (eight at most). */
+    static String chat(String size, String system, List<List<String>> turns, String prompt) throws IOException, InterruptedException {
+        String body = Json.write(Json.map("prompt", prompt, "system", system, "model_size", size, "max_tokens", 70, "temperature", 0.6, "examples", turns));
+        HttpResponse<byte[]> r = send(HttpRequest.newBuilder(at("/llm/generate")).timeout(Duration.ofSeconds(60)).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build());
+        if (r.statusCode() != 200) throw new IOException("Voicebox's language model answered with an error (" + r.statusCode() + ").");
+        return Json.str(Json.obj(Json.parse(new String(r.body(), StandardCharsets.UTF_8))), "text", "");
     }
 
     /** Your own voices, then Kokoro's English ones. */

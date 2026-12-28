@@ -225,3 +225,5 @@ tippy = unstable
 nasty = windy
 rip off = break off
 wobbly = unstable
+i'm out = bye
+im out = bye

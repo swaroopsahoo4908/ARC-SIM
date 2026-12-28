@@ -53,7 +53,7 @@ final class Voice {
         this.trouble = trouble;
     }
 
-    private static ExecutorService thread(String name) {
+    static ExecutorService thread(String name) {
         return Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, name);
             t.setDaemon(true);
@@ -71,6 +71,11 @@ final class Voice {
 
     /** @param aside a line that is only worth saying right away, like "okay": slow voices leave it out */
     void say(String text, boolean aside) {
+        say(text, aside, true);
+    }
+
+    /** @param keep whether the sound is worth keeping for the next time; chat isn't */
+    void say(String text, boolean aside, boolean keep) {
         Voicebox.VoiceName v = voice;
         if (v == null || text == null || text.isBlank()) return;
         List<String> parts = sentences(aloud(text));
@@ -85,7 +90,7 @@ final class Voice {
                 if (turn.get() != mine) return;
                 byte[] sound;
                 try {
-                    sound = make(v, p);
+                    sound = keep ? make(v, p) : Voicebox.speech(v, p, out.format());
                 } catch (InterruptedException e) {
                     return;
                 } catch (Exception e) {
@@ -133,6 +138,12 @@ final class Voice {
             // a full disk only costs the copy
         }
         return b;
+    }
+
+    /** Deletes the kept lines. */
+    static void forget() {
+        File[] all = folder().listFiles((d, n) -> n.endsWith(".wav") || n.endsWith(".mp3"));
+        if (all != null) for (File f : all) f.delete();
     }
 
     /** Drops the lines not said for longest once the folder is over its limit. */

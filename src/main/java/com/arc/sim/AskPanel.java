@@ -78,7 +78,9 @@ public final class AskPanel extends JPanel {
 
             Places: SPAAR, MDRA (the sod farm), Higgs Farm and the NAR clubs. Days: 01/03, Saturday, tomorrow, next weekend. The forecast goes 15 days out and needs the internet; past that, or offline, it uses the usual weather for the month and says so. Whatever you leave out comes from the rocket's file and a typical late-March day at SPAAR.
 
-            It is a very small model that runs on this computer. It knows this app and model rockets, and nothing else.""";
+            Skye can talk while something runs: "how long left", "cancel that", "is it legal". Quick lookups run right away; anything longer waits its turn. "Clear the chat" empties this window.
+
+            The app reads your tasks with a very small model of its own, and rocket facts are written answers or come from the simulator. For everything else she chats through the language model in Voicebox, if it has one. All of it runs on this computer.""";
 
     /** The last bit of a conversation worth keeping on screen. */
     private static final int LONGEST = 60_000;
@@ -96,7 +98,36 @@ public final class AskPanel extends JPanel {
     private final JCheckBox talk = new JCheckBox("Talk");
     private final JComboBox<Voicebox.VoiceName> voices = new JComboBox<>();
     private final JLabel voiceState = new JLabel(" ");
-    private boolean filling, busy;
+    private boolean filling;
+
+    /** One prompt's tasks as a job. */
+    private static final class Work {
+        final String name;
+        final List<AskParser.Task> tasks;
+        final long since = System.currentTimeMillis();
+        volatile Thread thread;
+        volatile double done;
+        volatile boolean started, cancelled;
+
+        Work(String name, List<AskParser.Task> tasks) {
+            this.name = name;
+            this.tasks = tasks;
+        }
+    }
+
+    /** The job running or waiting for its turn, and the prompts to run after it. Only touched on the event thread. */
+    private Work now;
+    private final java.util.ArrayDeque<Work> waiting = new java.util.ArrayDeque<>();
+    /** Quick tasks and chat go beside the job, one at a time each. */
+    private final java.util.concurrent.ExecutorService beside = Voice.thread("Ask beside"), chatter = Voice.thread("Ask chat");
+    private final Banter banter;
+    /** The conversation, {said to her, said by her}, for chat. */
+    private final List<String[]> history = new java.util.ArrayList<>();
+    private String lastResult = "";
+    private int results;
+    private double lastScore = Double.NaN, missFt = Double.NaN;
+    /** Goes up when the chat is cleared; answers from before don't come back into it. */
+    private volatile int page;
     private String lastSaid = "";
 
     /**
@@ -107,6 +138,8 @@ public final class AskPanel extends JPanel {
     AskPanel(CfdPanel.Host host, boolean longRuns, Consumer<String> opener, Voice.Out sound) {
         super(new BorderLayout(0, 8));
         this.opener = opener;
+        // Shared pages get her written lines: the language model is this computer's to spend.
+        this.banter = sound == null ? null : new Banter();
         this.voice = sound == null ? null : new Voice(sound, m -> SwingUtilities.invokeLater(() -> voiceState.setText(m.isEmpty() ? " " : m)));
         this.host = host;
         this.longRuns = longRuns;
@@ -132,7 +165,7 @@ public final class AskPanel extends JPanel {
         c.insets = new Insets(2, 2, 4, 4);
         c.fill = GridBagConstraints.BOTH;
         c.gridy = 0;
-        top.add(new JLabel("Ask me"), c);
+        top.add(new JLabel("Ask Skye"), c);
         c.weightx = 1;
         c.gridwidth = 3;
         prompt.setPreferredSize(new Dimension(300, 34));
@@ -166,7 +199,15 @@ public final class AskPanel extends JPanel {
         c.gridy = 3;
         c.gridx = 0;
         c.gridwidth = 1;
-        if (voice != null) {
+        JButton clear = new JButton("Clear chat");
+        clear.setToolTipText("Empties this chat and forgets the conversation. A job that is running keeps going.");
+        clear.addActionListener(e -> clearChat());
+        if (voice == null) {
+            c.gridx = 1;
+            JPanel only = new JPanel(new WrapLayout(java.awt.FlowLayout.LEFT, 6, 0));
+            only.add(clear);
+            top.add(only, c);
+        } else {
             top.add(new JLabel("Voice"), c);
             c.gridx = 1;
             c.gridwidth = 4;
@@ -177,6 +218,7 @@ public final class AskPanel extends JPanel {
             v.add(talk);
             v.add(voices);
             v.add(stop);
+            v.add(clear);
             v.add(voiceState);
             top.add(v, c);
             talk.setSelected(Boolean.parseBoolean(AppConfig.get().getField("voice.on", "true")));
@@ -246,8 +288,12 @@ public final class AskPanel extends JPanel {
     }
 
     private void speak(String text, boolean aside) {
+        speak(text, aside, true);
+    }
+
+    private void speak(String text, boolean aside, boolean keep) {
         if (!aside && text != null && !text.isBlank()) lastSaid = text;
-        if (voice != null && talk.isSelected()) voice.say(text, aside);
+        if (voice != null && talk.isSelected()) voice.say(text, aside, keep);
     }
 
     private void useDefault() {
@@ -258,66 +304,189 @@ public final class AskPanel extends JPanel {
         }
     }
 
+    private void clearChat() {
+        page++;
+        if (voice != null) {
+            voice.hush();
+            Voice.forget();
+        }
+        memory.clear();
+        history.clear();
+        lastSaid = "";
+        lastResult = "";
+        lastScore = missFt = Double.NaN;
+        prompt.setText("");
+        out.setText(HELP);
+        out.setCaretPosition(0);
+    }
+
     private void start() {
         String text = prompt.getText().trim();
         if (text.isEmpty()) return;
         if (voice != null) voice.hush();
-        AskParser.Memory before = memory.copy();
         AskParser.Plan plan = AskParser.parse(text, memory);
-        if (busy && !plan.tasks.isEmpty()) {
-            // Questions, tabs and "be quiet" still work while something runs.
-            memory.back(before);
-            plan.tasks.clear();
-            plan.notes.add("I'm still on the last one. Ask me again when it's done, or cancel it below.");
+        if (plan.clear) {
+            clearChat();
+            say("Skye: " + AskText.reply("cleared"));
+            speak(lastLine(), true);
+            return;
         }
         List<AskParser.Task> tasks = plan.tasks;
+        boolean open = now != null, onlyChat = plan.chat && tasks.isEmpty() && plan.said.isEmpty();
         if (out.getText().equals(HELP)) out.setText("");
-        StringBuilder b = new StringBuilder("> " + text + "\n\n");
-        for (String x : plan.said) b.append(x).append('\n');
-        for (int i = 0; i < tasks.size(); i++) b.append(tasks.size() == 1 ? "" : (i + 1) + ". ").append(tasks.get(i).text()).append(tasks.size() == 1 ? "...\n" : "\n");
-        for (String n : plan.notes) b.append(n).append('\n');
-        if (plan.repeat) b.append(lastSaid.isEmpty() ? AskText.reply("nothing yet") : lastSaid).append('\n');
-        if (plan.help) b.append(HELP).append('\n');
-        if (plan.open != null) b.append("Opening ").append(plan.open).append(".\n");
-        say(b.toString().stripTrailing());
         prompt.selectAll();
         if (plan.quiet && voice != null && talk.isSelected()) talk.doClick();
         if (plan.talk && voice != null && !talk.isSelected()) talk.doClick();
-        if (plan.repeat) speak(lastSaid.isEmpty() ? AskText.reply("nothing yet") : lastSaid, false);
-        if (!plan.said.isEmpty()) speak(String.join(" ", plan.said), false);
-        else if (plan.help) speak(AskText.reply("help"), false);
-        else if (plan.open != null) speak(AskText.reply("open"), true);
+        // A shaky "did you mean" is more likely someone just talking.
+        if (onlyChat && banter != null && !(plan.offered >= 0.3)) {
+            say("> " + text);
+            chat(text, plan);
+            return;
+        }
+
+        StringBuilder b = new StringBuilder("> " + text + "\n\n");
+        List<String> skye = new java.util.ArrayList<>(plan.said);
+        if (plan.repeat) skye.add(lastSaid.isEmpty() ? AskText.reply("nothing yet") : lastSaid);
+        if (plan.cancel) skye.add(cancel());
+        if (plan.status) skye.add(status(text));
+        if (plan.verdict) skye.add(AskText.reply("verdict " + (Double.isNaN(lastScore) ? "none" : lastScore < 20 ? "great" : lastScore < 50 ? "okay" : "bad")));
+        if (plan.why) skye.add(missFt < -25 ? AskText.knowledge().get("too low").answer() : missFt > 25 ? AskText.knowledge().get("too high").answer() : AskText.reply("why none"));
+        if (plan.help) skye.add(AskText.reply("help"));
+        if (plan.open != null) skye.add(AskText.reply("open"));
+        boolean quick = !tasks.isEmpty() && tasks.stream().allMatch(AskParser.Task::quick);
+        String lead = tasks.isEmpty() ? "" : (plan.notes.isEmpty() ? "" : AskText.reply("sorry") + " ") + (open && !quick ? AskText.reply("queued") : Voice.start(tasks));
+        if (!skye.isEmpty()) b.append("Skye: ").append(String.join(" ", skye)).append('\n');
+        for (int i = 0; i < tasks.size(); i++) b.append(tasks.size() == 1 ? "" : (i + 1) + ". ").append(tasks.get(i).text()).append(tasks.size() == 1 ? "...\n" : "\n");
+        if (open && !quick && !tasks.isEmpty()) b.append("Waiting for the one before it.\n");
+        for (String n : plan.notes) b.append(n).append('\n');
+        if (plan.help) b.append('\n').append(HELP).append('\n');
+        say(b.toString().stripTrailing());
+        if (!skye.isEmpty()) speak(String.join(" ", skye), false);
         else if (tasks.isEmpty() && !plan.notes.isEmpty()) speak(plan.notes.get(0), false);
-        if (!tasks.isEmpty()) speak((plan.notes.isEmpty() ? "" : AskText.reply("sorry") + " ") + Voice.start(tasks), true);
+        if (!lead.isEmpty()) speak(lead, true);
+        if (!skye.isEmpty()) remember(text, String.join(" ", skye));
         if (plan.open != null) opener.accept(plan.open);
         if (tasks.isEmpty()) return;
-        File ork = orkField.getText().isBlank() ? null : new File(orkField.getText().trim());
-        busy = true;
-        boolean[] started = {false};
-        host.run("Ask: " + (text.length() > 60 ? text.substring(0, 57) + "..." : text), l -> {
-            started[0] = true;
-            AskRunner r = new AskRunner(ork, longRuns, memory.saved, (s, spoken) -> {
-                host.log(s + "\n");
-                SwingUtilities.invokeLater(() -> {
-                    say(s);
-                    speak(spoken, false);
-                });
-            });
+        Work w = new Work("Ask: " + (text.length() > 60 ? text.substring(0, 57) + "..." : text), List.copyOf(tasks));
+        if (quick) beside.execute(() -> work(w, ProgressListener.NONE, text));
+        else if (open) waiting.add(w);
+        else begin(w);
+    }
+
+    private void remember(String them, String her) {
+        history.add(new String[]{them, her});
+        if (history.size() > 8) history.remove(0);
+    }
+
+    /** Talks back, from the language model when Voicebox has one, else with a written line. */
+    private void chat(String text, AskParser.Plan plan) {
+        String state = (now == null ? "nothing is running." : "you are busy running: " + now.tasks.get(0).text() + ".") + (lastResult.isEmpty() ? "" : " The last result was: " + lastResult);
+        List<String[]> before = List.copyOf(history);
+        int mine = page;
+        chatter.execute(() -> {
+            String said;
             try {
-                r.run(tasks, l);
+                said = banter.reply(text, before, state);
+            } catch (InterruptedException e) {
+                return;
+            }
+            SwingUtilities.invokeLater(() -> {
+                if (page != mine) return;
+                String line = said != null ? said : Double.isNaN(plan.offered) ? AskText.reply("cannot") : plan.notes.get(0);
+                if (said != null) memory.unask();
+                say("Skye: " + line);
+                speak(line, false, said == null);
+                remember(text, line);
+            });
+        });
+    }
+
+    private String cancel() {
+        int n = waiting.size();
+        waiting.clear();
+        if (now == null) return AskText.reply("nothing running");
+        now.cancelled = true;
+        Thread t = now.thread;
+        if (t != null) t.interrupt();
+        return AskText.reply("stopped") + (n == 0 ? "" : " And the " + n + " waiting after it.");
+    }
+
+    /** What is running, how far it is and roughly how long is left. */
+    private String status(String asked) {
+        if (now == null) return AskText.reply(asked.matches("(?i).*\\b(?:how'?s? (?:is )?(?:it|things)|hows)\\b.*") ? "how are you" : "nothing running");
+        if (!now.started) return "It hasn't started yet. Another job has the computer.";
+        double f = now.done, s = (System.currentTimeMillis() - now.since) / 1000.0;
+        String far = f < 0.03 || s < 4 ? "It only just started." : String.format(java.util.Locale.ROOT, "About %.0f percent done, %s left.", 100 * f, time(s * (1 - f) / f));
+        return far + (waiting.isEmpty() ? "" : " Then " + waiting.size() + " more.");
+    }
+
+    static String time(double s) {
+        return s < 20 ? "a few seconds" : s < 50 ? "under a minute" : s < 100 ? "about a minute" : "about " + Math.round(s / 60) + " minutes";
+    }
+
+    private void begin(Work w) {
+        now = w;
+        host.run(w.name, l -> {
+            w.thread = Thread.currentThread();
+            w.started = true;
+            try {
+                if (w.cancelled) return;
+                work(w, (done, total, eta) -> {
+                    if (total > 0) w.done = Math.min(1, (double) done / total);
+                    l.onProgress(done, total, eta);
+                }, w.name.substring(5));
             } finally {
-                SwingUtilities.invokeLater(() -> {
-                    memory.saved = r.saved();
-                    busy = false;
-                });
+                w.thread = null;
+                SwingUtilities.invokeLater(() -> next(w));
             }
         });
-        // If the job never started (too many running in the browser), let the next prompt run.
-        javax.swing.Timer t = new javax.swing.Timer(4000, e -> {
-            if (!started[0]) busy = false;
+        // If the job never started (too many running in the browser, or cancelled in the list while it waited), don't wait for it forever.
+        javax.swing.Timer t = new javax.swing.Timer(4000, null);
+        t.addActionListener(e -> {
+            if (w.started || now != w) t.stop();
+            else if (System.currentTimeMillis() - w.since > (waiting.isEmpty() ? 4000 : 60_000)) {
+                t.stop();
+                next(w);
+            }
         });
-        t.setRepeats(false);
         t.start();
+    }
+
+    private void next(Work w) {
+        if (now != w) return;
+        now = null;
+        if (!waiting.isEmpty()) begin(waiting.poll());
+    }
+
+    /** Runs one prompt's tasks and shows and says each answer as it comes. */
+    private void work(Work w, ProgressListener progress, String asked) {
+        int mine = page;
+        File ork = orkField.getText().isBlank() ? null : new File(orkField.getText().trim());
+        AskRunner[] runner = new AskRunner[1];
+        AskRunner r = runner[0] = new AskRunner(ork, longRuns, memory.saved, (s, spoken, mood) -> {
+            host.log(s + "\n");
+            SwingUtilities.invokeLater(() -> {
+                // Cancelled: she has said so already.
+                if (page != mine || w.cancelled) return;
+                // A remark on every other flight; on all of them it would get old.
+                String quip = mood == null || w.tasks.size() > 1 || ++results % 2 == 0 ? "" : AskText.reply("quip " + mood);
+                say(s + (quip.isEmpty() ? "" : "\nSkye: " + quip));
+                speak(spoken + (quip.isEmpty() ? "" : " " + quip), false);
+                lastResult = spoken;
+                if (!Double.isNaN(runner[0].lastScore)) {
+                    lastScore = runner[0].lastScore;
+                    missFt = runner[0].missFt;
+                }
+                remember(asked, spoken);
+            });
+        });
+        r.run(w.tasks, progress);
+        if (r.saved() != null && page == mine) memory.saved = r.saved();
+    }
+
+    private String lastLine() {
+        String t = out.getText().strip();
+        return t.substring(t.lastIndexOf("Skye: ") + 6);
     }
 
     private void say(String s) {

@@ -129,6 +129,11 @@ final class AskParser {
             return m;
         }
 
+        /** Drops a "did you mean" that wasn't asked after all. */
+        void unask() {
+            offered = null;
+        }
+
         void back(Memory m) {
             last = m.last;
             run = m.run;
@@ -169,6 +174,11 @@ final class AskParser {
     static final class Task {
         final String kind;
         final Slots s;
+        /** Over in a second or two, so it runs beside a longer job instead of after it. */
+        boolean quick() {
+            return List.of("wx", "info", "drag", "loads", "wobble", "safety").contains(kind);
+        }
+
         /** Uses the rocket an earlier task in the list saved. */
         boolean fromEarlier;
 
@@ -276,7 +286,11 @@ final class AskParser {
         final List<String> notes = new ArrayList<>();
         /** Answers that need nothing run: rocket questions, small talk, a score. */
         final List<String> said = new ArrayList<>();
-        boolean help, quiet, talk, repeat;
+        boolean help, quiet, talk, repeat, clear, cancel, status, verdict, why;
+        /** Something in it wasn't a task, a question it has an answer to or small talk it knows: chat, if anything. */
+        boolean chat;
+        /** How sure the "did you mean" was; NaN = it didn't ask. */
+        double offered = Double.NaN;
         /** Title of a tab to open. */
         String open;
     }
@@ -289,6 +303,7 @@ final class AskParser {
     /** A number, or a name with one in it like a motor, that nothing below claimed. */
     private static final Pattern UNREAD = Pattern.compile("(?i)\\b[a-z]{0,3}\\d[\\w.]*\\b");
     /** A field that isn't one of the sites. */
+    private static final Pattern SERIOUS = Pattern.compile("(?i)\\b(?:kill(?:ing)? (?:my ?self|himself|herself|themselves)|suicid\\w*|self[- ]?harm\\w*|hurt(?:ing)? my ?self|want(?:ed)? to die|wanna die|end my life|kms)\\b");
     private static final Pattern THEN = Pattern.compile("(?i)\\bthen\\W*$|\\b(?:there|that day|those (?:conditions|winds?)|that (?:weather|wind))\\b");
     private static final Pattern PLACE = Pattern.compile("(?i)\\bat (?:the )?((?:[a-z']+ ){1,3}(?:farm|field|park|airport|school|base|ranch))\\b");
 
@@ -304,6 +319,10 @@ final class AskParser {
         Slots context = null;
         int lastFrom = 0;
         boolean lastGave = false;
+        if (SERIOUS.matcher(prompt).find()) {
+            plan.said.add(AskText.reply("serious"));
+            return plan;
+        }
         LinkedHashSet<String> seen = new LinkedHashSet<>();
         String offered = memory.offered;
         memory.offered = null;
@@ -321,7 +340,7 @@ final class AskParser {
             boolean onlyValues = nothingElse(marked);
             AskModel.Guess g = model.guess(marked);
             // "What is MOD3C" and "how windy is it at MDRA" are small words around a value too, but the model knows them.
-            boolean question = g.share() >= 0.8 && (g.task().startsWith(AskModel.KNOWN) || g.task().equals("wx") || g.task().equals("points") && !clause.matches("(?i).*\\b(?:target|goal|aim)\\b.*") || g.task().equals("info") || g.task().equals("again"));
+            boolean question = g.share() >= 0.7 && (g.task().startsWith(AskModel.KNOWN) && s.windsMs.isEmpty() && s.motors.isEmpty() && s.rockets.size() < 2 || g.task().equals("wx") || g.task().equals("points") && !clause.matches("(?i).*\\b(?:target|goal|aim)\\b.*") || g.task().equals("info") || g.task().equals("again"));
             if (s.any() && onlyValues && !question) {
                 // Only values: more of the same task, or the setting for the next one.
                 if (last == null && i + 1 < clauses.size()) {
@@ -361,10 +380,15 @@ final class AskParser {
                     if (asked != null && g.share() >= 0.2 && g.known() >= 0.5 && memory.offered == null) {
                         plan.notes.add("I'm not sure about \"" + clause + "\". Did you mean " + asked + "? Say yes, or put it another way.");
                         memory.offered = kind;
+                        plan.offered = g.share();
                         memory.offeredWith = s;
                     } else {
                         plan.notes.add("I didn't understand \"" + clause + "\", so I left it out.");
                     }
+                    // Talk about motors and winds gets an answer from the simulator or none.
+                    boolean values = !s.motors.isEmpty() || !s.windsMs.isEmpty() || !s.chutesIn.isEmpty();
+                    plan.chat = !values;
+                    if (values && kind.equals(AskModel.NONE)) plan.said.add(AskText.reply("measure"));
                     continue;
                 }
             }
@@ -380,6 +404,14 @@ final class AskParser {
                 }
                 case "repeat" -> {
                     plan.repeat = true;
+                    continue;
+                }
+                case "clear", "cancel", "status", "verdict", "why" -> {
+                    plan.verdict |= kind.equals("verdict");
+                    plan.why |= kind.equals("why");
+                    plan.clear |= kind.equals("clear");
+                    plan.cancel |= kind.equals("cancel");
+                    plan.status |= kind.equals("status");
                     continue;
                 }
                 case "tab" -> {
@@ -408,6 +440,10 @@ final class AskParser {
                     continue;
                 }
                 case "again" -> {
+                    if (before == null && s.any()) {
+                        kind = "fly";
+                        break;
+                    }
                     if (before == null) {
                         plan.said.add("There's nothing to run again yet. What should I start with?");
                         continue;

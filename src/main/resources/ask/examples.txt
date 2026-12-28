@@ -428,7 +428,7 @@ talk: {talk to me|start talking|unmute|turn on the voice|speak|use your voice|re
 repeat: {say that again|repeat that|what did you say|come again|I missed that|pardon}
 
 hello: {hello|hi|hey|yo|hi there|hey there|good morning|good afternoon|good evening|hey what is up|yo what is good}
-how are you: {how are you|how is it going|how are you doing|what is up|you good|how are you today|how is your day}
+how are you: {how are you|how are you doing|what is up|you good|how are you today|how is your day}
 thanks: {thanks|thank you|thx|ty|appreciate it|thanks a lot|thank you so much|cheers}
 praise: {good job|nice work|you are awesome|great work|well done|love it|you are the best|that is cool|nice|sweet|awesome}
 complaint: {you are wrong|that is wrong|that is not what I asked|you suck|bad answer|this is dumb|you are slow|that did not help|no not that}
@@ -448,7 +448,7 @@ none: {send|text|call|email|message} {my mom|the team|Chris|my friend|everyone} 
 none: {order|buy} {a pizza|new motors|filament|parts}
 none: {who is|tell me about} {the president|Elon Musk|Taylor Swift|the principal}
 none: how do I {cook pasta|tie a tie|get a job|learn guitar|lose weight|fix my car}
-none: {delete|erase|remove} {my files|everything|the folder|the project}
+none: {delete|erase|remove} {my files|all my files|the folder|the project|the rocket file}
 none: {solve|do} my {homework|math|chemistry|taxes}
 none: {play|turn on} {music|a movie|the tv|the lights}
 none: {what year is it|what is the date|how old are you|where do you live|do you have a girlfriend|do you love me|are you alive}
@@ -478,7 +478,7 @@ hours: {best|calmest} hour at SPAAR
 ballast: how many nickels {for|on} saturday [at MDRA]
 ballast: {what about|how much} {nickels|ballast|weight} {tomorrow|at MDRA}
 safety: is it safe {tomorrow|on saturday|at MDRA}
-reset: {start over|reset|forget that|forget all that|clear that|from scratch|new conversation|scratch that|never mind|cancel that}
+reset: {start over|reset|forget that|forget all that|from scratch|new conversation|scratch that}
 safety: {are we|we} {good|ok|legal|fine} on the {rules|limits|weight limit|safety rules}
 safety: does it meet the {rules|ARC rules|requirements}
 safety: how {sketchy|risky|dangerous} is {it|this}
@@ -506,7 +506,7 @@ wx: how is it looking at {MDRA|SPAAR} {tomorrow|on saturday|today|right now}
 tab: where do {i|we} find the {CFD|builder|data viewer|launch day|hosting} [tab|page]
 praise: that {was|is} {awesome|sick|great|perfect|cool|amazing}
 praise: you are {the best|awesome|great|smart|amazing}
-praise: {perfect|great|amazing|beautiful|excellent|cool|wow}
+praise: {perfect|great|amazing|beautiful|excellent|cool}
 thanks: {ok thanks|got it thanks|perfect thanks|cool thanks}
 yes: {yes|yes please|sure|ok|okay|do it|go ahead|yes do that|that one|correct|right|exactly|sounds good}
 no: {no|no thanks|not that|wrong|neither|do not}
@@ -564,3 +564,42 @@ none: translate {this|that} to {spanish|french}
 ballast: nickels {needed|required} [for 800 ft] [at 10 mph]
 ballast: {nickel|nickels|ballast} count for 10 mph
 help: what {kind of|sort of} {stuff|things|questions} can i ask
+clear: {clear|wipe|delete|erase} {the chat|the chat log|the chat logs|the chat history|this chat|the conversation|the screen|the history|everything i said}
+clear: clear {it|chat|logs|history}
+cancel: {cancel|stop|kill|abort} {that|it|the job|the run|the task|this|what you are doing}
+cancel: {never mind|cancel|stop running|stop the search|abort}
+status: {how long|how much longer} {left|is left|will it take|until it is done|to go}
+status: {are you|is it|is that} {done|finished|ready|still running|still going} [yet]
+status: what are you {doing|working on|running} [right now]
+status: {how is it going|how is it coming|what is the progress|progress|how far along are you|are we there yet}
+status: what is {running|taking so long}
+verdict: is that {good|bad|any good|ok|a good score|a good result|enough|normal}
+verdict: is {that|it} good or bad
+verdict: {so |}{is|was} {that|this} {good|bad|any good}
+verdict: how {good|bad} {is|was} that
+verdict: {should|would} {i|we} be {happy|worried} {with|about} that
+why: why
+why: {how come|why is that|why though|why so {low|high|short|long}|what is the reason}
+why: why {did it|does it|is it} do that
+none: {i think|maybe} we should {name|call|paint|decorate} {it|the rocket} {dave|something cool|bob}
+none: {i think|i guess|i will} {i am going to|i will|we should} {wing it|figure it out|see what happens|sleep on it}
+none: are you {smarter|better|faster|cooler} than {me|chris|chat gpt|the last one}
+none: what is your favorite {rocket|color|motor|movie|thing}
+none: what do you {think|think about that|think of it}
+none: {tell me|say} something {interesting|cool|new}
+none: {i had|it was} a {long|rough|good|bad|weird} day
+none: {do you|did you} {ever|even} {get bored|sleep|have feelings|like me|like this job}
+none: how do you feel about {duct tape|glue|the printer|mondays|wood glue}
+none: the {fins|nose|rocket|paint} {look|looks} {ugly|weird|cool|nice}
+none: {that is|that seems} a lot of {nickels|weight|work}
+none: {you are|your kind of} {mean|rude|weird|sassy|funny|annoying}
+none: we {lost|came second|came in last|almost won} {last year|the regional|at finals}
+none: my {mom|dad|teacher|friend} {says|thinks} {this is a waste of time|rockets are dumb|it is cool}
+none: launch the real rocket
+none: {which one would you pick|what would you do|which do you like more}
+none: {i am tired|i am hungry|i do not feel like it|i give up}
+none: {really|seriously|no way|wow really|for real|is that so|interesting}
+status: why is {this|it} taking {so long|forever}
+none: what {time|day|date} is it [now]
+none: {what is|do you know} the time
+none: how do i {ask|tell} {someone|her|him} {out|something}

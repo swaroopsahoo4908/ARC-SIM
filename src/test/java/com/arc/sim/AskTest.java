@@ -94,7 +94,7 @@ class AskTest {
                 String[] x = line.split("\\|", 3);
                 n++;
                 AskParser.Plan p = AskParser.parse(x[1]);
-                String got = p.help ? "help" : p.quiet ? "quiet" : p.talk ? "talk" : p.repeat ? "repeat" : p.open != null ? "tab " + p.open
+                String got = p.clear ? "clear" : p.cancel ? "cancel" : p.status ? "status" : p.verdict ? "verdict" : p.why ? "why" : p.chat && x[0].equals("chat") ? "chat" : p.help ? "help" : p.quiet ? "quiet" : p.talk ? "talk" : p.repeat ? "repeat" : p.open != null ? "tab " + p.open
                         : !p.tasks.isEmpty() ? String.join("+", p.tasks.stream().map(t -> t.kind).toList()) : p.said.isEmpty() ? "none" : "said";
                 String text = p.tasks.stream().map(AskParser.Task::text).toList() + " " + p.said;
                 boolean ok = x[0].startsWith("=") ? p.said.contains(AskText.knowledge().get(x[0].substring(1)).answer())
@@ -150,6 +150,24 @@ class AskTest {
     }
 
     @Test
+    void chatOnlySaysWhatItCanStandBehind() {
+        assertEquals("Dave? Bold. Bring a better name, or a better reason.", Banter.clean("*sighs* Dave? Bold. Bring a **better** name, or a better reason. And another. And one"));
+        assertEquals("I'd say the one that flies straight.", Banter.clean("<think>hm</think>Skye: I\u2019d say the one that flies straight."));
+        assertTrue(Banter.sound("Wing it? Bold. Bring the checklist anyway.", ""));
+        assertTrue(Banter.sound("Yes, 636 feet is low.", "It goes 636 feet."));
+        assertFalse(Banter.sound("Rocket fuel burns at 3,000 degrees.", "tell me something"), "a number nobody gave it");
+        assertFalse(Banter.sound("The F15 is quieter.", "F15 or F20W"), "a fact about a motor");
+        assertFalse(Banter.sound("Sure, I'm running it now.", ""), "something it didn't do");
+        for (String serious : new String[]{"i want to die", "sometimes i think about killing myself"}) {
+            AskParser.Plan p = AskParser.parse(serious);
+            assertTrue(p.tasks.isEmpty() && !p.chat && p.said.get(0).contains("988"), serious);
+        }
+        assertFalse(AskParser.parse("the f15 is better than the f20w at everything lol").chat, "talk about motors is for the simulator");
+        for (String n : new String[]{"hello", "serious", "cleared", "queued", "stopped", "nothing running", "cannot", "measure", "verdict great", "verdict okay", "verdict bad", "verdict none",
+                "why none", "quip great", "quip high", "quip low", "quip windy"}) assertFalse(AskText.reply(n).isEmpty(), n);
+    }
+
+    @Test
     void usualWeatherNeedsNoInternet() {
         Forecast.Hour h = Forecast.at(LaunchSite.MDRA_HIGGS_FARM, java.time.LocalDateTime.now().plusDays(200).withHour(14));
         assertFalse(h.forecast());
@@ -198,7 +216,7 @@ class AskTest {
         File ork = new File(dir, "rocket.ork");
         Files.copy(Designs.extract(DefaultRocket.design()).toPath(), ork.toPath());
         List<String> said = new ArrayList<>();
-        new AskRunner(ork, false, null, (x, y) -> said.add(x)).run(AskParser.parse("fly it in calm air with 13 nickels, then run the safety check, then run a quick sweep").tasks, ProgressListener.NONE);
+        new AskRunner(ork, false, null, (x, y, mood) -> said.add(x)).run(AskParser.parse("fly it in calm air with 13 nickels, then run the safety check, then run a quick sweep").tasks, ProgressListener.NONE);
         assertEquals(3, said.size());
         assertTrue(said.get(0).startsWith("1 of 3: Fly the rocket, 65 g ballast (13 nickels)"), said.get(0));
         double ft = Double.parseDouble(said.get(0).replaceAll("(?s).*at liftoff: (\\d+) ft.*", "$1"));
@@ -206,7 +224,7 @@ class AskTest {
         assertTrue(said.get(1).contains("other checks passed"), said.get(1));
         assertTrue(said.get(2).contains("not in the browser"), "the long sweep stays in the app: " + said.get(2));
         said.clear();
-        new AskRunner(ork, true, null, (x, y) -> said.add(x)).run(AskParser.parse("fly it on the F99").tasks, ProgressListener.NONE);
+        new AskRunner(ork, true, null, (x, y, mood) -> said.add(x)).run(AskParser.parse("fly it on the F99").tasks, ProgressListener.NONE);
         assertTrue(said.get(0).contains("That didn't work"), said.get(0));
         assertEquals(675, AskRunner.quickGrid(ArcScore.Targets.arc2027()).totalCombos());
     }

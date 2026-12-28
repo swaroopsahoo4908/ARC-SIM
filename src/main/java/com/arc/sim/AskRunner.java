@@ -29,11 +29,12 @@ final class AskRunner {
     private static final int FLIGHTS = 12;
 
     /** What a task found: all of it to read, and the short version to hear. */
-    private record Answer(String text, String spoken) {
+    private record Answer(String text, String spoken, String mood) {
     }
 
     interface Say {
-        void say(String text, String spoken);
+        /** @param mood how a flight went (great, high, low, windy), for a remark; null = nothing to remark on */
+        void say(String text, String spoken, String mood);
     }
 
     /** One flight's result, to pick the best of several. */
@@ -45,6 +46,8 @@ final class AskRunner {
     private final Say say;
     /** The last rocket a task saved, for the tasks after it. */
     private File saved;
+    /** The last flight's ARC score and how far it was over the target height, ft; NaN = none flown. */
+    volatile double lastScore = Double.NaN, missFt = Double.NaN;
     private final List<Flown> flown = new ArrayList<>();
     /** More than one task: each spoken answer gets shorter. */
     private boolean several;
@@ -79,16 +82,16 @@ final class AskRunner {
             try {
                 Answer answer = one(t, (done, total, eta) -> progress.onProgress(1000L * k + (total <= 0 ? 0 : Math.min(999, 1000 * done / total)), 1000L * n, Double.NaN));
                 if (answer == null || Thread.currentThread().isInterrupted()) {
-                    say.say(head + "Stopped.", "Okay, I stopped it there.");
+                    say.say(head + "Stopped.", "Okay, I stopped it there.", null);
                     return;
                 }
-                say.say(head + answer.text.strip(), answer.spoken);
+                say.say(head + answer.text.strip(), answer.spoken, answer.mood);
             } catch (Exception | LinkageError e) {
                 if (Thread.currentThread().isInterrupted()) return;
                 String why = e.getMessage() == null ? e.toString() : e.getMessage();
-                say.say(head + "That didn't work: " + why, "That didn't work. " + why);
+                say.say(head + "That didn't work: " + why, "That didn't work. " + why, null);
                 if (t.savesRocket() && i + 1 < n && tasks.get(i + 1).fromEarlier) {
-                    say.say("The rest needed the rocket from that step, so I stopped here.", "The rest needed that rocket, so I stopped there.");
+                    say.say("The rest needed the rocket from that step, so I stopped here.", "The rest needed that rocket, so I stopped there.", null);
                     return;
                 }
             }
@@ -96,13 +99,13 @@ final class AskRunner {
         if (flown.size() > 1) {
             Flown best = flown.stream().min(java.util.Comparator.comparingDouble(Flown::score)).orElseThrow();
             String line = String.format(Locale.ROOT, "Closest to the target: %s, %.0f ft and %.1f s, score %.0f.", best.what, best.ft, best.timeS, best.score);
-            say.say(line, line);
+            say.say(line, line, null);
         }
         progress.onProgress(1000L * n, 1000L * n, 0);
     }
 
     private static Answer answer(String text, String spoken) {
-        return text == null ? null : new Answer(text, spoken);
+        return text == null ? null : new Answer(text, spoken, null);
     }
 
     private Answer one(Task t, ProgressListener p) throws Exception {
@@ -518,6 +521,8 @@ final class AskRunner {
         double ft = x.apogeeMeanM / ArcScore.FT, off = ft - goal.targetFt(), short_ = goal.timeMinS() - x.timeMeanS, over = x.timeMeanS - goal.timeMaxS();
         String what = (s.rocket != null && s.rockets.size() == 1 && several ? s.rocket + " on the " : "") + r.motorLabel() + (s.windsMs.isEmpty() ? "" : " at " + AskParser.numbers(List.of(s.windsMs.get(0)), MPH) + " mph")
                 + (s.chutesIn.isEmpty() ? "" : " with the " + AskParser.numbers(List.of(s.chutesIn.get(0)), 1) + " in chute");
+        lastScore = x.scoreMean;
+        missFt = off;
         flown.add(new Flown(what, ft, x.timeMeanS, x.scoreMean));
         String spoken;
         if (several) {
@@ -536,7 +541,8 @@ final class AskRunner {
         b.append(impulse(s)).append(warnings(d.checks));
         long bad = d.checks.stream().filter(c -> c.level.equals("nogo")).count();
         if (bad > 0 && !several) spoken += " It's a no go: " + d.checks.stream().filter(c -> c.level.equals("nogo")).findFirst().orElseThrow().text;
-        return answer(b.toString(), spoken);
+        String mood = bad > 0 ? null : a.env.windSpeedAvgMs / MPH > 13 ? "windy" : x.scoreMean < 20 ? "great" : off > 60 ? "high" : off < -60 ? "low" : null;
+        return new Answer(b.toString(), spoken, mood);
     }
 
     private static String coins(double changeG) {
