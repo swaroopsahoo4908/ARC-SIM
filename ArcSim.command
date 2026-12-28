@@ -8,6 +8,12 @@
 set -e
 cd "$(dirname "$0")"
 
+# On the Mac, ArcSim.app is the better way in: started from here, macOS counts the menu bar icon as Terminal's.
+if [ -d "ArcSim.app" ] && [ -x "ArcSim.app/Contents/MacOS/ArcSim" ] && open -a "$PWD/ArcSim.app" --args "$@" 2>/dev/null; then
+    echo "Opened ArcSim.app. You can close this window."
+    exit 0
+fi
+
 JAR="ArcSim.jar"
 MIN_JAVA_MAJOR=17
 

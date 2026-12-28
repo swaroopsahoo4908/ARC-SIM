@@ -50,7 +50,7 @@ class HostingKeepRunningTest {
             assertEquals(app.getAbsolutePath(), args.get(5), "the app path is an argument, not pasted into the script");
             assertTrue(d.getDocumentElement().getTextContent().contains("StartInterval"));
             // The script itself, with stand-ins for pgrep (is Arc-Sim running?) and open.
-            assertTrue(args.get(2).contains("/usr/bin/pgrep -f 'java .*ArcSim\\.jar'"), args.get(2));
+            assertTrue(args.get(2).contains("/usr/bin/pgrep -f 'ArcSim\\.app/Contents/MacOS/ArcSim|java .*ArcSim\\.jar'"), args.get(2));
             Path bin = home.resolve("bin");
             bin.toFile().mkdirs();
             java.nio.file.Files.writeString(bin.resolve("open"), "#!/bin/sh\necho OPENED \"$@\"\n");
@@ -58,7 +58,7 @@ class HostingKeepRunningTest {
             java.nio.file.Files.writeString(bin.resolve("stopped"), "#!/bin/sh\nexit 1\n");
             for (String n : List.of("open", "running", "stopped")) bin.resolve(n).toFile().setExecutable(true);
             String withOpen = args.get(2).replace("/usr/bin/open", bin.resolve("open").toString());
-            String pg = "/usr/bin/pgrep -f 'java .*ArcSim\\.jar'";
+            String pg = "/usr/bin/pgrep -f 'ArcSim\\.app/Contents/MacOS/ArcSim|java .*ArcSim\\.jar'";
             String whenStopped = withOpen.replace(pg, bin.resolve("stopped").toString());
             String whenRunning = withOpen.replace(pg, bin.resolve("running").toString());
             Hosting.markQuit(true);

@@ -348,6 +348,28 @@ public final class Hosting {
 
     // ---- Keep Arc-Sim running (macOS LaunchAgent that reopens it) and restart ----
 
+    /** The agents' test for a running Arc-Sim: ArcSim.app is a program of its own, everything else is Java with the jar. */
+    private static final String RUNNING = "/usr/bin/pgrep -f 'ArcSim\\.app/Contents/MacOS/ArcSim|java .*ArcSim\\.jar' >/dev/null";
+
+    /** Agents made by an older version only know the Java command, and would keep opening an Arc-Sim that is running. */
+    public static void refreshAgents() {
+        if (CpuLimit.os() != CpuLimit.Os.MAC || appBundle() == null) return;
+        Thread t = new Thread(() -> {
+            try {
+                if (keepsRunning() && outdated(keepAliveAgent())) setKeepRunning(true);
+                if (remoteStartOn() && outdated(remoteStartAgent())) setRemoteStart(true);
+            } catch (Exception e) {
+                System.out.println("Couldn't update the background helpers: " + e.getMessage());
+            }
+        }, "agents");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    static boolean outdated(File agent) throws java.io.IOException {
+        return !java.nio.file.Files.readString(agent.toPath()).contains("Contents/MacOS/ArcSim|");
+    }
+
     private static File keepAliveAgent() {
         return new File(System.getProperty("user.home"), "Library/LaunchAgents/org.arcsim.keepalive.plist");
     }
@@ -395,7 +417,7 @@ public final class Hosting {
         if (app == null) throw new IllegalStateException("ArcSim.app was not found next to ArcSim.jar.");
         plist.getParentFile().mkdirs();
         // Paths go in as arguments ($1, $2), not into the script, so a folder name with a quote in it stays safe.
-        String script = "[ -f \"$1\" ] || /usr/bin/pgrep -f 'java .*ArcSim\\.jar' >/dev/null || /usr/bin/open -g -a \"$2\" --args --background";
+        String script = "[ -f \"$1\" ] || " + RUNNING + " || /usr/bin/open -g -a \"$2\" --args --background";
         String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                 + "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
                 + "<plist version=\"1.0\">\n<dict>\n"
@@ -464,7 +486,7 @@ public final class Hosting {
         remoteStartLog().getParentFile().mkdirs();
         // $1 quit marker, $2 ArcSim.app, $3 start request, $4 log. Paths are arguments, so quotes in folder names are safe.
         String script = "rm -f \"$1\"; "
-                + "if /usr/bin/pgrep -f 'java .*ArcSim\\.jar' >/dev/null; then touch \"$3\"; echo \"$(date) Arc-Sim was running: asked it to start hosting\" >> \"$4\"; "
+                + "if " + RUNNING + "; then touch \"$3\"; echo \"$(date) Arc-Sim was running: asked it to start hosting\" >> \"$4\"; "
                 + "elif /usr/bin/open -g -a \"$2\" --args --background; then echo \"$(date) opened Arc-Sim (hosting starts if a password is set)\" >> \"$4\"; "
                 + "else echo \"$(date) could not open $2\" >> \"$4\"; fi";
         String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"

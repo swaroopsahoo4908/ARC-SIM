@@ -52,18 +52,24 @@ class RemoteStartTest {
             assertEquals("-g -a " + app.getAbsolutePath() + " --args --background", Files.readString(opened.toPath()).trim());
             assertFalse(quit.exists());
 
-            // Running: it leaves the request for the app to start hosting instead.
-            opened.delete();
-            Process fake = new ProcessBuilder("/bin/bash", "-c", "exec -a 'java -Xmx4g -jar /x/ArcSim.jar' sleep 30").start();
-            try {
-                Thread.sleep(300);
-                assertEquals(0, new ProcessBuilder(argv).start().waitFor());
-                assertFalse(opened.exists(), "didn't open a second copy");
-                assertTrue(new File(argv.get(6)).isFile(), "asked the running app to start hosting");
-            } finally {
-                fake.destroy();
-                fake.waitFor(5, TimeUnit.SECONDS);
+            // Running, from ArcSim.app or as plain Java: it leaves the request for the app to start hosting instead.
+            for (String name : new String[]{"/x y/ArcSim.app/Contents/MacOS/ArcSim --background", "java -Xmx4g -jar /x/ArcSim.jar"}) {
+                opened.delete();
+                new File(argv.get(6)).delete();
+                Process fake = new ProcessBuilder("/bin/bash", "-c", "exec -a '" + name + "' sleep 30").start();
+                try {
+                    Thread.sleep(300);
+                    assertEquals(0, new ProcessBuilder(argv).start().waitFor());
+                    assertFalse(opened.exists(), "didn't open a second copy");
+                    assertTrue(new File(argv.get(6)).isFile(), "asked the running app to start hosting");
+                } finally {
+                    fake.destroy();
+                    fake.waitFor(5, TimeUnit.SECONDS);
+                }
             }
+            assertFalse(Hosting.outdated(plist));
+            Files.writeString(plist.toPath(), Files.readString(plist.toPath()).replace("ArcSim\\.app/Contents/MacOS/ArcSim|", ""));
+            assertTrue(Hosting.outdated(plist), "one from before the app had its own launcher");
             String log = Files.readString(new File(argv.get(7)).toPath());
             assertTrue(log.contains("opened Arc-Sim") && log.contains("asked it to start hosting"), log);
             Hosting.setRemoteStart(false, app);

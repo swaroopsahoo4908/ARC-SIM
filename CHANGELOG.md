@@ -14,6 +14,7 @@
 
 ### Fixed
 - *Hide the Dock icon* did nothing. Java's switch for it (`apple.awt.UIElement`) needs a private Apple class that current systems don't have, and without it Java always gives itself a Dock icon. Arc-Sim now asks macOS directly (`MacDock`, with JNA), and the checkbox works without a restart.
+- The menu bar icon didn't show on macOS 26, which leaves out the icon of an app whose main program is a script that hands over to Java. `ArcSim.app` has a small compiled launcher now that runs Java inside itself (`tools/launcher/arcsim.c`, built for Apple silicon and Intel by `tools/launcher/build.py`). What the old script worked out is in `Contents/Resources/start.sh`. Opening `ArcSim.app` while it runs brings its window back. `ArcSim.command` opens the app. The background helpers (*Keep Arc-Sim running*, *Start from a message*) recognise it and update themselves once.
 
 ### Added (Ask: conversation and voice)
 - *Ask* reads slang and shorthand, places, dates and print profiles: `gimme a MDRA higgs farm on 01/03 with the F15-4 on the Mod3C 18" chute and std PLA profile`. It keeps the conversation going ("what about the 20", "same but in petg", "ok fly it then"), and when unsure asks "did you mean" and takes yes for an answer. It is still a small model on this computer. `AskText`, `ask/slang.txt`.

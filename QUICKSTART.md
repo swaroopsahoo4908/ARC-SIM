@@ -13,8 +13,8 @@ You should have a folder with at least these files in it:
 | File | Purpose |
 |---|---|
 | `ArcSim.jar` | The application itself — everything's bundled inside, nothing else to install |
-| `ArcSim.app` | Double-click app-bundle launcher for macOS (nicer icon/dock behavior than the `.command` script; needs to stay next to `ArcSim.jar`) |
-| `ArcSim.command` | Terminal-script launcher for macOS |
+| `ArcSim.app` | The app for macOS: double-click it. Puts an icon in the menu bar; needs to stay next to `ArcSim.jar` |
+| `ArcSim.command` | Opens `ArcSim.app` from Terminal |
 | `ArcSim.bat` | Double-click launcher for Windows |
 | `sweep_grid.properties` | Default configuration for Full Factorial Sweep |
 | `QUICKSTART.md` | This guide |
