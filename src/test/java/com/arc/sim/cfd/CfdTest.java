@@ -340,4 +340,19 @@ class CfdTest {
         s = s.substring(s.indexOf('\n') + 1);
         return java.util.Arrays.stream(s.split("\n")).map(String::trim).filter(l -> !l.isEmpty()).toList();
     }
+
+    /** The MOD3 boattail used to blow the boundary layer up: Cd 2.1 on MOD3C, over 200 on MOD3B at the tab's own settings. */
+    @org.junit.jupiter.api.Test
+    void aSharpBoattailKeepsASaneDrag() throws Exception {
+        for (String id : new String[]{"MOD3A", "MOD3B", "MOD3C-CAD"}) {
+            CfdStudy s = new CfdStudy(com.arc.sim.lib.Designs.extract(com.arc.sim.lib.Designs.byId(id)));
+            double last = 0;
+            for (double k : new double[]{0, 50e-6, 100e-6, 150e-6, 200e-6}) {
+                double cd = s.fast(k, true, null).analyse(63, Atmosphere.at(100)).cd;
+                org.junit.jupiter.api.Assertions.assertTrue(cd > 0.15 && cd < 0.5, id + " at " + k * 1e6 + " um: " + cd);
+                org.junit.jupiter.api.Assertions.assertTrue(cd > last, "rougher is draggier: " + id + " " + cd + " after " + last);
+                last = cd;
+            }
+        }
+    }
 }

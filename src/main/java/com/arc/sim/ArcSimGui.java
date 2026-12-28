@@ -84,7 +84,7 @@ public class ArcSimGui extends JFrame {
                 appendLog(tagLines(text));
             }
         };
-        tabs.insertTab("Ask", null, new AskPanel(panelHost, true), null, 0);
+        tabs.insertTab("Ask", null, new AskPanel(panelHost, true, this::openTab, new Voice.Speakers()), null, 0);
         tabs.setSelectedIndex(0);
         tabs.addTab("Setup Finder", new SetupPanel(panelHost));
         tabs.addTab("Geometry Exporter", buildGeometryExportTab());
@@ -1297,6 +1297,13 @@ public class ArcSimGui extends JFrame {
         }
     }
 
+    /** For the Ask tab. Launch Day and Flight Logs are pages, not tabs. */
+    private void openTab(String title) {
+        int i = mainTabs == null ? -1 : mainTabs.indexOfTab(title);
+        if (i >= 0) mainTabs.setSelectedIndex(i);
+        else Dialogs.message(this, title + " is in the browser version. Start it on the Hosting tab.", "Ask", JOptionPane.INFORMATION_MESSAGE);
+    }
+
     private class SiteSelector extends JPanel {
         private final JComboBox<Object> combo;
         private final JSpinner latSpinner;
@@ -1311,6 +1318,7 @@ public class ArcSimGui extends JFrame {
             combo = new JComboBox<>();
             combo.addItem(LaunchSite.SPAAR_LANCASTER);
             combo.addItem(LaunchSite.MDRA_SOD_FARM);
+            combo.addItem(LaunchSite.MDRA_HIGGS_FARM);
             combo.addItem(CUSTOM);
             for (LaunchSite s : LaunchSite.narClubs()) combo.addItem(s);
             combo.setPrototypeDisplayValue(LaunchSite.SPAAR_LANCASTER);

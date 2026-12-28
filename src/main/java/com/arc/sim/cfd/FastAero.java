@@ -250,6 +250,10 @@ public final class FastAero {
         double H1 = 0;
         res.transitionX = Double.NaN;
         double sepX = Double.NaN;
+        // The speed at the edge of the layer. A layer about to separate can't follow the ideal-flow speed down a corner:
+        // the pressure recovers only as fast as holds H at H_SEP, and the edge speed meets the ideal one further on.
+        // Followed blindly, a sharp boattail multiplied theta (and the friction drag) by ten to a thousand.
+        double edge = Double.NaN;
         for (int i = 0; i < nBody; i++) {
             double ue = Math.max(res.ue[i], 1e-3 * velocity);
             double r = Math.max(cr[i], 1e-6);
@@ -302,19 +306,28 @@ public final class FastAero {
                 double h = ds / sub;
                 double uePrev = i == 0 ? ue : Math.max(res.ue[i - 1], 1e-3 * velocity);
                 double rPrev = i == 0 ? r : Math.max(cr[i - 1], 1e-6);
+                if (Double.isNaN(edge)) edge = uePrev;
+                double dr = (r - rPrev) / Math.max(ds, 1e-12), xt = Math.max(cx[i] - xTurbStart, 1e-4);
+                boolean held = false;
                 for (int k = 0; k < sub; k++) {
                     double f0 = (double) k / sub, f1 = (k + 0.5) / sub;
-                    double[] d1 = headRhs(theta, H1, lerp(uePrev, ue, f0), dUe, lerp(rPrev, r, f0), (r - rPrev) / Math.max(ds, 1e-12), nu,
-                            Math.max(cx[i] - xTurbStart, 1e-4));
-                    double thM = theta + 0.5 * h * d1[0], h1M = H1 + 0.5 * h * d1[1];
-                    double[] d2 = headRhs(thM, h1M, lerp(uePrev, ue, f1), dUe, lerp(rPrev, r, f1), (r - rPrev) / Math.max(ds, 1e-12), nu,
-                            Math.max(cx[i] - xTurbStart, 1e-4));
+                    double g = (lerp(uePrev, ue, (k + 1.0) / sub) - edge) / Math.max(h, 1e-12);
+                    double[] d2 = step(theta, H1, edge, g, lerp(rPrev, r, f0), lerp(rPrev, r, f1), dr, nu, xt, h);
+                    if (H1 + h * d2[1] < H1_SEP) {
+                        double steepest = holdSlope(theta, edge, nu, xt);
+                        if (g < steepest) {
+                            g = steepest;
+                            held = true;
+                            d2 = step(theta, H1, edge, g, lerp(rPrev, r, f0), lerp(rPrev, r, f1), dr, nu, xt, h);
+                        }
+                    }
                     theta = Math.max(1e-8, theta + h * d2[0]);
-                    H1 = Math.max(3.31, H1 + h * d2[1]);
+                    H1 = Math.max(H1_SEP, H1 + h * d2[1]);
+                    edge = Math.max(1e-3 * velocity, edge + h * g);
                 }
                 H = hOfH1(H1);
-                cf = turbCf(theta, H, ue, nu, Math.max(cx[i] - xTurbStart, 1e-4));
-                if (H > 2.4 && Double.isNaN(sepX) && cx[i] < 0.98 * body.length && cx[i] > 0.05 * body.length) {
+                cf = turbCf(theta, H, edge, nu, xt);
+                if (held && Double.isNaN(sepX) && cx[i] < 0.98 * body.length && cx[i] > 0.05 * body.length) {
                     sepX = cx[i];
                     res.notes.add(String.format("Turbulent separation predicted at x = %.3f m (H = %.2f).", cx[i], H));
                 }
@@ -324,7 +337,7 @@ public final class FastAero {
         res.separationX = sepX;
         res.baseTheta = theta;
         res.baseH = H;
-        double ueBase = res.ue[nBody - 1] / velocity;
+        double ueBase = (Double.isNaN(edge) ? res.ue[nBody - 1] : edge) / velocity;
         double rb = body.baseRadius;
         double cdSY = 4 * Math.PI * rb * theta * Math.pow(Math.max(ueBase, 0.3), (H + 5) / 2) / aRef;
         res.cdBodyFriction = cdSY * frictionMach;
@@ -548,6 +561,21 @@ public final class FastAero {
 
     private static double h1OfH(double H) {
         return H <= 1.6 ? 3.3 + 0.8234 * Math.pow(H - 1.1, -1.287) : 3.3 + 1.5501 * Math.pow(H - 0.6778, -3.064);
+    }
+
+    /** The slopes at the middle of a step (RK2). */
+    private double[] step(double theta, double h1, double ue, double dUe, double r0, double r1, double dr, double nu, double xTurb, double h) {
+        double[] d = headRhs(theta, h1, ue, dUe, r0, dr, nu, xTurb);
+        return headRhs(theta + 0.5 * h * d[0], h1 + 0.5 * h * d[1], ue + 0.5 * h * dUe, dUe, r1, dr, nu, xTurb);
+    }
+
+    /** Shape factor a turbulent layer separates at, and its H1. */
+    private static final double H_SEP = 2.4, H1_SEP = h1OfH(H_SEP);
+
+    /** The steepest slowing of the edge speed (negative, per metre) that leaves H at {@link #H_SEP}: Head's equation with dH1/ds = 0. */
+    private double holdSlope(double theta, double ue, double nu, double xTurb) {
+        double cf = turbCf(theta, H_SEP, ue, nu, xTurb), F = 0.0306 * Math.pow(H1_SEP - 3, -0.6169);
+        return ue * (cf / 2 - F / H1_SEP) / (theta * (H_SEP + 1));
     }
 
     private static double hOfH1(double h1) {

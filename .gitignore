@@ -18,3 +18,4 @@ OpenRocket/Designs/
 *.bundle
 # Hosted visitors' workspaces (Hosting tab)
 OpenRocket/Web Users/
+OpenRocket/Voice/

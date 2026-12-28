@@ -12,13 +12,13 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Where a rocket flies from. {@link #all} lists SPAAR (the default), MDRA, then every club on NAR's club finder by
+ * Where a rocket flies from. {@link #all} lists SPAAR (the default), MDRA's two fields, then every club on NAR's club finder by
  * state. A NAR club's position is the one the club lists, to about 1 km, which is usually not its launch field; its
  * height is the ground there.
  */
 public class LaunchSite {
 
-    /** What {@link #parse} reads: SPAAR_LANCASTER, MDRA_SOD_FARM, NAR_464 or CUSTOM. */
+    /** What {@link #parse} reads: SPAAR_LANCASTER, MDRA_SOD_FARM, MDRA_HIGGS_FARM, NAR_464 or CUSTOM. */
     public final String id;
     public final String label;
     public final double latitudeDeg;
@@ -39,6 +39,11 @@ public class LaunchSite {
 
     public static final LaunchSite MDRA_SOD_FARM = new LaunchSite("MDRA_SOD_FARM",
             "MDRA Central Sod Farm", 39.000443, -76.105813, 9.0
+    );
+
+    /** MDRA's winter field, at the position on mdrocketry.org. */
+    public static final LaunchSite MDRA_HIGGS_FARM = new LaunchSite("MDRA_HIGGS_FARM",
+            "MDRA Higgs Farm (winter field)", 39.078542, -75.876346, 18.0
     );
 
     public static final LaunchSite DEFAULT = SPAAR_LANCASTER;
@@ -74,11 +79,12 @@ public class LaunchSite {
         return new ArrayList<>(Nar.BY_ID.values());
     }
 
-    /** SPAAR, MDRA, then the NAR clubs. */
+    /** SPAAR, MDRA's two fields, then the NAR clubs. */
     public static List<LaunchSite> all() {
         List<LaunchSite> l = new ArrayList<>();
         l.add(SPAAR_LANCASTER);
         l.add(MDRA_SOD_FARM);
+        l.add(MDRA_HIGGS_FARM);
         l.addAll(Nar.BY_ID.values());
         return Collections.unmodifiableList(l);
     }
@@ -94,6 +100,7 @@ public class LaunchSite {
     public static LaunchSite parse(String spec) {
         String s = spec.trim();
         if (s.equalsIgnoreCase(MDRA_SOD_FARM.id)) return MDRA_SOD_FARM;
+        if (s.equalsIgnoreCase(MDRA_HIGGS_FARM.id)) return MDRA_HIGGS_FARM;
         if (s.equalsIgnoreCase(SPAAR_LANCASTER.id) || s.equalsIgnoreCase("NAR_503")) return SPAAR_LANCASTER;
         LaunchSite nar = Nar.BY_ID.get(s.toUpperCase(java.util.Locale.ROOT));
         if (nar != null) return nar;
@@ -105,7 +112,7 @@ public class LaunchSite {
             return custom(Double.parseDouble(parts[0]), Double.parseDouble(parts[1]), Double.parseDouble(parts[2]));
         }
         throw new IllegalArgumentException("Unknown site: " + spec +
-                " (expected SPAAR_LANCASTER, MDRA_SOD_FARM, NAR_<section number>, or CUSTOM:lat|lon|altM)");
+                " (expected SPAAR_LANCASTER, MDRA_SOD_FARM, MDRA_HIGGS_FARM, NAR_<section number>, or CUSTOM:lat|lon|altM)");
     }
 
     /** {@link #parse}, or the default for a saved site that is no longer known. */

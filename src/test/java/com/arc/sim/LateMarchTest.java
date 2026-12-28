@@ -19,7 +19,8 @@ class LateMarchTest {
         List<LaunchSite> all = LaunchSite.all();
         assertSame(LaunchSite.SPAAR_LANCASTER, all.get(0));
         assertSame(LaunchSite.MDRA_SOD_FARM, all.get(1));
-        assertEquals(259, all.size(), "SPAAR, MDRA and the club finder's other 257 clubs");
+        assertSame(LaunchSite.MDRA_HIGGS_FARM, all.get(2));
+        assertEquals(260, all.size(), "SPAAR, MDRA's two fields and the club finder's other 257 clubs");
         assertSame(LaunchSite.SPAAR_LANCASTER, LaunchSite.DEFAULT);
         HashSet<String> ids = new HashSet<>();
         for (LaunchSite s : all) {

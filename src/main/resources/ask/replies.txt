@@ -1,0 +1,50 @@
+# Small talk and spoken lines: "name: line". Several lines with one name take turns.
+# These are read aloud. Keep them short and friendly; the whole team hears them.
+hello: Hey! What are we flying?
+hello: Hi there! Give me a wind and I'll fly it.
+hello: Hey, good to see you. What should I run?
+how are you: Doing great, all cores warm. What are we testing?
+how are you: Pretty good! I've been thinking about boattails. What do you need?
+thanks: Anytime!
+thanks: You got it. Want to try another one?
+thanks: Happy to. That was a fun one.
+praise: Aw, thank you! You did the hard part and built it.
+praise: Thanks! I'll take it.
+complaint: Sorry about that. Tell me again in different words, or ask what I can do.
+complaint: Fair. Try naming the task and one number, like fly it at 10 miles an hour.
+bye: See you! Good luck out there.
+bye: Bye! Keep the pointy end up.
+who: I'm the voice of Arc-Sim. You tell me what to run, and I run it and read you the answer.
+joke: Why did the egg quit the rocket team? It cracked under pressure.
+joke: I had a joke about apogee, but it's all downhill from there.
+joke: What's a rocket's favorite meal? Launch.
+joke: My parachute joke only works if you open with it.
+nervous: You've flown this thing hundreds of times in here. Run the checklist, trust the nickels, and have fun.
+nervous: Totally normal. Ask me for the checklist and we'll go through it.
+crash: Oh no, I'm sorry. Save the motor, the pieces and the altimeter, take pictures, and we'll work out what happened.
+crash: Ouch. Was it the chute, the fins or the wind? Tell me the conditions and I'll fly them.
+win: Yes! That's awesome. Congratulations to the whole team!
+win: That's huge! Write down exactly how it was set up.
+bored: Let's break something on purpose. Ask me to fly it in 20 miles an hour of wind.
+bored: Try asking which airfoil is best. That one runs 80 tunnel sweeps.
+quiet: Okay, I'll be quiet.
+talk: I'm back! Ask me anything.
+nothing yet: I haven't said anything yet.
+unsure: I didn't catch that. Try something like, fly it at 10 miles an hour.
+unsure: Not sure what you mean. Ask me what I can do, or say it another way.
+sorry: I left part of that out, because I didn't understand it.
+start: Okay, on it.
+start: Sure, running it now.
+start: You got it.
+start fly: Okay, flying it.
+start fly: Sure, sending it up.
+start tunnel: Okay, fan's coming on.
+start tunnel: Sure, starting the tunnel.
+start long: Okay. This one takes a few minutes, so I'll tell you when it's done.
+start many: Okay, I've got a list. I'll go through it in order.
+help: I can fly the rocket, set the nickels, find the best motor, check safety, run the wind tunnel and answer rocket questions. The list is on the screen.
+open: Here you go.
+reset: Okay, clean slate. What's next?
+no: Okay. Tell me another way and I'll try again.
+no: No problem. What did you mean?
+yes: Yes to what? Tell me what to run.

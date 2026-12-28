@@ -935,7 +935,7 @@ public class RocketBuilderPanel extends JPanel {
             form.addRow("3D print:", catalogRow(com.arc.sim.lib.Library.get().profiles(), "Apply to this part",
                     prof -> {
                         c.setMassOverridden(false);
-                        ((StructuralComponent) c).setMaterial(prof.materialFor(printT));
+                        com.arc.sim.lib.RocketOptions.setMaterial(c, prof.materialFor(printT));
                     }));
             form.addRow("", hint(String.format(java.util.Locale.ROOT, "Sets the material to the print profile's density at this " +
                     "part's %.2f mm wall (and clears any mass override). Manage filaments and profiles in the Component Library tab.",

@@ -243,7 +243,7 @@ public final class RocketOptions {
                 continue;
             }
             if (c.isMassOverridden()) c.setMassOverridden(false);
-            ((StructuralComponent) c).setMaterial(prof.materialFor(t));
+            setMaterial(c, prof.materialFor(t));
             changed++;
         }
         out.add(String.format(Locale.ROOT, "Print profile %s: %d part(s) set%s", prof.name, changed,
@@ -251,9 +251,20 @@ public final class RocketOptions {
         return out;
     }
 
+    /** The material of a part {@link #printedThicknessM} gives a thickness for. */
+    public static info.openrocket.core.material.Material material(RocketComponent c) {
+        return c instanceof ExternalComponent e ? e.getMaterial() : ((StructuralComponent) c).getMaterial();
+    }
+
+    public static void setMaterial(RocketComponent c, info.openrocket.core.material.Material m) {
+        if (c instanceof ExternalComponent e) e.setMaterial(m);
+        else ((StructuralComponent) c).setMaterial(m);
+    }
+
     /** Wall thickness that decides a printed part's infill, or NaN for parts that aren't printed shells or plates. */
     public static double printedThicknessM(RocketComponent c) {
-        if (!(c instanceof StructuralComponent)) return Double.NaN;
+        // Tubes, noses and fins are external components, rings and bulkheads structural ones.
+        if (!(c instanceof StructuralComponent) && !(c instanceof ExternalComponent)) return Double.NaN;
         if (c instanceof SymmetricComponent s) return s.isFilled() ? s.getForeRadius() : s.getThickness();
         if (c instanceof FinSet f) return f.getThickness();
         if (c instanceof RadiusRingComponent r) return r.getLength();

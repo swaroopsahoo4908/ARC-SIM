@@ -538,12 +538,22 @@ At 30% turbulence and 5 m/s wind, different seeds move apogee by about 6.5 m (st
 
 ### Ask
 
-The first tab. Type what you want run, one task or several, and press Enter: `find the best setup with the 20W, then fly it at 15 mph and make the wind card`. It shows the tasks it understood with the values it will use, runs them in order as one job, and writes each answer under the last. *Cancel* in the job list stops it.
+The first tab. Say what you want the way you'd say it to a teammate and press Enter:
 
-- Tasks: a flight (12, spread over the gusts), ballast for a height, *Setup Finder*, *Best Hour to Fly*, all the late-March days, the windy-day card, a motor comparison, *Design Solver*, *Weather-Driven Design*, the safety check, printable parts, the wind tunnel, and in the window the quick *Full Factorial Sweep*. They run the same code as the tabs.
-- Values it reads: winds (mph, m/s, km/h, knots; `5, 10 and 15 mph` or `0 to 20 mph` makes a task for each), motors with or without a delay (`F42T-4`, `42T`), heights, flight times, chutes in inches, nickels or grams of ballast, egg mass, a launch time, a temperature, MOD names, fin sections and heights, fan percent, and *today* for the weather now (needs the weather key). What you leave out comes from the rocket's file and the typical late-March day.
-- After a step that saves a rocket (setup, design), the next steps use that rocket. Your own file isn't changed.
-- How it works: `AskParser` takes the numbers and names out, and `AskModel`, a softmax classifier over words and word pairs, picks the task. It trains on `src/main/resources/ask/examples.txt` in about a quarter of a second the first time it is used; add a line there to teach it a new way to say something. It runs on this computer with no key or network. Misspelt words count as the nearest word it knows. Below 42% confidence (55% for the tasks that take minutes) it leaves the phrase out and says so. It can only start these tasks; it can't chat.
+- `gimme a MDRA higgs farm on 01/03 with the F15-4 on the Mod3C 18" chute and std PLA profile`
+- `best setup with the 42 or the 20, then make the wind card`
+- `how windy is it saturday at spaar`, then `ok fly it then`, then `what about the 42`, then `same but in petg`
+- `why does it turn into the wind`, `how does scoring work`, `is it legal`, `what's its cd`, `will the tube snap`
+
+*What it reads.* Motors (also "the 42"), chutes, nickels ("take out 3 nickels"), egg mass, winds (with or without a number: "windy af" is 18 mph, "kinda windy" 10), heights and times, temperature, launch hour, MOD names, print profiles ("std PLA", "petg 3 walls 20% infill"), places (SPAAR, both MDRA fields, every NAR club by name, number or initials) and days ("01/03", "saturday", "tomorrow", "next weekend"). It shows what it understood before it runs it. Anything left out comes from the rocket's file, from earlier in the conversation, or from a typical late-March day at SPAAR. "Start over" forgets the conversation. When it isn't sure it asks "did you mean", and "yes" runs it.
+
+*Weather.* A day within 15 days uses Open-Meteo's forecast for that hour and place, with its winds aloft. Past that, for a date gone by, or with no internet, it uses the usual weather there for the month (`weather/typical.csv`: medians of dry, flyable hours, 2017 to 2026, for SPAAR and the two MDRA fields) and says so.
+
+*Print profiles.* The weights in the MOD files are for PLA Basic, two walls, 15% infill. Another profile scales each printed part by how much heavier or lighter that wall comes out.
+
+*Voice.* With the [Voicebox](https://voicebox.sh) app open on the computer running Arc-Sim, answers are read aloud. Tick *Talk*, pick a voice. Kokoro voices take 3 to 6 s for a sentence on an Apple Silicon Mac, about as long as saying it. Voices made with Qwen voice design take several times longer to make a sentence than to say it, so they only say the first one. Lines said before are kept in `OpenRocket/Voice` (60 MB at most). Only a loopback address is used (`voice.url`, default `http://127.0.0.1:17493`). In the browser, only the host's own page and `/admin` speak; shared links don't.
+
+*How it works.* No large language model and no key: everything but the forecast stays on the computer. `AskText` writes out slang, `AskParser` takes the values out, and `AskModel`, a softmax classifier over words and word pairs, picks the task or the written answer. It learns from `ask/examples.txt` (phrases), `ask/knowledge.txt` (76 rocket and app answers) and `ask/slang.txt` in a second or two at first use. To teach it, add lines there and rebuild. `src/test/resources/ask/phrases.txt` holds 340 prompts it has to keep reading right. On new, very informal prompts it had not seen, it got about 3 in 4 first time and asked "did you mean" on most of the rest.
 
 ### Setup Finder
 
@@ -553,7 +563,7 @@ For a rocket that is already printed: which motor, parachute and nose weight, an
 - *Best Hour to Fly* takes the rocket as it is and flies it at each hour from 7 am to 6 pm, as it is and with the nose weight that suits the hour.
 - A crash or failed flight counts as 400 points in the mean.
 
-*Launch sites.* `LaunchSite.all()` is SPAAR (default), MDRA, then the 257 other clubs on NAR's club finder (nar.org/LocalClubs, read 22 Dec 2026) from `src/main/resources/sites/nar_clubs.csv`. Section numbers are their ids (`NAR_464`). Positions are the clubs' listed ones rounded to 0.01 degrees, not their launch fields; heights are the ground there.
+*Launch sites.* `LaunchSite.all()` is SPAAR (default), MDRA's two fields (Central Sod Farm and Higgs Farm), then the 257 other clubs on NAR's club finder (nar.org/LocalClubs, read 22 Dec 2026) from `src/main/resources/sites/nar_clubs.csv`. Section numbers are their ids (`NAR_464`). Positions are the clubs' listed ones rounded to 0.01 degrees, not their launch fields; heights are the ground there.
 
 ## ARC V2 CAD template
 

@@ -1,6 +1,6 @@
 # What the Ask tab learns from: "task: something a person might type". It is read when the first prompt is typed, so
 # a new line here is all it takes to teach it another way to say something. Numbers, motors, sizes, winds and rocket
-# names are pulled out first, so any will do.
+# names are pulled out first, so any will do. {a|b} means either, and [x] means it may be left out.
 
 setup: find the best setup
 setup: find the best setup with F20W and F42T
@@ -242,15 +242,11 @@ help: what can I ask
 help: how does this work
 help: show me the commands
 help: list the tasks
-help: what are you
-help: hi
-help: hello there
 help: what can you run
 help: what are my options
 help: how do I use this
 
 none: write me a poem
-none: tell me a joke
 none: what is the capital of France
 none: who won the game last night
 none: what's for dinner
@@ -301,3 +297,270 @@ none: print my essay
 none: show me a video
 none: book a flight to London
 none: find cheap plane tickets
+
+# --- more ways to say the same things
+
+setup: {find|get|give me|pick|choose|work out} the best {setup|combo|combination|configuration} [for the rocket]
+setup: {what|which} {motor|motors|engine} {should we use|is best|do we want|would you pick} [for {ARC|March|the launch}]
+setup: {what|which} {chute|parachute} {should we use|is best|do we need}
+setup: how do we {improve|lower|get a better} [the|our] score
+setup: {optimize|tune|dial in} {it|the rocket|everything} for {launch day|March|ARC|the competition}
+setup: F42T or F20W
+setup: should we {buy|use|fly} the F42T or the F20W
+
+hours: {what|which} {hour|time} {should we|do we|is best to} {fly|launch|go}
+hours: when is the {best time|calmest time} [to {fly|launch}]
+hours: compare {launch times|the launch hours|every hour}
+hours: is {early morning|the morning|the afternoon|the evening} {better|good|worse} [for flying]
+
+days: how {well|good} {does it do|is it} {in March|over the season|on real days}
+days: {fly|run|test} it {on|over} {every|all the} {March days|real days|days on file|weather}
+days: what are the odds {we hit the time window|we qualify|it works}
+days: what is our average {score|height|time} [in March]
+days: how {consistent|reliable|repeatable} is {it|this rocket}
+
+fly: {fly|launch|sim|simulate|run|send|test} {it|the rocket|a flight} [again] {at|in} 10 mph [wind|winds]
+fly: {fly|launch|sim|simulate|test fly} {it|the rocket|MOD3C}
+fly: how {high|far up} {does|will|would} {it|the rocket} {go|fly|get} [in 10 mph]
+fly: {what|how much} {height|altitude} {do we get|does it reach|will it make}
+fly: how {long|many seconds} {does it fly|is it in the air|does the flight last}
+fly: what {score|time|height} {would we get|do we get} {at|in} 12 mph
+fly: how {fast|hard} does it {land|hit the ground|come down}
+fly: how far {does|will} it {drift|land|go}
+fly: what if {it is|the wind is|we have} 15 mph
+fly: what if we {use|try|switch to} {the F42T|an 18 in chute|13 nickels}
+fly: {try|use} {the F42T|an 18 in chute|10 nickels} {at|in} 10 mph
+
+ballast: how {many nickels|much weight|much ballast|many coins} {do we need|do I need|should we add|for 10 mph|for 800 ft}
+ballast: {set|solve|find|work out|calculate|tune} the {ballast|nickels|nose weight} [for 10 mph]
+ballast: should {we|I} {add|take out|remove} {nickels|weight} [for 12 mph]
+ballast: what {ballast|nose weight} {gets us to|hits|gives} 800 ft
+
+card: {make|print|give me|build|show me} {the|a} {wind card|windy day card|field card|nickel table|cheat sheet}
+card: how many nickels {at|for} {every|each} wind [speed]
+card: {table|chart} of nickels {against|by|for every} wind
+
+motors: {compare|list|show|rank|try} {all|every} [the] {motors|motor} [that fit|that fits]
+motors: what motors {fit|work|can we use|are there}
+motors: what are {our|the} motor options
+
+design: {solve|size|find|change|optimize|redo} the fins [for 800 ft]
+design: what {size|height} {fins|fin} do we need [for 800 ft]
+design: {design|redesign} {it|the rocket} for 800 ft
+design: {run|use|start} the design solver
+design: make it {hit|reach} 800 ft with new fins
+
+weather: {run|do|start} {weather driven design|a weather design}
+weather: design for {today|the weather today|this weather}
+weather: make spare fins for {the wind|different winds}
+
+safety: {is it|is this|is the rocket} {safe|legal|ok to fly|stable|too heavy|within the rules}
+safety: {run|do} {the|a} safety check
+safety: {check|test} {the rules|the safety|the stability|for problems}
+safety: how stable is {it|the rocket}
+safety: does it {pass|break} [the|any] {rules|limits}
+
+parts: {export|save|give me|get|make|write} the {parts|stls|stl files|print files|cad files|3d files}
+parts: I {need|want} {the files to print|to print it|stl files}
+
+tunnel: {test|run|sweep|put|try} {the|a} {double wedge|flat plate|NACA 0012|NACA 0006} {in the tunnel|in the wind tunnel|at 30 mm}
+tunnel: {run|start|turn on} the {wind tunnel|tunnel}
+tunnel: how much {force|lift} does the {fin|double wedge|NACA 0012} {make|give}
+
+fins: {test|run|compare|rank|sweep} {all|every one of} the {fins|sections|airfoils|aerofoils} [in the tunnel]
+fins: {what|which} {airfoil|aerofoil|fin section|section} {is best|wins|is the strongest|should we use}
+
+speeds: {run|do} {the|a} {speed test|Reynolds test|Reynolds number test} [on the double wedge]
+speeds: how does {speed|Reynolds number|airspeed} {change|affect} the {fin|double wedge|force}
+
+sweep: {run|start|do|make} {the|a} {quick sweep|full sweep|factorial sweep|full factorial sweep|big sweep}
+
+info: {what|how much} does {it|the rocket} weigh
+info: how {heavy|long|big} is {it|the rocket|MOD3C}
+info: what motor {is in it|does it have|is it on|is loaded}
+info: {tell me about|describe|show me} {this rocket|the rocket|this file}
+info: what {chute|parachute|fins} does it have
+info: how many nickels {are in it|does it have [now]}
+info: what are the specs
+info: {rocket info|rocket details|rocket stats}
+
+points: what {is the score|score is it|would we score} for 820 ft and 41 seconds
+points: score {for|of} 790 ft {in|and} 36 seconds
+points: we {got|flew|hit|did} 815 ft {in|and} 42 seconds
+points: what does 850 ft and 39 seconds score
+points: {calculate|work out} the score for 805 ft and 38 seconds
+
+drag: what is {the drag|its drag|the drag coefficient|the Cd|its Cd} [of the rocket]
+drag: how much drag {is there|does it have}
+drag: {run|do} {a|the} {drag analysis|fast CFD|quick CFD|CFD}
+drag: where does the drag come from
+drag: how {draggy|slippery|aerodynamic} is it
+drag: drag breakdown
+
+loads: {run|do|check} the {structural loads|structure|loads|stress}
+loads: how strong is {it|the body|the tube}
+loads: where is {the weakest point|it weakest}
+loads: {will|could} the {body|tube|airframe} {bend|snap|break|buckle}
+loads: how much {stress|load} is on the {body|fins|airframe}
+
+wobble: {run|check|do} [the] dynamic stability
+wobble: {how much|does it|will it} {wobble|swing|oscillate} [after a gust]
+wobble: how {fast|quickly} does it {settle|straighten out|recover} [after a gust]
+wobble: what is its damping
+wobble: how far does it tip {off the rail|into the wind}
+
+air: how much {higher|lower} {do|will} we {go|fly} at 40 F
+air: what does {the temperature|cold|heat} do to {our|the} height
+air: compare {cold and warm air|a cold day and a hot day|temperatures}
+air: how much does {temperature|the air|air density} {change|matter for} our {height|altitude}
+air: fly it {cold and hot|at different temperatures}
+
+tab: {open|show|go to|take me to|switch to|bring up|pull up|open up} [the] {CFD|Fin Lab|Wind Tunnel|Setup Finder|Rocket Builder|Data Viewer|Hosting|Launch Day|Design Solver} [tab|page]
+tab: {open|show|go to|pull up} {the sweep|weather driven design|structural loads|dynamic stability|atmosphere|the component library|the geometry exporter} [tab]
+tab: where is the {CFD|wind tunnel|builder|launch day} {tab|page}
+
+again: {again|once more|run it again|do it again|same again|do that again|rerun it|one more time}
+again: {same thing|the same|that} but {at|with|in} 15 mph
+
+quiet: {stop talking|be quiet|shut up|hush|mute|silence|shush|stop reading}
+quiet: {turn off|stop} {the voice|your voice|the sound|talking}
+talk: {talk to me|start talking|unmute|turn on the voice|speak|use your voice|read it to me}
+repeat: {say that again|repeat that|what did you say|come again|I missed that|pardon}
+
+hello: {hello|hi|hey|yo|hi there|hey there|good morning|good afternoon|good evening|hey what is up|yo what is good}
+how are you: {how are you|how is it going|how are you doing|what is up|you good|how are you today|how is your day}
+thanks: {thanks|thank you|thx|ty|appreciate it|thanks a lot|thank you so much|cheers}
+praise: {good job|nice work|you are awesome|great work|well done|love it|you are the best|that is cool|nice|sweet|awesome}
+complaint: {you are wrong|that is wrong|that is not what I asked|you suck|bad answer|this is dumb|you are slow|that did not help|no not that}
+bye: {bye|goodbye|see you|see you later|good night|later|gotta go|I am done}
+who: {who are you|what is your name|introduce yourself|what are you called}
+joke: {tell me a joke|make me laugh|say something funny|another joke|do you know any jokes}
+nervous: {I am nervous|we are nervous|I am worried|I am scared|I am stressed} [about {the launch|tomorrow|the competition}]
+crash: {it crashed|we crashed|the rocket crashed|it blew up|the parachute did not open|we broke it|it lawn darted|the eggs broke}
+win: {we qualified|we won|it worked|we made finals|perfect flight|it flew great|we did it}
+bored: {I am bored|entertain me|surprise me|what should I try|what should we do}
+
+help: {what can you do|what can I ask you|what do you know|give me examples|show me what you can do|list everything}
+
+none: what is the {capital of France|weather in Tokyo|stock price|news|time in London|score of the game|best movie|population of China}
+none: {write|make|draw|compose} {me|us} {a|an} {essay|song|website|picture|logo|video|story|email|presentation}
+none: {send|text|call|email|message} {my mom|the team|Chris|my friend|everyone} [a message]
+none: {order|buy} {a pizza|new motors|filament|parts}
+none: {who is|tell me about} {the president|Elon Musk|Taylor Swift|the principal}
+none: how do I {cook pasta|tie a tie|get a job|learn guitar|lose weight|fix my car}
+none: {delete|erase|remove} {my files|everything|the folder|the project}
+none: {solve|do} my {homework|math|chemistry|taxes}
+none: {play|turn on} {music|a movie|the tv|the lights}
+none: {what year is it|what is the date|how old are you|where do you live|do you have a girlfriend|do you love me|are you alive}
+
+# --- places, dates and print profiles; the weather there
+
+fly: {give me|do|run|show me} {a|the} {flight|launch|sim|run} at SPAAR on 01/03
+fly: {fly|launch|run|sim|simulate|put} it at {MDRA|SPAAR|higgs farm|the sod farm} [on saturday] [with the F15-4]
+fly: {fly|launch|sim} {it|the rocket|MOD3C} {tomorrow|on saturday|this weekend|on jan 3} [at MDRA]
+fly: {what|how} {happens|does it do|will it do|would it do} {at MDRA|tomorrow|on saturday}
+fly: what {should we expect|will we get|do we get} {at MDRA|on saturday|tomorrow}
+fly: {how high|how far} [will it go] {on saturday|at MDRA|tomorrow}
+fly: {launch|flight} {rundown|report|brief|briefing|preview} [for {saturday|MDRA|tomorrow}]
+fly: run {the numbers|a sim|one|some flights}
+fly: fly it in {PETG|PLA aero|standard PLA|ABS} [with 3 walls]
+fly: {what if|how high if} we {print it in|used|use} {PETG|PLA aero|ABS}
+fly: {3c|mod3c} on the F20W at 10 mph
+wx: what is the {weather|forecast|wind} [at {SPAAR|MDRA|higgs farm}] [on saturday]
+wx: {what is|how is|show me|give me|check|tell me} the {weather|forecast|wind} {tomorrow|on saturday|on 01/03|today|right now} [at MDRA]
+wx: how {windy|cold|warm|gusty} {is it|will it be|is it going to be} {tomorrow|on saturday|at MDRA|today|at SPAAR on jan 3}
+wx: {is it|will it|is it going to} {rain|be windy|be calm|be cold} {tomorrow|on saturday|at MDRA|today}
+wx: {weather|forecast|wind} {tomorrow|on saturday|today|at MDRA}
+wx: {can|should} we {fly|launch} {tomorrow|on saturday|today|this weekend} [at MDRA]
+wx: is {saturday|tomorrow|this weekend} {good|ok|a good day|looking good|too windy} {to fly|for launching|for flying}
+wx: is the weather {good|ok|fine} {tomorrow|on saturday|today}
+hours: {best|calmest} hour at SPAAR
+ballast: how many nickels {for|on} saturday [at MDRA]
+ballast: {what about|how much} {nickels|ballast|weight} {tomorrow|at MDRA}
+safety: is it safe {tomorrow|on saturday|at MDRA}
+reset: {start over|reset|forget that|forget all that|clear that|from scratch|new conversation|scratch that|never mind|cancel that}
+safety: {are we|we} {good|ok|legal|fine} on the {rules|limits|weight limit|safety rules}
+safety: does it meet the {rules|ARC rules|requirements}
+safety: how {sketchy|risky|dangerous} is {it|this}
+info: what {chute|parachute|motor|ballast} is in it
+info: {rundown|summary} of {the rocket|MOD3C}
+fly: {how is|how does} {it|the rocket} {do|look|fly} {at 10 mph|with the F20W|in 10 mph}
+fly: {what is|how is} the flight {like|looking} {at 10 mph|at MDRA|on saturday}
+fly: {run|do|give me} {it|that|one} {with|on} {the F20W|an 18 in chute|13 nickels}
+fly: {fly|launch|run} {it|the rocket} {when it is windy|in some wind|when it is calm}
+days: {what are our|what is the|the} {chances|odds} {of qualifying|of making it|of making finals|in March}
+days: {chances|odds} of {qualifying|making finals}
+fins: {full|run the|the whole} {campaign|tunnel campaign}
+fly: what {is going to happen|happens|would happen|changes} if {i|we} {swap|switch|change|go} to {PETG|the F20W|an 18 in chute}
+fly: what would {it|the 42|the rocket} do {at MDRA|on saturday|at 10 mph}
+fly: {does it|will it|would it|can it|is it going to} {make|hit|reach|get to} 800 ft [at 10 mph] [on the F20W]
+setup: {find me|give me} something that {scores better|flies better|gets a better score}
+setup: {how can we|help me} get a better score
+setup: what should we change to {score better|get closer|hit the target}
+info: {total|liftoff|launch} {mass|weight}
+info: what is {the|its} {mass|weight|length|diameter}
+drag: {drag coefficient|Cd|drag} {of the rocket|of it|for this rocket}
+drag: get the drag [coefficient]
+wx: {temperature|wind|gusts} at {MDRA|SPAAR} {tomorrow|on saturday|today}
+wx: how is it looking at {MDRA|SPAAR} {tomorrow|on saturday|today|right now}
+tab: where do {i|we} find the {CFD|builder|data viewer|launch day|hosting} [tab|page]
+praise: that {was|is} {awesome|sick|great|perfect|cool|amazing}
+praise: you are {the best|awesome|great|smart|amazing}
+praise: {perfect|great|amazing|beautiful|excellent|cool|wow}
+thanks: {ok thanks|got it thanks|perfect thanks|cool thanks}
+yes: {yes|yes please|sure|ok|okay|do it|go ahead|yes do that|that one|correct|right|exactly|sounds good}
+no: {no|no thanks|not that|wrong|neither|do not}
+none: what is 2 plus 2
+none: what is the meaning of life
+none: {install|download} the {update|app|game}
+none: {turn off|restart|shut down} {my mac|the computer|my phone}
+none: is {chris|he|she|my friend} coming {today|tomorrow}
+none: {open|start} {spotify|youtube|netflix|chrome|safari|instagram}
+fly: {how does it|can it|will it} {handle|do in|cope with} {10 mph|the wind|20 mph}
+fly: fly it {up|straight up} {in|at} {10 mph|calm air}
+fly: {what is|show me} the {damage|result} at 10 mph
+wx: {do i need|should i bring} {a jacket|a coat|an umbrella|gloves} [at MDRA] {tomorrow|on saturday}
+wx: is it {freezing|hot|raining|snowing|gusting} {today|right now|on saturday}
+ballast: {am i|are we|should i be} {adding|taking out|pulling} [or {adding|pulling|taking out}] {nickels|weight} at 10 mph
+setup: {which one|which|which is better|which should we get}, F20W or F42T
+setup: F20W or F42T, {which one|which is better}
+setup: what {is the move|are we doing|do we go with} for {motors|a motor|the motor|the chute}
+safety: {are we|will we be|could we be} {going to get|get} disqualified [for {weight|size|the motor}]
+safety: is {anything|something} wrong with {it|the rocket}
+safety: {any|are there any} {problems|issues|red flags} [with {it|the rocket}]
+info: how {tall|wide|fat|skinny} is {it|the rocket}
+loads: {is it|will it|could it} {going to|} {break|break apart|come apart|fall apart|fold|crumple} [in flight]
+loads: {is|will} {the airframe|it} {hold|hold up|survive|hold together}
+wobble: {does it|how much does it|will it} wobble {off the rail|on the way up|in the wind}
+win: {that|the} flight {was|is} {perfect|great|awesome|so good}
+win: we hit {800 ft|the target|the window}
+crash: {that|the} flight {was|is} {bad|terrible|awful|a disaster}
+help: what {do you|does this|can this} [even] do
+help: how do {i|you} use {this|you}
+none: when is {the superbowl|christmas|my birthday|the next game|prom|the test}
+none: what is for {lunch|dinner|breakfast}
+none: fix my {bike|car|laptop|phone}
+days: how {often|likely is it that|many days} {do we|we|will we} {hit|make} the {window|time window|target}
+days: how often {does it|do we} {hit the window|get it right|land in the window}
+none: how tall is {mount everest|the eiffel tower|lebron}
+safety: will it {pass|make it through} {inspection|check in|the check}
+fly: {can we|do we|will we} hit 800 ft at SPAAR [on 01/09]
+fly: what if we {take out|add|drop} {nickels|13 nickels}
+days: how would {we|it} have {done|flown} {in past years|over the last 20 years|every year}
+drag: {which part|what} {makes|causes} the most drag
+drag: how much drag {do|does} the {fins|body} {make|have}
+loads: {will|could|can} the fins {break|break off|come off|snap}
+air: do we {lose|gain} {height|altitude} when it is {freezing|cold|hot}
+safety: is it {unstable|too unstable|stable enough}
+praise: good {bot|robot|stuff|answer}
+how are you: how {are you|you} doing [today]
+crash: {it|the rocket} got {destroyed|wrecked|smashed}
+crash: we {lost|broke|destroyed} the rocket
+none: {sing|play} me {a|} {song|something}
+none: who {invented|discovered|made} {rockets|gravity|the phone}
+none: remind me to {call mom|charge my phone|do homework}
+none: how much does {a tesla|a car|a house|a phone} cost
+none: translate {this|that} to {spanish|french}
+ballast: nickels {needed|required} [for 800 ft] [at 10 mph]
+ballast: {nickel|nickels|ballast} count for 10 mph
+help: what {kind of|sort of} {stuff|things|questions} can i ask

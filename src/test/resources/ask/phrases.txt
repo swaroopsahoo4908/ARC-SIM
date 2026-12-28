@@ -1,0 +1,341 @@
+# How people really type to the Ask tab: task | prompt | what its plan has to mention, ;; between. =name is a written answer, said any spoken reply.
+fly|gimme a MDRA higgs farm on 01/03 with the F15-4 on the Mod3C 18" chute and std PLA profile|MOD3C-CAD on the F15-4, 18 in chute, in Bambu PLA Basic, 2 walls, 15% infill;;MDRA Higgs Farm;;Sun 3 Jan 2027, 2 pm
+fly|yo lemme get 3c on the 42 w/ the 18 in at higgs sat 2pm|MOD3C-CAD on the F42T, 18 in chute;;Higgs;;Sat 2 Jan
+fly|3c f15 mdra tmrw|F15;;Sod Farm;;Mon 28 Dec
+fly|send it at 15|15 mph
+fly|yeet the 3c in 20mph w the 20W|F20W;;20 mph
+fly|how high would she go windy af|18 mph
+fly|bruh what if its kinda windy|10 mph
+fly|mod3c f20 18in chute 13 nickels 10mph pla aero|F20;;18 in;;13 nickels;;10 mph;;Aero
+fly+fly|3b vs 3c at 10|MOD3B;;MOD3C;;10 mph
+fly|sim it at spaar jan 3rd 9am petg 3 walls 20% infill|PETG HF, 3 walls, 20% infill;;SPAAR;;9 am
+fly+fly|run the 42 and the 20 at 10|F42T;;F20W;;10 mph
+fly+fly+fly|at 5, 10 and 15|5 mph;;10 mph;;15 mph
+fly|whats it do at NARHAMS next weekend|NARHAMS;;9 Jan
+fly|gimme the numbers for higgs this sunday w an f42t-4|F42T-4;;Higgs
+fly|fly at mdra on the 3rd at 10|10 am;;Sod
+fly|can you fly it on saturday|2 pm;;Sat 2 Jan
+wx|how windy is it gonna be saturday at mdra|Sod Farm;;Sat 2 Jan
+wx|whats the weather lookin like at higgs on 1/3|Higgs
+wx|can we fly tmrw|Mon 28 Dec
+wx|is saturday any good for launching|Sat
+ballast|how many nickles 4 12mph|12 mph
+ballast|nickels for saturday at higgs?|Higgs;;Sat
+ballast|how much weight do i gotta add to hit 800|800 ft
+setup|whats the best setup w the 42 or 20|F42T, F20W
+setup|best motor for march
+hours|when should we launch
+days|how consistent is it
+card|make me the wind card thing
+motors|what motors fit in this
+safety|is it gonna be stable in 15
+safety|we good on the rules?
+parts|need the stls
+parts|spit out the print files
+fins|which airfoil wins
+tunnel|wedge at 40mm in the tunnel|40 mm
+tunnel|run the tunnel w a 0012
+speeds|reynolds sweep on the wedge
+info|how heavy is it
+info|what chute is in it
+info|what are the specs on 3b|MOD3B
+said|we got 815 and 42 seconds
+said|we hit 820 ft in 41 seconds, score?|scores 24
+said|whats 790ft 36s score|scores 14
+drag|whats the cd
+drag|how draggy is it
+loads|will the tube snap
+wobble|how much does it wobble in a gust
+air|how much does cold matter for us
+tab CFD|open the cfd tab
+tab Launch Day|pull up launch day
+=static margin|what even is a caliber
+=static margin|explain static margin
+=more stable|how do i make it more stable
+=weathercock|why does it turn into the wind
+=motor code|what does F42T-4 mean
+=arc score|how does scoring work
+=arc mass|whats the weight limit
+=arc goal|what is ARC
+=drag|what is drag
+=apogee|whats apogee mean
+=delay|how do i pick a delay
+=time short|flight time is too short how do i fix it
+=too high|it goes too high what do i do
+=time long|why is the flight too long
+=chute size|what does a bigger chute do
+=cold|does it go lower in the cold
+=wind height|why does wind make it go lower
+=arc eggs|how many eggs
+=wind limit|how windy is too windy
+=flutter|whats fin flutter
+=sim accuracy|how accurate is this
+=checklist|what do we need to check before launch
+=reynolds|what is reynolds number
+=landing speed|how fast should it land
+=mod3c|what is mod3c
+=tunnel real|is the wind tunnel real data
+=how you work|are you chatgpt
+=thrust weight|what is thrust to weight
+=printing|what filament should we use
+hello|yo
+hello|hey whats up
+hello|good morning
+thanks|thx bro
+thanks|thank u
+praise|nice one
+joke|tell me a joke
+bye|gn
+who|who are you
+crash|we crashed it today
+crash|it lawn darted
+win|we qualified!!
+nervous|im kinda nervous about saturday
+quiet|shut up
+quiet|stop talking pls
+talk|talk to me
+repeat|say that again
+reset|nvm start over
+help|what can u do
+none|whats the weather in tokyo
+none|who won the game last night
+none|write my essay
+none|fly it at bobs farm
+none|asdf qwer
+none|order me a pizza
+none|fly mod9e
+none|text chris the results
+fly+safety|fly 3c at 10 and is it safe
+setup+card|find the best setup with the 20 then make the wind card
+fly+parts|yo fly it at 10 then gimme the stls
+fly|ayo run mod3c w f20w-4 at higgs on the 3rd 1pm 13 nicks|F20W-4;;1 pm
+fly|what would the 42 do at mdra saturday morning|F42T;;9 am
+fly|if we launched right now what would happen|now
+fly|try an 15in chute w the f20|F20;;15 in
+fly|how bad is it if we get 18mph gusts|18 mph
+fly|whats our altitude lookin like on the 20W|F20W
+fly|do a flight in like 12 mph wind and 40 degrees f|12 mph;;40 F
+fly|quick sim, 3c, f42t, 18in, spaar, sat 10am|F42T;;18 in;;SPAAR;;10 am
+fly|cook up a flight at spaar for the 3rd|SPAAR;;3 Jan
+fly|whats gonna happen if i swap to petg|PETG
+fly|how far does it drift at 15
+fly|does it make 800 in the cold, like 30F|30 F
+fly|how long is it in the air with a 20" chute|20 in
+fly|simulate the rocket with ten nickels in fifteen mph|10 nickels;;15 mph
+fly|run mod 3 c with the f 42|F42
+fly|is 3c gonna hit 800 on the 20 at 10mph|F20W;;10 mph
+wx|whats it like at spaar rn
+wx|forecast for higgs farm jan 3 please|Higgs
+wx|will it be too windy to launch sunday
+wx|temp at mdra tomorrow morning
+ballast|how much do i take out for 15mph
+ballast|need nickel count for 10mph w 60g eggs|60 g eggs
+ballast|do we add or remove weight at 5|5 mph
+setup|find me something that scores better
+setup|which motor should i buy, 42T or 20W?
+setup|optimize for score
+hours|morning or afternoon better?
+hours|best time slot
+days|run it on all the march days
+days|avg score in march?
+card|cheat sheet for the wind
+motors|rank every motor
+design|redo the fins so it hits 800
+design|what fin height gets 800 ft
+weather|weather driven design for saturday
+safety|will it pass inspection
+safety|does this break any rules
+parts|download the stls
+info|hows long is the rocket
+info|total mass?
+said|score 805 at 39 sec
+drag|drag coefficient pls
+drag|cfd it
+loads|is the body tube strong enough
+wobble|does it oscillate
+air|hot vs cold day
+tunnel|test the 0006 at 60% fan
+fins|compare every airfoil
+tab Setup Finder|go to setup finder
+=tab builder|where do i edit the rocket
+tab Data Viewer|show the data viewer
+=ballast|why do we use nickels
+=base drag|what does the boattail do
+=time short|its coming down too fast
+=eggs survive|how do we stop the eggs from cracking
+=fast deploy|why is the chute popping early
+=drift|how do we stop it drifting into trees
+=spill hole|why is there a hole in the parachute
+=impulse|whats an F motor
+=arc motor|can we fly a G
+=arc recovery|does it need a chute
+=rail speed|how fast off the rail
+=aloft|is it windier up high
+=turbulence|why isnt every flight the same
+=march data|where do u get the weather from
+=files|where did the files go
+=damping|what is damping
+=max q|whats max q
+=mach|does it go supersonic
+=finish|does sanding help
+=nose shape|best nose cone
+=fins shape|how many fins do we need
+=angle|should we angle the rail
+=shock cord|shock cord length?
+=wadding|do i need wadding
+=opening shock|how hard is the chute opening
+=density altitude|what is density altitude
+=tab loads|what does structural loads do
+=tab cfd|what is cfd
+=overstable|can it be too stable
+=cg cp|cg vs cp
+=vortex lift|why is the wedge better
+hello|wsg
+how are you|hows it going
+thanks|appreciate u
+praise|ur goated
+praise|that was sick
+complaint|that is not what i asked for
+bored|im bored
+joke|got any jokes
+bye|cya
+win|we made it to finals
+help|what kinda stuff can i ask
+none|whats 2+2
+none|who is elon musk
+none|play some music
+none|whats the meaning of life
+none|draw me a rocket
+none|book a flight to florida
+none|do my physics homework
+none|is chris coming today
+none|how do i ask someone out
+none|fly it with the K550
+none|install the update
+none|turn off my mac
+fly|k so mdra higgs, jan 3, f15, 18in, normal pla|Higgs;;F15;;18 in;;PLA Basic
+fly|3c + 42t @ spaar 10mph lets see it|F42T;;SPAAR;;10 mph
+fly|whats the damage at 20mph|20 mph
+fly|pls launch the lil rocket w the 20 on friday at 3|F20W;;Fri 1 Jan;;3 pm
+fly|will we even get to 800 with the f15|F15
+fly|hit me with a flight for the 3rd at higgs w 59g eggs|59 g eggs;;Higgs
+fly|try the abs version at 10|ABS;;10 mph
+fly|same rocket but 15" chute n 8mph|15 in;;8 mph
+fly|how does it handle 20
+fly|chuck it up in dead calm|0 mph
+fly|if its gusty af how high|18 mph
+fly|3b at narhams tomorrow noon f20w|MOD3B;;NARHAMS;;12
+wx|whats the wind doin at higgs sunday
+wx|do i need a jacket at mdra saturday
+wx|gonna rain at spaar friday?
+ballast|nickels 4 10 mph?
+ballast|how much weight in the nose for 12
+ballast|am i adding or pulling coins if its 18mph
+setup|42 or 20, which one
+setup|whats the move for motors
+hours|what time should we roll up to launch
+days|so like how often do we actually hit the window
+card|print me the nickel chart
+motors|show me every motor we could run
+design|make the fins the right size for 800
+safety|are we gonna get dqd for weight
+safety|anything wrong with the rocket
+parts|give me the stuff to print
+info|yo what motor is in this thing
+info|how tall is it
+said|828 and 36.5 sec whats the score
+drag|how much drag we got
+loads|is it gonna shred
+wobble|does it wiggle off the rail
+fins|run every fin in the tunnel
+tunnel|tunnel test 0012 35mm 70%
+=static margin|whats a caliber mean lol
+=motor code|what do the numbers on the motor mean
+=weathercock|y does it lean into the wind
+=too low|we keep coming in low what do i do
+=time long|its hanging in the air too long
+=eggs survive|egg keeps cracking help
+=arc score|how do they score it
+=shock cord|how long should the cord be
+=sim accuracy|can i trust these numbers
+=wind limit|whats the most wind we can fly in
+=delay|what does the dash 4 mean on the motor
+=chute size|will a smaller chute come down faster
+nervous|lowkey stressed abt the launch
+win|that flight was perfect we hit 800
+thanks|bet thanks
+bye|aight im out
+help|wait what do you even do
+none|whats for lunch
+none|can you fix my bike
+none|when is the superbowl
+none|write a python script
+none|is my girlfriend mad at me
+none|buy 3 f42s from amazon
+fly|3c on a f42 at higgs new years day 1pm w pla|F42;;1 pm
+fly|send mod3c up saturday at mdra pls|Sat 2 Jan;;Sod
+fly|yo whats 3c do in 12 mph wind w 60 gram eggs|12 mph;;60 g eggs
+fly|can we hit 800 at spaar on the 9th|Sat 9 Jan
+fly|what if we cut 3 nickels|3 nickels taken out
+fly|simulate a launch with a 16 inch parachute and an F15|16 in;;F15
+fly|how long would the flight be on the 42|F42T
+fly|run it w/ 100% infill|100% infill
+fly|mod2b f42t-4 10mph 45F|MOD2B;;F42T-4;;45 F
+fly|give the rocket a go in 7 knots|8.1 mph
+wx|wind tomorrow at 9?|9 am
+wx|hows saturday looking for launch
+wx|is it gonna be nasty out sunday
+ballast|coins needed for 800 at 14 mph|14 mph
+ballast|how heavy should the nose be
+setup|pick a motor for me
+setup|tell me the best combo of motor and chute
+hours|whens the wind lowest
+days|how would we have done the last 20 years
+card|make a chart of nickels vs wind
+motors|whats every motor that fits
+design|resize the fins to get 825 ft|825 ft
+safety|does our rocket meet the rules
+safety|is it too tippy
+parts|where can i get the stl for the nose
+info|how many fins does it have
+info|mass and length?
+said|if we get 790 and 41s whats that score
+drag|which part makes the most drag
+loads|will the fins rip off
+wobble|does it fishtail
+air|do we lose height when its freezing
+tunnel+tunnel+tunnel|naca 0012 or wedge or plate, which is best
+tab Wind Tunnel|open the wind tunnel
+tab Hosting|take me to hosting
+=apogee|what does apogee mean
+=ballast|how much is a nickel
+=weight height|why does more weight make it go lower
+=arc size|how long does the rocket need to be
+=arc eggs|what size eggs
+=fin height|what do bigger fins do
+=wadding|why did the chute melt
+=landing speed|will the eggs crack at 8 m/s
+=tab finlab|what is the fin lab for
+=tab sweep|what does the factorial sweep do
+=hinge moment|whats hinge moment
+=control authority|what is control authority
+=thrust weight|how much thrust do we need
+=drift|how do we make it drift less
+=arc goal|whats the target this year
+=good score|is 25 a good score
+hello|heyyy
+how are you|how u doin
+thanks|ty
+praise|good bot
+joke|say something funny
+quiet|mute
+bye|goodnight
+crash|rocket got destroyed
+none|whats the capital of france
+none|sing me a song
+none|who invented rockets
+none|make me a website
+none|tell my mom hi
+none|how much does a tesla cost
+none|translate this to spanish
+none|remind me to charge my phone

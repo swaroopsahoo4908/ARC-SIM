@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Added (Ask: conversation and voice)
+- *Ask* reads slang and shorthand, places, dates and print profiles: `gimme a MDRA higgs farm on 01/03 with the F15-4 on the Mod3C 18" chute and std PLA profile`. It keeps the conversation going ("what about the 20", "same but in petg", "ok fly it then"), and when unsure asks "did you mean" and takes yes for an answer. It is still a small model on this computer. `AskText`, `ask/slang.txt`.
+- 76 written answers to rocket, ARC and app questions (`ask/knowledge.txt`), and new tasks: the weather for a place and day, what the rocket weighs, its drag, structural loads, wobble, cold against warm air, scoring a flight, opening a tab.
+- A flight for a day also gives the nickels for the target height. Several flights end with the one closest to the target.
+- Spoken answers through the Voicebox app on the same computer: *Talk*, a voice picker and *Stop talking*, in the window and on the host's own page. `Voice`, `Voicebox`.
+- `Forecast`: hourly forecast for any site up to 15 days out, and the usual weather for the month (in the jar) past that or offline.
+- *MDRA Higgs Farm*, MDRA's winter field, is a launch site, third in the list.
+
+### Fixed
+- CFD, fast analysis: a sharp boattail blew the boundary layer up. At the tab's own settings MOD3C-CAD came out at Cd 2.08 and MOD3B at 268; they are 0.35 and 0.40 now. Designs without a boattail don't change. The layer now recovers pressure only as fast as it can without separating.
+- Print profiles never reached the nose, tubes, transition or fins, only rings and bulkheads. They do now, in the engine options, the Rocket Builder and the browser.
+
 ### Added (Ask, Wind Tunnel)
 - *Ask* tab, first in the window and the browser: type one task or several in plain words ("best setup with F20W and F42T, then make the wind card") and it runs them. It shows the list it understood first, then each answer. It can fly the rocket, solve the ballast, search setups and launch hours, make the windy-day card, compare motors, run the Design Solver and Weather-Driven Design, check safety, export parts, run the wind tunnel and, in the app, the quick Full Factorial Sweep. Later steps use the rocket an earlier step saved.
 - It is a very small model of its own (a word classifier trained on about 280 example phrases in `ask/examples.txt`, in a quarter of a second at first use), so it needs no key and no network, and costs nothing. It got 35 of 40 phrases it had not seen right; on four of the other five it said it didn't understand. Whatever it can't place, it leaves out and says so. `AskModel`, `AskParser`, `AskRunner`, `AskPanel`, `AskTest`.

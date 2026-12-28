@@ -2102,6 +2102,10 @@ function remotePanel(kind) {
     if (ev.type === 'message') D.message(ev.title, ev.text, ev.kind);
     else if (ev.type === 'choose') {
       chooseFile(ev.dirs ? 'Choose a folder' : 'Open', ev.dirs ? null : (ev.ext ? [ev.ext] : null), { dirs: ev.dirs }).then((f) => api(`/api/view/${id}/choose`, { body: { path: f || '' } }).then(refresh));
+    } else if (ev.type === 'audio') Speech.add(ev.data);
+    else if (ev.type === 'hush') Speech.stop();
+    else if (ev.type === 'tab') {
+      if (!openMainTab(ev.title)) D.message('Ask', `${ev.title} isn't on this page${S.info.remote ? '' : '. It is in the Arc-Sim app'}.`, 'info');
     } else if (ev.type === 'opened' && S.info.remote && !ev.dir) {
       D.show('File written', el('a', { href: '/api/files/download?' + q({ path: ev.path }) }, ev.path), ['OK'], { icon: 'info' });
     }
@@ -3064,6 +3068,28 @@ function phoneShell() {
 }
 
 let MainTabs = null;
+/** The Ask tab opens tabs by title; false when this page doesn't have it. */
+function openMainTab(title) {
+  const has = MainTabs.tabs.some((t) => t.tab.textContent === title);
+  if (has) MainTabs.selectTitle(title);
+  return has;
+}
+
+/** The Ask tab's spoken answers: one sentence after another, as they come from the server. */
+const Speech = {
+  queue: [], playing: null,
+  add(data) { this.queue.push(data); if (!this.playing) this.next(); },
+  next() {
+    const data = this.queue.shift();
+    if (!data) { this.playing = null; return; }
+    const a = this.playing = new Audio('data:audio/mpeg;base64,' + data);
+    const done = () => { if (this.playing === a) this.next(); };
+    a.onended = done; a.onerror = done;
+    a.play().catch(done);
+  },
+  stop() { this.queue = []; if (this.playing) this.playing.pause(); this.playing = null; },
+};
+
 async function init() {
   // Offline at the field: the last /api/info this browser saw, so Launch Day can still open.
   try { S.info = await api('/api/info', { quiet: true }); store.set('info.cache', S.info); }

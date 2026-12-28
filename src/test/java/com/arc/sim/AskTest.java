@@ -38,7 +38,7 @@ class AskTest {
 
     @Test
     void leavesOutWhatItCannotDo() {
-        for (String s : new String[]{"write me a poem about space", "who is the best f1 driver", "delete all my files", "what time is it", "asdf qwer zxcv", "launch the website", "fly it tomorrow", "fly mod9e", "fly it on a Z99"}) {
+        for (String s : new String[]{"write me a poem about space", "who is the best f1 driver", "delete all my files", "what time is it", "asdf qwer zxcv", "launch the website", "fly it at bob's farm", "fly mod9e", "fly it on a Z99"}) {
             AskParser.Plan p = AskParser.parse(s);
             assertTrue(p.tasks.isEmpty(), s + ": " + p.tasks.stream().map(AskParser.Task::text).toList());
             assertFalse(p.notes.isEmpty(), s);
@@ -74,6 +74,104 @@ class AskTest {
     }
 
     @Test
+    void readsHowPeopleType() throws Exception {
+        java.time.Clock was = AskParser.clock;
+        AskParser.clock = java.time.Clock.fixed(java.time.Instant.parse("2026-12-28T02:00:00Z"), java.time.ZoneId.of("America/New_York"));
+        try {
+            AskParser.Slots s = one("gimme a MDRA higgs farm on 01/03 with the F15-4 on the Mod3C 18\" chute and std PLA profile").s;
+            assertSame(LaunchSite.MDRA_HIGGS_FARM, s.site);
+            assertEquals(java.time.LocalDate.of(2027, 1, 3), s.date);
+            assertEquals(List.of("F15"), s.motors);
+            assertEquals(4, s.delayS);
+            assertEquals(DefaultRocket.ID, s.rocket);
+            assertEquals(List.of(18.0), s.chutesIn);
+            assertEquals("pla-basic-2w-15pct", s.print.id);
+
+            int n = 0;
+            List<String> wrong = new ArrayList<>();
+            for (String line : new String(AskTest.class.getResourceAsStream("/ask/phrases.txt").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
+                if (line.isBlank() || line.startsWith("#")) continue;
+                String[] x = line.split("\\|", 3);
+                n++;
+                AskParser.Plan p = AskParser.parse(x[1]);
+                String got = p.help ? "help" : p.quiet ? "quiet" : p.talk ? "talk" : p.repeat ? "repeat" : p.open != null ? "tab " + p.open
+                        : !p.tasks.isEmpty() ? String.join("+", p.tasks.stream().map(t -> t.kind).toList()) : p.said.isEmpty() ? "none" : "said";
+                String text = p.tasks.stream().map(AskParser.Task::text).toList() + " " + p.said;
+                boolean ok = x[0].startsWith("=") ? p.said.contains(AskText.knowledge().get(x[0].substring(1)).answer())
+                        : got.equals(x[0]) || got.equals("said") && AskText.hasReply(x[0]);
+                if (x.length > 2) for (String must : x[2].split(";;")) ok &= text.contains(must.trim());
+                if (!ok) wrong.add(x[1] + " -> " + got);
+            }
+            assertTrue(n > 300 && wrong.size() <= 0.03 * n, wrong.size() + " of " + n + ": " + wrong);
+        } finally {
+            AskParser.clock = was;
+        }
+    }
+
+    @Test
+    void keepsUpAConversation() {
+        AskParser.Memory m = new AskParser.Memory();
+        AskParser.parse("fly 3c at higgs on 01/03 with the F15-4", m);
+        AskParser.Task t = AskParser.parse("what about the 20", m).tasks.get(0);
+        assertEquals("fly", t.kind);
+        assertEquals(List.of("F20W"), t.s.motors);
+        assertNull(t.s.delayS, "the F15's delay went with the F15");
+        assertSame(LaunchSite.MDRA_HIGGS_FARM, t.s.site);
+        t = AskParser.parse("same but in petg at 15 mph", m).tasks.get(0);
+        assertEquals("petg-hf", t.s.print.filament.id);
+        assertEquals(15, t.s.windsMs.get(0) / 0.44704, 1e-9);
+        assertNotNull(t.s.date);
+        AskParser.parse("how windy is it tomorrow at spaar", m);
+        assertSame(LaunchSite.MDRA_HIGGS_FARM, AskParser.parse("fly it again", m).tasks.get(0).s.site, "a question about the weather doesn't move the flight");
+        AskParser.parse("how windy is it tomorrow at spaar", m);
+        assertSame(LaunchSite.SPAAR_LANCASTER, AskParser.parse("ok fly it then", m).tasks.get(0).s.site, "unless it says so");
+        assertTrue(AskParser.parse("start over", m).tasks.isEmpty());
+        assertNull(AskParser.parse("fly it", m).tasks.get(0).s.site);
+        AskParser.Plan unsure = AskParser.parse("how sketchy does the thing look bro", new AskParser.Memory());
+        assertTrue(unsure.tasks.isEmpty() || unsure.tasks.get(0).kind.equals("safety"));
+        assertEquals("815 ft and 42 s scores 23: 15 ft high, and 2 s long, at 4 points a second.", AskParser.parse("we got 815 and 42 seconds").said.get(0));
+    }
+
+    @Test
+    void saysNumbersAsWords() {
+        assertEquals("AeroTech F 42 T, 4, on mod 3 C at 10 miles an hour: 800 feet plus or minus 9, 38.5 seconds, 65 grams.",
+                Voice.aloud("AeroTech F42T/L-4 on MOD3C-CAD at 10 mph: 800 ft +/- 9, 38.5 s, 65 g (13 nickels)."));
+        assertEquals(List.of("It goes 0.9 calibers past the limit.", "That's fine for a calm day."), Voice.sentences("It goes 0.9 calibers past the limit. That's fine for a calm day."));
+        List<Voicebox.VoiceName> v = Voicebox.read("{\"object\":\"list\",\"data\":[{\"id\":\"abc\",\"name\":\"Skye\",\"engine\":\"qwen_voice_design\",\"source\":\"profile\",\"language\":\"en\"},"
+                + "{\"id\":\"kokoro:af_heart\",\"name\":\"Heart\",\"engine\":\"kokoro\",\"source\":\"engine\",\"language\":\"en\"},{\"id\":\"kokoro:jf_x\",\"name\":\"X\",\"engine\":\"kokoro\",\"source\":\"engine\",\"language\":\"ja\"}]}");
+        assertEquals(List.of("abc", "kokoro:af_heart"), v.stream().map(Voicebox.VoiceName::id).toList());
+        assertTrue(v.get(0).slow() && v.get(0).own() && !v.get(1).slow());
+    }
+
+    @Test
+    void usualWeatherNeedsNoInternet() {
+        Forecast.Hour h = Forecast.at(LaunchSite.MDRA_HIGGS_FARM, java.time.LocalDateTime.now().plusDays(200).withHour(14));
+        assertFalse(h.forecast());
+        assertNotNull(h.note());
+        Forecast.Hour jan = Forecast.usual(LaunchSite.MDRA_HIGGS_FARM, java.time.LocalDateTime.of(2027, 1, 3, 14, 0), null);
+        assertEquals(5.8, jan.tempC(), 1e-9);
+        assertEquals(1016.5, jan.pressureMbar(), 1e-9);
+        assertEquals(4.0, jan.windMs(), 1e-9);
+        assertTrue(Forecast.usual(LaunchSite.parse("NAR_464"), java.time.LocalDateTime.of(2027, 1, 3, 14, 0), null).note().contains("none on file"));
+    }
+
+    @Test
+    void anotherFilamentChangesTheWeight() throws Exception {
+        SimRunner r = new SimRunner(Designs.extract(DefaultRocket.design()));
+        double before = printed(r);
+        AskRunner.print(r.getDocument().getRocket(), com.arc.sim.lib.PrintProfile.of(com.arc.sim.lib.Library.get().filament("pla-basic"), 2, 0.42, 0.15));
+        assertEquals(before, printed(r), 1e-9, "its masses are for this one");
+        AskRunner.print(r.getDocument().getRocket(), com.arc.sim.lib.PrintProfile.of(com.arc.sim.lib.Library.get().filament("petg-hf"), 2, 0.42, 0.15));
+        assertEquals(before * 1.28 / 1.24, printed(r), 1e-6);
+    }
+
+    private static double printed(SimRunner r) {
+        double kg = 0;
+        for (var c : r.getDocument().getRocket()) if (c.isMassOverridden() && !c.getName().equals("Engine Mount")) kg += c.getMass();
+        return kg;
+    }
+
+    @Test
     void makesAListOfTasks() {
         assertEquals(List.of("fly", "fly", "fly"), kinds("fly it at 5, 10 and 15 mph"));
         assertEquals(5, kinds("fly it in 0 to 20 mph").size());
@@ -94,7 +192,7 @@ class AskTest {
         File ork = new File(dir, "rocket.ork");
         Files.copy(Designs.extract(DefaultRocket.design()).toPath(), ork.toPath());
         List<String> said = new ArrayList<>();
-        new AskRunner(ork, false, said::add).run(AskParser.parse("fly it in calm air with 13 nickels, then run the safety check, then run a quick sweep").tasks, ProgressListener.NONE);
+        new AskRunner(ork, false, null, (x, y) -> said.add(x)).run(AskParser.parse("fly it in calm air with 13 nickels, then run the safety check, then run a quick sweep").tasks, ProgressListener.NONE);
         assertEquals(3, said.size());
         assertTrue(said.get(0).startsWith("1 of 3: Fly the rocket, 65 g ballast (13 nickels)"), said.get(0));
         double ft = Double.parseDouble(said.get(0).replaceAll("(?s).*at liftoff: (\\d+) ft.*", "$1"));
@@ -102,7 +200,7 @@ class AskTest {
         assertTrue(said.get(1).contains("other checks passed"), said.get(1));
         assertTrue(said.get(2).contains("not in the browser"), "the long sweep stays in the app: " + said.get(2));
         said.clear();
-        new AskRunner(ork, true, said::add).run(AskParser.parse("fly it on the F99").tasks, ProgressListener.NONE);
+        new AskRunner(ork, true, null, (x, y) -> said.add(x)).run(AskParser.parse("fly it on the F99").tasks, ProgressListener.NONE);
         assertTrue(said.get(0).contains("That didn't work"), said.get(0));
         assertEquals(675, AskRunner.quickGrid(ArcScore.Targets.arc2027()).totalCombos());
     }

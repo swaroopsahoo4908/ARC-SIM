@@ -1393,7 +1393,7 @@ public final class WebServer {
                     double t = RocketOptions.printedThicknessM(c);
                     if (!(t > 0)) throw new HttpError(400, c.getComponentName() + " isn't a printed shell or plate.");
                     c.setMassOverridden(false);
-                    ((StructuralComponent) c).setMaterial(p.materialFor(t));
+                    RocketOptions.setMaterial(c, p.materialFor(t));
                 }
                 case "parachute" -> {
                     if (!(c instanceof Parachute p)) throw new HttpError(400, "Select a parachute.");
@@ -2476,7 +2476,9 @@ public final class WebServer {
                 case "atmosphere" -> new com.arc.sim.atmo.AtmospherePanel(host);
                 case "setup" -> new com.arc.sim.SetupPanel(host);
                 case "tunnel" -> new com.arc.sim.fin.WindTunnelPanel(host);
-                case "ask" -> new com.arc.sim.AskPanel(host, false);
+                case "ask" -> com.arc.sim.AskPanel.forPage(host, !remote, e -> {
+                    if (holder[0] != null) holder[0].event(e);
+                });
                 case "launch" -> new com.arc.sim.cfd.LaunchPanel(host);
                 default -> throw new HttpError(400, "No panel " + kind);
             };

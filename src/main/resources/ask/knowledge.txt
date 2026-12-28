@@ -1,0 +1,507 @@
+# What the Ask tab knows without running anything. [name], then lines of ways to ask it (? ...), then the answer (= ...).
+# {a|b} means either, [x] means it may be left out. Answers are read aloud, so keep them short and write units as words.
+# To add one: copy a block, write three or more ways to ask, and keep the facts to what you can check.
+
+[arc goal]
+? what is {ARC|the American Rocketry Challenge|the ARC goal|the ARC target}
+? what {is the target|are the targets|altitude do we need} this year
+? how high does it need to go for ARC
+? what are we trying to hit
+= ARC 2027 asks you to fly two raw eggs to 800 feet and have the whole rocket down in 37 to 40 seconds, with the eggs unbroken. Finals use targets between 775 and 825 feet.
+
+[arc score]
+? how is {ARC|the flight|the score} scored
+? how does {scoring|the score|ARC scoring} work
+? how do you {calculate|work out} the score
+? what does {the score|ARC score} mean
+? is a {lower|higher} score better
+= Your score is how many feet you miss the target height by, plus four points for every second outside the time window. Lower is better, and zero is perfect.
+
+[good score]
+? what is a good score
+? what score do we need [to qualify]
+? is {20|30|18} a good score
+= Lower is better and zero is perfect. I don't know this year's cutoff for finals, but the closer each flight is to the target height, the better your odds.
+
+[arc mass]
+? what is the {weight|mass} limit
+? how heavy can the rocket be
+? what is the max {weight|mass} for ARC
+= 650 grams at liftoff, with the motor and both eggs in. The scale at the field decides, so leave a few grams spare.
+
+[arc size]
+? how long does the rocket have to be
+? what are the {size|length|diameter|body tube} rules
+? what is the minimum {length|diameter}
+= At least 650 millimeters long. One body section has to be at least 66 millimeters across and 300 long, and any other section has to differ from it by at least 9 millimeters in diameter.
+
+[arc motor]
+? can we {fly|use} a {G|bigger motor}
+? is a {G|G motor} {ok|legal|allowed}
+? what motors are {allowed|legal} [in ARC]
+? what is the motor limit
+? can we use a G motor
+? what is the max impulse
+= F class or smaller, 80 newton seconds in total, and it has to be on the certified motor list for ARC. A G motor is over the limit.
+
+[arc eggs]
+? how many eggs do we fly
+? what size eggs [do we need]
+? how much should an egg weigh
+= Two raw eggs, 55 to 63 grams each and no more than 45 millimeters across. Weigh the ones you fly, padding included, because it changes the nickels you need.
+
+[arc recovery]
+? does it need a {chute|parachute}
+? can we use a streamer
+? what are the recovery rules
+? do we need a parachute
+? can the rocket come down in two pieces
+= ARC needs a parachute, and every part has to come down tethered together. A streamer on its own isn't enough.
+
+[wind limit]
+? what is the {most|highest|max} wind {we can|you can} {fly|launch} in
+? what is the wind limit
+? how windy is too windy
+? can we launch in 20 mph wind
+? when is it too windy to fly
+= The NAR safety code stops launches at 20 miles an hour. Watch the gusts as well as the average, and launch in a lull.
+
+[static margin]
+? what is {static margin|stability margin|a caliber|a caliber of stability}
+? what does {caliber|calibers|cal|static margin} mean
+? explain {stability|static margin}
+? how is stability measured
+= Static margin is how far the center of pressure sits behind the center of gravity, measured in body diameters, called calibers. You want at least one caliber as it leaves the rail.
+
+[cg cp]
+? cg {vs|versus|and} cp
+? what is the {center of gravity|center of pressure|cg|cp}
+? what is the difference between cg and cp
+? where should the {cg|cp|center of gravity} be
+= The center of gravity is where the rocket balances. The center of pressure is where the air's sideways push acts. The center of gravity has to be ahead, toward the nose, or the rocket tumbles.
+
+[more stable]
+? it is not stable enough
+? the rocket is unstable what do we do
+? how do we stop it {tumbling|spinning out|going sideways}
+? how do I make {it|the rocket} more stable
+? how do I {fix|increase|raise} [the] stability
+? how do we get more margin
+= Add weight to the nose, or make the fins bigger or move them back. Nose weight costs height, and bigger fins add drag and turn it into the wind more.
+
+[overstable]
+? can a rocket be too stable
+? what is overstable
+? is 3 calibers too much
+= Yes. Past about three calibers it turns hard into the wind, flies at an angle and loses height. On a windy day a bit less margin flies straighter, as long as you stay above one.
+
+[weathercock]
+? what is weathercocking
+? why does it turn into the wind
+? why does the rocket tip over off the rail
+? why does it lean into the wind
+= Wind from the side pushes on the fins and swings the nose into the wind. It's worst when the rocket leaves the rail slowly, because the wind is then a big share of the air it feels.
+
+[wind height]
+? why does wind {make it go lower|lower the altitude|cost height|matter}
+? how does wind affect {the flight|altitude|height}
+? why do we fly lower on windy days
+= The rocket turns into the wind, so part of its speed goes sideways instead of up. That's why you take nickels out as the wind picks up.
+
+[aloft]
+? is it {windier|more windy|gustier} {up high|higher up|up there|at altitude}
+? why is it windy up high
+? what are winds aloft
+? is the wind stronger higher up
+? why is the wind different at 800 ft
+= Wind usually gets faster with height. On a typical March afternoon in Lancaster it's about 10 miles an hour at the pad and 14 at 800 feet. Early in the morning the difference is much bigger.
+
+[turbulence]
+? why {is not|are not} every flight the same
+? why {do|does} the {numbers|result|answer} change every time
+? why is there a spread
+? what is turbulence
+? what do gusts do
+? why does every flight come out different
+? why do you fly it 12 times
+? why are the results plus or minus
+= Gusts are random, so two flights on the same day don't match. I fly each case 12 times with different gusts, and the plus or minus tells you how much they spread.
+
+[drag]
+? what does drag do
+? what is drag
+? what is {a drag coefficient|a Cd}
+? what does cd mean
+? how do I {reduce|cut} drag
+= Drag is the air pushing back, and it grows with the square of speed. The drag coefficient says how slippery the shape is. A smooth finish, thin rounded fins and a tapered tail all help.
+
+[base drag]
+? what is base drag
+? what does a boattail do
+? why is the tail narrower
+= Air can't close up behind a flat tail, so it leaves low pressure that pulls backward. That's base drag. A boattail narrows the end and cuts it; on the MOD3 shape it took base drag from about 0.12 to 0.045.
+
+[apogee]
+? what is apogee
+? what does apogee mean
+= Apogee is the highest point of the flight. It's where the parachute should open, because the rocket is slowest there.
+
+[impulse]
+? what is {total impulse|impulse|a newton second}
+? what do the motor letters mean
+? what is the difference between an E and an F motor
+= Impulse is the motor's total push, thrust times burn time, in newton seconds. Each letter doubles the one before: D is up to 20, E up to 40, F up to 80 and G up to 160.
+
+[motor code]
+? what does F42T-4 mean
+? how do I read a motor name
+? what do the numbers on a motor mean
+? what does the {T|W|number} on the motor mean
+= Take an F 42 T, 4. F is the size class, 42 is the average thrust in newtons, T is the propellant, and 4 is the delay in seconds between burnout and the ejection charge.
+
+[delay]
+? what does the {dash 4|dash four|number after the dash|last number} [on the motor] mean
+? what is the 4 at the end of the motor name
+? what is the {delay|ejection delay|motor delay}
+? how do I pick a delay
+? what delay should we use
+? why does the delay matter
+= The delay is the wait between the motor burning out and the charge pushing the chute out. Pick the one that opens nearest the top. Too short or too long and it opens while moving fast, which is hard on the cord and the eggs.
+
+[fast deploy]
+? why {is|does} the {chute|parachute} {pop|popping|come out|coming out|ejecting|eject} {early|late|too soon}
+? the {chute|parachute} {opens|comes out|pops} too {early|late|fast}
+? why does the parachute {come out|open} {fast|so fast|early|late}
+? why is the deployment speed high
+? how do I fix the deployment speed
+= The delay doesn't match the coast time, so the chute opens on the way up or down instead of at the top. Try the next delay, or change the weight so the coast fits the delay you have.
+
+[thrust weight]
+? what is thrust to weight
+? how much thrust do we need
+? what thrust to weight ratio is good
+= It's the motor's push divided by the rocket's weight. Five to one or more is the usual rule of thumb, so it gets off the rail fast enough for the fins to work.
+
+[rail speed]
+? how fast {is it|does it go} off the rail
+? what is {rail exit speed|rail speed}
+? why does rail speed matter
+? how fast should it leave the rail
+? how do I get more rail speed
+= It's how fast the rocket is going when the rail stops guiding it. Aim for 15 meters a second, so the fins have enough air to keep it straight. A longer rail, more average thrust or less weight all raise it.
+
+[rail length]
+? how long {is|should be} the {rail|launch rail|rod}
+? do we need a longer rail
+= ARC asks for at least 6 feet of guide. A longer rail helps a heavy rocket or a gentle motor, because it leaves with more speed.
+
+[chute size]
+? what does a bigger {chute|parachute} do
+? how does chute size {change|affect} the {time|flight time}
+? what happens with a smaller chute
+= A bigger chute comes down slower. Descent time goes up about in step with the diameter, so an 18 inch chute takes about 20 percent longer than a 15. It also drifts further.
+
+[spill hole]
+? what is a spill hole
+? why cut a hole in the parachute
+? what does the parachute hole do
+= A hole at the top lets some air through, so the chute falls faster and swings less. It's a way to trim flight time without buying another chute.
+
+[time short]
+? we are {short|under} on time
+? it is coming down too fast
+? it lands too {soon|early}
+? why is the flight [time] too short
+? how do I make the flight longer
+? how do we get more time
+? it comes down too fast
+= Use a bigger chute, or close up a spill hole. More height adds time too, but that moves your score. Check the chute opens near the top, since a late one loses seconds.
+
+[time long]
+? we are {over|long} on time
+? it takes too long to come down
+? it lands too late
+? it floats forever
+? why is the flight [time] too long
+? how do I make the flight shorter
+? how do we lose a few seconds
+? it stays up too long
+= Use a smaller chute or cut a bit out of the middle. That changes the time without touching the height much. Then check the landing speed, because it'll come down harder.
+
+[too high]
+? we are too high
+? it overshoots
+? we keep going {over|high|past} [the target]
+? why does it go too high
+? how do I make it go lower
+? how do we lose altitude
+= Add nickels to the nose. It's the easiest fix at the field, and it makes the rocket more stable too. Ask me how many nickels you need and I'll work it out.
+
+[too low]
+? it is not {going|getting} high enough
+? we are too low
+? we keep coming in {low|short|under} [the target]
+? why does it go too low
+? how do I make it go higher
+? how do we {gain|get more} altitude
+= Take weight out first. If there's none left, you need a stronger motor, smaller or smoother fins, or a calmer hour.
+
+[ballast]
+? how much is {a nickel|one nickel}
+? how heavy is a nickel
+? what is ballast
+? why do we put nickels in the nose
+? why nickels
+? how much does a nickel weigh
+= Ballast is weight you add to tune the height. A nickel is exactly 5 grams, so it's easy to count at the field, and in the nose it helps stability as well.
+
+[weight height]
+? why does {more|extra} weight make it go {lower|less high}
+? why does {weight|adding weight|mass} {lower|change} the {height|altitude}
+? does a heavier rocket go lower
+= The motor gives the same push either way, so a heavier rocket ends up slower at burnout. For a rocket this size, more weight means less height.
+
+[landing speed]
+? will the eggs {crack|break} at 8 m/s
+? how fast should it land
+? what is a safe landing speed
+? will the eggs break when it lands
+= About 6 meters a second or less keeps raw eggs whole in most mounts. Faster than that, it depends on your padding, so drop test it.
+
+[eggs survive]
+? the egg keeps {breaking|cracking}
+? best way to pack the eggs
+? how do we {protect|pad} the eggs
+? how do I keep the eggs from breaking
+? what breaks the eggs
+= Spread the load and give them room to stop. Soft padding on every side, no hard contact, and the long way up. Two moments matter: the chute snapping open, and the landing.
+
+[shock cord]
+? how long should the shock cord be
+? what is a shock cord
+? why does the shock cord break
+= It's the line that keeps the parts together when the charge fires. Two to three times the rocket's length is the usual advice, so the parts slow down before they reach the end.
+
+[opening shock]
+? what is opening shock
+? how hard does the chute open
+= It's the jolt when the canopy fills. It grows with the square of the speed at that moment, so opening near the top is the best way to cut it.
+
+[wadding]
+? do we need wadding
+? why did the parachute {melt|burn}
+? what is recovery wadding
+= Yes. Wadding or a heat blanket sits between the ejection charge and the chute, because the gas is hot enough to melt plastic and nylon.
+
+[flutter]
+? what is fin flutter
+? can the fins flutter
+? what speed do fins flutter at
+= Flutter is fins shaking themselves apart when the air pumps energy into them. Thin, tall or soft fins flutter at lower speeds. Ask me for a safety check and I'll compare your top speed with the flutter speed.
+
+[fins shape]
+? how many fins {do we need|should it have|are best}
+? is {three|four} fins better
+? what is the best fin shape
+? how many fins should it have
+? do fins need an airfoil
+= Three or four fins both work. Rounding the front and tapering the back cuts drag a little. What matters most is enough area for stability, glued on straight and stiff.
+
+[fin height]
+? what does fin height do
+? what happens with bigger fins
+? why not use tall fins
+= Taller fins move the center of pressure back, so you're more stable. They also add drag, turn harder into the wind and flutter sooner.
+
+[nose shape]
+? what is the best nose cone shape
+? does the nose cone matter
+= At our speeds a rounded nose, like an ellipse or an ogive, is about as good as it gets. A sharp point doesn't help until you're near the speed of sound.
+
+[finish]
+? does {sanding|paint|a smooth finish} {help|make a difference|do anything}
+? is sanding worth it
+? does {sanding|painting|the finish|surface finish} matter
+? should we sand the rocket
+? do layer lines matter
+= Yes, somewhat. Friction is a large share of the drag on a small rocket, and rough layer lines trip the air into turbulence early. Smooth is better, but watch the weight of filler and paint.
+
+[reynolds]
+? what is {Reynolds number|the Reynolds number}
+? why does Reynolds number matter
+= It compares how fast and big something is with how sticky the air is. Small slow fins have a low one, so the air lets go of them more easily and big-airplane data doesn't apply. The tunnel runs about 18 to 32 thousand.
+
+[mach]
+? does it go {supersonic|past the speed of sound}
+? will it {break the sound barrier|go supersonic}
+? what is Mach number
+? does it break the sound barrier
+? how close to the speed of sound does it get
+= Mach is speed divided by the speed of sound. A rocket like ours stays well under Mach 0.5, so you can ignore shock waves.
+
+[max q]
+? what is max q
+? when is the load on the rocket highest
+= It's the peak air pressure from speed, usually right around burnout. That's when the body and fins are loaded hardest.
+
+[cold]
+? how does {temperature|cold weather|hot weather|cold air} affect the {rocket|flight|altitude}
+? does it fly higher when it is warm
+? why does it go lower in the cold
+= Cold air is denser, so there's more drag and you go a bit lower. Ten degrees Celsius changes the density by about three and a half percent. Motors can burn a little weaker cold, too.
+
+[density altitude]
+? what is density altitude
+? does {humidity|air pressure|elevation} matter
+? do we go higher at a higher field
+= It's how high the air feels, once you count temperature, pressure and humidity. Thinner air means less drag and more height. Humidity only matters a little.
+
+[angle]
+? should we tilt the rail
+? what launch angle [is best]
+? should the rail point into the wind
+= A few degrees into the wind keeps it from drifting far, but it costs height because it's already leaning before it turns. Straight up is simplest to repeat. Never go past 30 degrees from vertical.
+
+[drift]
+? why does it drift
+? how do we {reduce|cut} drift
+? how do we keep it from landing in the trees
+= It drifts downwind for as long as it's under the chute, so drift is wind speed times descent time. A smaller chute or a calmer hour helps, and so does moving the pad upwind.
+
+[damping]
+? what is damping
+? why does the rocket wobble
+? what is a damping ratio
+= A bump makes the rocket swing, and the air damps the swing out. Fins far behind the center of gravity damp it faster. Too little damping and it wobbles, which costs height.
+
+[control authority]
+? what is control authority
+? what does cn per radian mean
+= It's how much sideways force a fin makes for each bit of angle you turn it. More control authority means the fin can steer harder with the same move.
+
+[hinge moment]
+? what is hinge moment
+? why does the hinge position matter
+= It's the twisting load the air puts on the fin's pivot, which the servo has to hold. Put the hinge close to the center of pressure and the servo has less to fight.
+
+[vortex lift]
+? what is vortex lift
+? why does the wedge do better
+? why does the double wedge win
+= A sharp edge sheds a vortex that sits on top of the fin and pulls it. That adds force past a few degrees, so in the prediction the sharp double wedge comes out ahead of the rounder NACA 0012.
+
+[tunnel real]
+? is the wind tunnel {real|real data|measured}
+? are the tunnel results {real|measured|simulated}
+? how accurate is the wind tunnel
+= What I run is a simulation of your bench tunnel, not a measurement. Its predictions match your study's own numbers to within one percent. To see real data, load a balance log on the Wind Tunnel tab.
+
+[tunnel off]
+? why is the tunnel result different from the prediction
+? why do the up and down sweeps differ
+? what is backlash
+= The simulated bench has play in the servo gear, load cells that creep, and gusty air, like the real one. A percent or two off is normal, and averaging the up and down sweeps takes most of it out.
+
+[sim accuracy]
+? how accurate {are you|is this|is the simulator|is Arc-Sim}
+? can I trust {this|the results|the simulator}
+? will the real flight match
+= The flights use OpenRocket's engine, with real March wind on top. Before you've flown, expect the real height to be off by several percent. Load an altimeter log on the Flight Logs page, and it tunes the drag and the chute to your rocket.
+
+[march data]
+? where do you get the {weather|wind|March data} from
+? is the weather data real
+? where does the {weather|March|wind} data come from
+? what is the late March data
+? what days do you fly
+= Hourly weather measured at Lancaster Airport, March 20 to 31, from 2007 to 2026. I leave out wet days and wind over 20 miles an hour. At 2 in the afternoon that leaves 190 days.
+
+[files]
+? where do {the files|my files|the results} go
+? where did you save it
+? where is the output
+= Into the Open Rocket folder inside the Arc-Sim folder, or next to the rocket file you picked. Each answer in this window says the exact place.
+
+[how you work]
+? how do you work
+? are you {chat gpt|chatgpt|claude|gemini|siri|alexa|a real AI|an AI|an llm|a robot|using the internet}
+? what model are you
+= I'm a very small model that runs on this computer. I match what you say to the things Arc-Sim can do, or to answers I was given. I don't use the internet, and I'll say so when I don't know.
+
+[tab setup]
+? what does the setup finder do
+? what is the setup finder [tab]
+= It picks the motor, delay, chute and nose weight together, by flying every real March day on file. Nothing gets reprinted. Tell me the motors you have and I'll run it.
+
+[tab design]
+? what does the design solver do
+? what is the design solver
+= It changes the ballast, the fin height and the hole in the parachute until the rocket hits your height and time. Use it when you're willing to print new fins.
+
+[tab weather]
+? what {does|is} weather driven design [do]
+= It designs for one day's weather, then makes a few spare fin sets for more or less wind than forecast, so you can swap at the field.
+
+[tab sweep]
+? what {does|is} the full factorial sweep [do]
+? what is a factorial sweep
+= It flies one rocket through every mix of wind, turbulence, temperature, pressure and rail angle you give it, and writes a table of all of them. It's good for seeing which one matters most.
+
+[tab cfd]
+? what does the CFD tab do
+? what is CFD
+? what is live launch
+= CFD works out the airflow around the rocket. The fast analysis takes seconds and gives drag and stability. The finite volume solver takes much longer and shows the flow itself, and Live Launch does it all through a flight.
+
+[tab finlab]
+? what {does|is} the fin lab [tab] [do]
+= It simulates one control fin turning about its hinge, in two or three dimensions. Use it to see how the force builds with angle and how fast it responds.
+
+[tab loads]
+? what {does|do} structural loads do
+? what does dynamic stability do
+? what is the {structural loads|dynamic stability} tab
+? what does the structural loads tab do
+? what does the dynamic stability tab do
+= Structural Loads finds where the body and fins are stressed most, and how much margin is left. Dynamic Stability shows how the rocket swings after a gust, and how quickly it settles.
+
+[tab launchday]
+? what does the launch day {page|tab} do
+? what should I use at the field
+= Launch Day is for the field. Type the wind and what the rocket weighs, and it gives the nickels, the height and time to expect, and go or no go. The windy-day card keeps working with no signal.
+
+[tab builder]
+? where do {i|we} {edit|change|build} the rocket
+? how do i change the {rocket|parts}
+? how do I {build|make|edit} a rocket
+? what does the rocket builder do
+= Use the Rocket Builder tab. Start from one of the team designs, click a part to change it, and save it as a file the other tabs can open.
+
+[tab logs]
+? how do I use an altimeter {log|file}
+? what do flight logs do
+? how do I calibrate the sim
+= Open Arc-Sim in the browser, go to Flight Logs and add the altimeter file. It compares the real flight with the simulated one, and corrects the drag and the chute so the next prediction is closer.
+
+[printing]
+? what {walls|infill|settings} should we print with
+? how do I print the parts
+? what filament should we use
+? what are the print settings
+= Ask me to export the parts and I'll write one file for each. The masses in MOD3C are for PLA Basic with two walls and 15 percent infill. If you print differently, weigh the parts and put the real masses in.
+
+[checklist]
+? what should we check before launch
+? give me a launch checklist
+? what do we need to do before flying
+= Weigh it ready to fly, check the balance point, and match the delay to the motor. Pack the chute loose with wadding under it. Check the fins and rail guides are solid, then get the wind at the pad and set the nickels.
+
+[mod3c]
+? what is {MOD3C|the MOD3C|our rocket|the default rocket|a MOD3C}
+? tell me about {MOD3C|our rocket}
+= MOD3C is the current team rocket. It has a 66 millimeter front with both eggs, a boattail down to 40 millimeters, 50 millimeter fins and an 18 inch chute. It flies on the F 20 W with 13 nickels in the nose, for eggs that weigh 80 grams with their padding.
+
+[teach]
+? how do I teach you {something|a new word|more}
+? can you learn
+= Add a line to the examples file in the ask folder of the source, or a block to the knowledge file, then rebuild. I learn both again every time the app starts.

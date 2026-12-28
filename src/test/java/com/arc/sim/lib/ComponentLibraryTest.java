@@ -133,4 +133,16 @@ class ComponentLibraryTest {
             if (left != null) for (java.io.File f : left) f.delete();
         }
     }
+
+    @Test
+    void aPrintProfileReachesTubesNosesAndFins() throws Exception {
+        var rocket = new com.arc.sim.SimRunner(Designs.extract(Designs.byId("MOD1E"))).getDocument().getRocket();
+        for (var c : rocket) if (c instanceof info.openrocket.core.rocketcomponent.BodyTube || c instanceof info.openrocket.core.rocketcomponent.FinSet) assertTrue(RocketOptions.printedThicknessM(c) > 0, c.getName());
+        PrintProfile petg = PrintProfile.of(Library.get().filament("petg-hf"), 2, 0.42, 0.15);
+        RocketOptions.applyPrintProfile(rocket, petg, true);
+        for (var c : rocket) {
+            double t = RocketOptions.printedThicknessM(c);
+            if (t > 0) assertEquals(petg.effectiveDensityKgM3(t), RocketOptions.material(c).getDensity(), 1e-6, c.getName());
+        }
+    }
 }

@@ -295,7 +295,7 @@ public final class AirframePanel extends JPanel {
         for (PlotPanel pp : List.of(plotA, plotB, plotC, plotD)) pp.repaint();
     }
 
-    static String loadsText(AirframeAnalysis.Result r, String name) {
+    public static String loadsText(AirframeAnalysis.Result r, String name) {
         StringBuilder b = new StringBuilder();
         AirframeAnalysis.Options o = r.options;
         b.append(String.format(Locale.ROOT, "Structural loads, %s: %.0f mm, %.0f g at launch, flight to %.2f s; design gust %.1f m/s, safety factor %.1f.%n",
@@ -336,7 +336,7 @@ public final class AirframePanel extends JPanel {
         return b.toString();
     }
 
-    static String stabilityText(AirframeAnalysis.Result r, String name) {
+    public static String stabilityText(AirframeAnalysis.Result r, String name) {
         StringBuilder b = new StringBuilder();
         b.append(String.format(Locale.ROOT, "Dynamic stability, %s: CNa %.2f per rad, Barrowman CP %.0f mm from the tip.%n", name, r.cnAlpha, r.cpBarrowmanM * 1000));
         b.append(String.format(Locale.ROOT, "Off the rail at %.2f s and %.1f m/s, angle of attack %.1f deg. Pitch frequency %.2f Hz, damping ratio %.3f (a wobble halves in %s).%n",

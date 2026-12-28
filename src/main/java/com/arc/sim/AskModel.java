@@ -1,10 +1,5 @@
 package com.arc.sim;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -18,8 +13,8 @@ import java.util.Set;
 
 /**
  * The Ask tab's language model, a very small one: a softmax classifier over single words and word pairs that picks
- * which of the app's tasks a phrase means. It learns from {@code /ask/examples.txt} the first time it is used (well
- * under a second), runs on this computer only, and knows nothing but those phrases. A misspelt word counts as the
+ * which of the app's tasks a phrase means. It learns from {@code /ask/examples.txt} and the questions in {@code /ask/knowledge.txt} the first time it is used (about
+ * a second), runs on this computer only, and knows nothing but those phrases. A misspelt word counts as the
  * nearest one it knows. Numbers and names are taken out first by {@link AskParser}, which leaves marker words in place.
  */
 final class AskModel {
@@ -28,73 +23,87 @@ final class AskModel {
     static final double SURE = 0.42, SURE_LONG = 0.55;
     static final String NONE = "none";
     private static final Set<String> LONG = Set.of("design", "weather", "sweep");
-    private static final int EPOCHS = 120;
+    private static final int EPOCHS = 60;
     private static final Set<String> COMMON = Set.of("the", "a", "an", "it", "is", "in", "on", "at", "of", "for", "to", "and", "or", "with", "me", "my", "we", "our", "us", "i", "you",
             "this", "that", "do", "does", "will", "be", "are", "please", "can", "could", "would", "just", "now", "then", "also", "so", "if", "what", "how", "which", "s", "yo", "hey", "ok", "u", "ur", "w", "r", "im", "wanna", "gonna", "pls", "plz");
 
-    record Guess(String task, double share, double known) {
+    /** Written answers are tasks named with this in front. */
+    static final String KNOWN = "=";
+
+    /**
+     * @param share how much of the model's belief the task got
+     * @param known how many of the phrase's telling words it has seen
+     * @param next  the share of the second choice
+     */
+    record Guess(String task, double share, double known, double next) {
         boolean sure() {
-            return share >= (LONG.contains(task) ? SURE_LONG : SURE) && known >= 0.5;
+            // An answer costs nothing to give, so a clear lead is enough for one.
+            if (task.startsWith(KNOWN) && share >= 0.24 && share >= 2.5 * next && known >= 0.6) return true;
+            return share >= (LONG.contains(task) ? SURE_LONG : SURE) && known > 0.5;
         }
     }
 
     private static AskModel shared;
 
     static synchronized AskModel get() {
-        if (shared == null) shared = new AskModel(read());
+        if (shared == null) {
+            Map<String, List<String>> m = AskText.examples();
+            for (AskText.Entry e : AskText.knowledge().values()) m.put(KNOWN + e.name(), e.asks());
+            shared = new AskModel(m);
+        }
         return shared;
     }
 
     private final List<String> tasks = new ArrayList<>();
     private final Map<String, Integer> index = new HashMap<>();
     private final Set<String> words = new HashSet<>();
+    /** Weights by feature, then task: a phrase has few features, so this order keeps the sums short. */
     private final double[][] w;
 
-    static Map<String, List<String>> read() {
-        Map<String, List<String>> out = new LinkedHashMap<>();
-        try (InputStream in = AskModel.class.getResourceAsStream("/ask/examples.txt")) {
-            if (in == null) throw new IOException("ask/examples.txt is missing from the jar");
-            BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-            for (String line; (line = r.readLine()) != null; ) {
-                int c = line.indexOf(':');
-                if (line.startsWith("#") || c < 1) continue;
-                out.computeIfAbsent(line.substring(0, c).trim(), k -> new ArrayList<>()).add(line.substring(c + 1).trim());
-            }
-        } catch (IOException e) {
-            throw new IllegalStateException("The Ask tab can't start: " + e.getMessage());
-        }
-        return out;
+    /** A phrase as the features it has and how much each counts. */
+    private record Phrase(int[] at, double[] v) {
     }
 
     AskModel(Map<String, List<String>> examples) {
         List<String[]> text = new ArrayList<>();
         List<Integer> label = new ArrayList<>();
         for (var e : examples.entrySet()) {
+            Set<String> seen = new HashSet<>();
             for (String s : e.getValue()) {
                 String[] t = tokens(AskParser.mark(s));
+                if (t.length == 0 || !seen.add(String.join(" ", t))) continue;
                 Collections.addAll(words, t);
                 text.add(t);
                 label.add(tasks.size());
             }
             tasks.add(e.getKey());
         }
-        List<Map<Integer, Double>> x = new ArrayList<>();
+        List<Phrase> x = new ArrayList<>();
         for (String[] t : text) x.add(features(t, true));
-        w = new double[tasks.size()][index.size()];
+        int n = tasks.size();
+        w = new double[index.size()][n];
+        int[] count = new int[n];
+        for (int l : label) count[l]++;
         // Tasks with few examples count as much as those with many.
-        double[] weight = new double[tasks.size()];
-        for (int i = 0; i < weight.length; i++) weight[i] = Math.sqrt(16.0 / examples.get(tasks.get(i)).size());
+        double[] weight = new double[n];
+        for (int i = 0; i < n; i++) weight[i] = Math.min(2, Math.sqrt(16.0 / Math.max(1, count[i])));
         List<Integer> order = new ArrayList<>();
         for (int i = 0; i < x.size(); i++) order.add(i);
         Random rng = new Random(1);
+        double[] p = new double[n];
         for (int e = 0; e < EPOCHS; e++) {
             Collections.shuffle(order, rng);
-            double rate = 1.2 / (1 + 0.02 * e);
+            double rate = 1.2 / (1 + 0.05 * e);
             for (int i : order) {
-                double[] p = shares(x.get(i));
-                for (int c = 0; c < p.length; c++) {
-                    double g = rate * weight[label.get(i)] * ((c == label.get(i) ? 1 : 0) - p[c]);
-                    for (var f : x.get(i).entrySet()) w[c][f.getKey()] += g * f.getValue() - rate * 2e-4 * w[c][f.getKey()];
+                shares(x.get(i), p);
+                int right = label.get(i);
+                double k = rate * weight[right];
+                int[] at = x.get(i).at;
+                double[] v = x.get(i).v;
+                for (int f = 0; f < at.length; f++) {
+                    double[] row = w[at[f]];
+                    double g = k * v[f];
+                    for (int c = 0; c < n; c++) row[c] += g * ((c == right ? 1 : 0) - p[c]) - rate * 2e-4 * row[c];
                 }
             }
         }
@@ -109,13 +118,16 @@ final class AskModel {
             content++;
             if (words.contains(t[i])) known++;
         }
-        double[] p = shares(features(t, false));
+        double[] p = new double[tasks.size()];
+        shares(features(t, false), p);
         int best = 0;
         for (int i = 1; i < p.length; i++) if (p[i] > p[best]) best = i;
-        return new Guess(tasks.get(best), p[best], content == 0 ? (known == 0 && t.length > 0 ? 1 : 0) : (double) known / content);
+        double next = 0;
+        for (int i = 0; i < p.length; i++) if (i != best) next = Math.max(next, p[i]);
+        return new Guess(tasks.get(best), p[best], content == 0 ? (known == 0 && t.length > 0 ? 1 : 0) : (double) known / content, next);
     }
 
-    private Map<Integer, Double> features(String[] t, boolean learn) {
+    private Phrase features(String[] t, boolean learn) {
         Map<Integer, Double> f = new LinkedHashMap<>();
         for (int i = 0; i < t.length; i++) {
             add(f, t[i], COMMON.contains(t[i]) ? 0.4 : 1, learn);
@@ -124,8 +136,14 @@ final class AskModel {
         double n = 0;
         for (double v : f.values()) n += v * v;
         double k = n == 0 ? 0 : 1 / Math.sqrt(n);
-        f.replaceAll((a, v) -> v * k);
-        return f;
+        int[] at = new int[f.size()];
+        double[] v = new double[f.size()];
+        int i = 0;
+        for (var e : f.entrySet()) {
+            at[i] = e.getKey();
+            v[i++] = e.getValue() * k;
+        }
+        return new Phrase(at, v);
     }
 
     private void add(Map<Integer, Double> f, String name, double v, boolean learn) {
@@ -133,16 +151,17 @@ final class AskModel {
         if (i != null) f.merge(i, v, Double::sum);
     }
 
-    private double[] shares(Map<Integer, Double> x) {
-        double[] s = new double[w.length];
-        double top = -1e9, sum = 0;
-        for (int c = 0; c < s.length; c++) {
-            for (var f : x.entrySet()) s[c] += w[c][f.getKey()] * f.getValue();
-            top = Math.max(top, s[c]);
+    private void shares(Phrase x, double[] s) {
+        java.util.Arrays.fill(s, 0);
+        for (int f = 0; f < x.at.length; f++) {
+            double[] row = w[x.at[f]];
+            double v = x.v[f];
+            for (int c = 0; c < s.length; c++) s[c] += row[c] * v;
         }
+        double top = Double.NEGATIVE_INFINITY, sum = 0;
+        for (double a : s) top = Math.max(top, a);
         for (int c = 0; c < s.length; c++) sum += s[c] = Math.exp(s[c] - top);
         for (int c = 0; c < s.length; c++) s[c] /= sum;
-        return s;
     }
 
     /** Lower-case words without plural and verb endings; digits that no slot claimed are dropped. */
