@@ -2362,7 +2362,7 @@ public final class WebServer {
                 return Json.map("ok", true);
             }
             case "set" -> {
-                if (b.get("text") != null) b.put("text", panelPath(Json.str(b, "text", ""), REMOTE.get()));
+                if (b.get("text") != null && !Views.prose(id, b)) b.put("text", panelPath(Json.str(b, "text", ""), REMOTE.get()));
                 Views.set(id, b, null);
                 return Json.map("ok", true);
             }
@@ -2475,6 +2475,8 @@ public final class WebServer {
                 case "stability" -> new com.arc.sim.loads.AirframePanel(host, com.arc.sim.loads.AirframePanel.Mode.STABILITY);
                 case "atmosphere" -> new com.arc.sim.atmo.AtmospherePanel(host);
                 case "setup" -> new com.arc.sim.SetupPanel(host);
+                case "tunnel" -> new com.arc.sim.fin.WindTunnelPanel(host);
+                case "ask" -> new com.arc.sim.AskPanel(host, false);
                 case "launch" -> new com.arc.sim.cfd.LaunchPanel(host);
                 default -> throw new HttpError(400, "No panel " + kind);
             };

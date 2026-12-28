@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added (Ask, Wind Tunnel)
+- *Ask* tab, first in the window and the browser: type one task or several in plain words ("best setup with F20W and F42T, then make the wind card") and it runs them. It shows the list it understood first, then each answer. It can fly the rocket, solve the ballast, search setups and launch hours, make the windy-day card, compare motors, run the Design Solver and Weather-Driven Design, check safety, export parts, run the wind tunnel and, in the app, the quick Full Factorial Sweep. Later steps use the rocket an earlier step saved.
+- It is a very small model of its own (a word classifier trained on about 280 example phrases in `ask/examples.txt`, in a quarter of a second at first use), so it needs no key and no network, and costs nothing. It got 35 of 40 phrases it had not seen right; on four of the other five it said it didn't understand. Whatever it can't place, it leaves out and says so. `AskModel`, `AskParser`, `AskRunner`, `AskPanel`, `AskTest`.
+- *Wind Tunnel* tab: the WYVERN bench tunnel from the fin study, simulated, with a live side view. Turn the fin by hand, sweep it, run it at four speeds, or test all 20 fins (80 sweeps). The bench has the faults of the real one: servo backlash, load cell creep and hysteresis, turbulence, manometer reading. It is a Java version of the study's `wt_sim.py`, and its predicted control authority is within 0.7% of the study's for all 20 fins.
+- *Add Log* on that tab reads the CSV the real balance sends and puts it beside the prediction. Everything the tab makes itself is marked SIMULATED. `WindTunnel`, `WindTunnelPanel`, `TunnelView`, `WindTunnelTest`.
+
 ### Added (setup finder, launch time, windy-day card)
 - *Setup Finder* tab (window and browser): picks the motor, delay, parachute and nose weight together over the real late-March days, without touching the printed parts. For MOD3C-CAD it picks the F20W-4 with an 18 in chute and 65 g in the nose: mean ARC score 26, against 40 for the best F42T and 105 for the best F15. `SetupSearch`, `SetupPanel`, `SetupSearchTest`.
 - *Best Hour to Fly* on the same tab, 7 am to 6 pm. With the F20W-4 the hour matters little: mean score 17 at 7 am with the nose weight set for it, 26 at 2 pm.

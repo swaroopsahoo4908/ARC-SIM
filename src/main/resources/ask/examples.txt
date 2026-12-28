@@ -1,0 +1,303 @@
+# What the Ask tab learns from: "task: something a person might type". It is read when the first prompt is typed, so
+# a new line here is all it takes to teach it another way to say something. Numbers, motors, sizes, winds and rocket
+# names are pulled out first, so any will do.
+
+setup: find the best setup
+setup: find the best setup with F20W and F42T
+setup: what is the best motor for this rocket
+setup: which motor should I buy, F20W or F42T
+setup: F15 vs F20W vs F42T
+setup: pick the best motor and parachute
+setup: best motor, chute and nose weight for March
+setup: what should we fly at the competition
+setup: optimize the motor and ballast for 800 ft
+setup: find the best chute size with the F20W
+setup: which parachute is best, 15, 18 or 20 in
+setup: best combo of motor and nickels
+setup: run the setup finder
+setup: search every setup for 850 ft
+setup: what motor and weight gets us the lowest score
+setup: optimize the setup for the late March days
+setup: give me the best configuration
+setup: find the optimal configuration with the F42T
+setup: which engine is better, the F20W or the F15
+setup: optimal motor and chute
+setup: which motor is better
+setup: find an ideal setup
+setup: tune everything for the competition
+
+hours: best time to fly
+hours: best hour to launch
+hours: when should we launch
+hours: what time of day is best
+hours: is morning or afternoon better
+hours: which launch time gives the lowest score
+hours: compare every hour of the day
+hours: should we fly early or late
+hours: when is the wind lowest at SPAAR
+hours: find the best launch window
+hours: is it better to fly at 9 am or 3 pm
+hours: should we go at 10 am or 2 pm
+hours: morning or afternoon launch
+hours: best hour of the day
+hours: what hour has the least wind
+hours: which hour is calmest
+hours: what hour should we go
+hours: is it calmer in the morning
+
+days: how does it do in late March
+days: how often do we land in the time window
+days: how often do we qualify
+days: fly every March day
+days: check it over all the real days
+days: what score can we expect at Lancaster
+days: what are our chances in March
+days: fly the late March check at 9 am
+days: how consistent is the rocket
+days: average score over the season
+days: test it on all the weather we have
+days: how likely are we to hit the time window
+
+fly: fly it
+fly: launch it at 10 mph
+fly: simulate a flight
+fly: run a flight in 15 mph wind
+fly: how high does it go
+fly: how high will it go with the F42T at 10 mph
+fly: what altitude do we get in 12 mph wind
+fly: what is the apogee
+fly: how long is the flight
+fly: what is the flight time in 5 m/s wind
+fly: what score do we get at 10 mph
+fly: predict the flight today
+fly: fly with 13 nickels in the nose
+fly: simulate the F20W with an 18 in chute
+fly: how does it fly in 0, 5 and 10 mph
+fly: how far does it drift at 15 mph
+fly: how fast does it land
+fly: test flight in calm air
+fly: what happens in 20 mph wind
+fly: launch in this weather
+fly: fly the rocket
+fly: launch the rocket
+fly: launch the rocket in 10 mph wind
+fly: run the rocket
+fly: sim it
+fly: run a sim at 8 mph
+fly: what altitude does it reach
+fly: how high and how long does it fly
+fly: do a flight with the F42T
+fly: compare the F42T and F20W at 10 mph
+fly: fly it with 59 g eggs
+fly: shoot it up
+fly: send it
+fly: can it reach 800 ft
+
+ballast: how much ballast for 800 ft
+ballast: how many nickels do I need
+ballast: how many nickels for 15 mph
+ballast: how much weight should I add in the nose
+ballast: solve the ballast for 10 mph
+ballast: what nose weight hits 800 ft
+ballast: how many coins to add today
+ballast: tune the weight for 750 ft
+ballast: how many grams to add to reach the target
+ballast: do we need to add or remove weight
+ballast: set the ballast for 5 mph wind
+ballast: how heavy should the nose be
+ballast: add or remove nickels for 12 mph
+ballast: ballast for 10 mph
+
+card: make the windy day card
+card: wind card for the field
+card: make a table of nickels for each wind
+card: ballast for every wind speed
+card: how many nickels at each wind
+card: cheat sheet for launch day
+card: field card for the team
+card: wind chart with the weight to add
+card: go or no go for each wind
+
+motors: list motors that fit
+motors: compare all motors
+motors: try every motor that fits
+motors: which motors fit this rocket
+motors: rank all the motors
+motors: show every legal motor
+motors: what other motors could we use
+motors: compare every ARC legal motor in 10 mph
+motors: motor comparison
+motors: what else fits in the mount
+
+design: run the design solver
+design: design it for 800 ft
+design: solve the fins for 800 ft
+design: solve for 850 ft at 10 mph
+design: what fin height do I need for 800 ft
+design: optimize the fin size
+design: size the fins and ballast
+design: change the fins so it hits 800 ft and 38 seconds
+design: redesign the rocket for 750 ft
+design: solve ballast, fins and parachute hole
+design: how big should the fins be
+design: solve for the target
+design: find the right fin height
+design: resize the fins to get 790 ft
+design: what size fins do we need
+
+weather: run weather driven design
+weather: design for today's weather
+weather: design the rocket for the wind right now
+weather: make margin fins for the weather
+weather: weather design for 10 mph
+weather: solve for the live weather with spare fins
+weather: day of launch design
+
+safety: is it safe to fly
+safety: run the safety check
+safety: check the rules
+safety: is it ARC legal
+safety: does it pass the rules
+safety: check stability and rail speed
+safety: is it stable at 15 mph
+safety: is the rocket overweight
+safety: any problems with this rocket
+safety: check the fin flutter
+safety: is anything going to break
+safety: safety report
+safety: are we legal
+safety: is this rocket legal for ARC
+safety: will it be stable in 15 mph wind
+safety: is it stable enough in this wind
+safety: will it survive
+safety: can we fly this without breaking a rule
+safety: check it for problems
+safety: is the rail speed high enough
+safety: can the fins break off
+safety: will the fins hold
+safety: could anything fail
+
+parts: export the parts
+parts: export the stl files
+parts: give me the files to print
+parts: export the cad
+parts: make the 3d print files
+parts: save the fins as stl
+parts: get me the obj files
+parts: print files for the solved rocket
+
+tunnel: run the wind tunnel
+tunnel: test a fin in the wind tunnel
+tunnel: sweep the NACA 0012 at 30 mm
+tunnel: wind tunnel test of the double wedge
+tunnel: test a 40 mm flat plate fin at 11 m/s
+tunnel: control authority of the double wedge
+tunnel: how much force does a 25 mm fin make at 10 degrees
+tunnel: tunnel sweep of the 30 mm fin at 70% fan
+tunnel: put the flat plate in the tunnel
+tunnel: normal force on the NACA 0006
+tunnel: flat plate vs double wedge in the tunnel
+tunnel: hinge moment of the 40 mm fin
+tunnel: test the wedge
+tunnel: fin test in the tunnel at 40 mm
+tunnel: how much force does the fin make
+
+fins: test all 20 fins
+fins: run the whole wind tunnel campaign
+fins: compare every fin section
+fins: which fin section is best
+fins: which airfoil has the most control authority
+fins: rank all the fins in the tunnel
+fins: run every section and height in the tunnel
+fins: full tunnel test
+fins: best aerofoil for the control fins
+fins: which airfoil is best
+fins: best airfoil
+fins: best section for the fins
+fins: compare the airfoils
+
+speeds: how does the fin change with speed
+speeds: Reynolds number test
+speeds: run the fin at every fan speed
+speeds: speed test of the double wedge in the tunnel
+speeds: tunnel test at 55, 70, 85 and 100% fan
+speeds: does Reynolds number matter for the NACA 0012
+speeds: control authority at different airspeeds
+speeds: Reynolds test on the wedge
+speeds: Reynolds sweep
+speeds: fan speed sweep of the flat plate
+
+sweep: run a full factorial sweep
+sweep: sweep all the conditions
+sweep: quick sweep
+sweep: run the big sweep
+sweep: sweep wind, temperature and pressure
+sweep: factorial of every condition
+sweep: run a grid of winds and temperatures
+sweep: generate the sweep data
+
+help: help
+help: what can you do
+help: what can I ask
+help: how does this work
+help: show me the commands
+help: list the tasks
+help: what are you
+help: hi
+help: hello there
+help: what can you run
+help: what are my options
+help: how do I use this
+
+none: write me a poem
+none: tell me a joke
+none: what is the capital of France
+none: who won the game last night
+none: what's for dinner
+none: do my homework
+none: write an essay about rockets
+none: send an email to the team
+none: order more motors
+none: buy the F20W
+none: delete all the files
+none: change the password
+none: host the website
+none: play some music
+none: translate this into Spanish
+none: how do I get a girlfriend
+none: open the browser
+none: remind me tomorrow
+none: build a new rocket from scratch
+none: draw me a picture
+none: what is the meaning of life
+none: how old is the president
+none: turn off the computer
+none: post this online
+none: what is 2 plus 2
+none: what is the weather
+none: what is the weather in London
+none: will it rain
+none: who is the best driver
+none: who is the best player
+none: make me a sandwich
+none: make a website
+none: write a report
+none: email the results to Chris
+none: delete everything
+none: call my mom
+none: fix my code
+none: what time is it
+none: what day is it
+none: turn on the lights
+none: turn up the volume
+none: set a timer
+none: find me a restaurant
+none: what is the best phone
+none: how do I get into college
+none: solve this math problem
+none: find the best college
+none: run a marathon
+none: print my essay
+none: show me a video
+none: book a flight to London
+none: find cheap plane tickets

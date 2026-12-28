@@ -334,6 +334,7 @@ final class Views {
             String t = tf.getText();
             m.put("value", v.shownPath == null || t.isEmpty() ? t : v.shownPath.apply(t));
             m.put("editable", tf.isEditable() && tf.isEnabled());
+            if (isProse(tf)) m.put("prose", true);
             m.put("align", tf.getHorizontalAlignment() == javax.swing.JTextField.RIGHT || tf.getHorizontalAlignment() == javax.swing.JTextField.TRAILING ? "right" : "left");
             out.add(m);
             return;
@@ -356,6 +357,19 @@ final class Views {
             c = k.getComponent(i);
         }
         return c;
+    }
+
+    /** Whether what the page typed goes into a field of plain words (the Ask tab's prompt), not a path or a number. */
+    static boolean prose(String id, Map<String, Object> b) {
+        View v = get(id);
+        java.util.List<Object> path = Json.arr(b.get("path"));
+        boolean[] out = {false};
+        onEdt(() -> out[0] = isProse(at(v, path)));
+        return out[0];
+    }
+
+    private static boolean isProse(Component c) {
+        return c instanceof JComponent j && Boolean.TRUE.equals(j.getClientProperty(com.arc.sim.AskPanel.PROSE));
     }
 
     /** The page picked a combo item or finished typing into a field. */
@@ -382,7 +396,8 @@ final class Views {
                 String text = Json.str(b, "text", "");
                 if (checkPath != null) text = checkPath.apply(text);
                 tf.setText(text);
-                tf.postActionEvent();
+                // Leaving the prompt box keeps the words; only Enter runs them.
+                if (!isProse(tf) || Json.bool(b, "enter", false)) tf.postActionEvent();
             }
         });
     }

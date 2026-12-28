@@ -202,6 +202,15 @@ Runs:
 
 The dynamic 2D runs were checked for convergence inside each time step. At the defaults (8 PIMPLE iterations, continuity to $10^{-7}$), going to 20 iterations changes $|C_N/\delta|$ by 0.1%, while looser settings cut the amplitude by 5 to 12%. That's why the static sweeps, which march in pseudo-time with looser settings, switch to the tight ones when the flow sheds.
 
+### Wind Tunnel
+
+The WYVERN bench tunnel, simulated (`WindTunnel`, a Java version of the fin study's `wt_sim.py`, `bench.py` and `vlm.py`): 4:1 contraction, 100 x 100 x 175 mm test section, one 60 mm root fin on the floor panel, a servo cradle on two 1 kg load cells 60 mm apart, an AS5600 on the hinge and a 1:10 water manometer.
+
+- *The air*: a vortex lattice of the triangle and its image in the floor, scaled by the section's own 2D slope through Helmbold's equation; Polhamus vortex lift for the leading-edge suction each section loses (all of it for the wedge, 10% for NACA 0012); a floor boundary layer; and for round noses, less lift within a few degrees of zero at low Reynolds number. Predicted control authority over +/-10 degrees is within 0.7% of the study's own numbers for all 20 fins (`WindTunnelTest`).
+- *The bench*: servo gain, trim and 0.45 to 0.75 degrees of backlash, cell noise, creep, hysteresis and crosstalk, zero drift, 1.2 to 1.8% turbulence, a manometer read to half a millimetre, and 1.5% print-to-print scatter, drawn once for each *Bench number*. *Perfect bench* turns them off. The two cells go through the study's pulley calibration and tare, so a sweep lands a percent or two off the prediction, as a real one would.
+- *Run Sweep* (-15 to +15 degrees and back in half-degree steps), *Speed Test* (55 to 100% fan), *Test All 20 Fins* (two prints, both ways, check fin first and last in every session). The blockage correction is part of the reduction.
+- *Add Log* reads the CSV the real balance sends (`wt_balance_daq`, the lines starting with R) and plots it beside the prediction. Name the fin in the file or its name, like `DW-H25-P2`. *Save CSV* writes the same columns; files the tab makes start with SIM_ and say SIMULATED on their first line. They are not measurements.
+
 ### Fin sweep
 
 Ranges for root chord, tip chord, span and sweep (plus 3 or 4 fins) generate every combination. Each design gets the fast solver's drag curve, CN-alpha and CP, launch and burnout margins with the fin mass scaled by volume from the loaded fin set, and a 1-DOF apogee. Designs inside the margin band rank first, by closest apogee to the target, lowest drag or highest apogee. *Save Selected Design as .ork* writes a copy of the rocket with that fin set; the CFD output goes in `OpenRocket/CFD/` next to the rocket file.
@@ -359,7 +368,7 @@ The ballast and chute sizes in MOD2B and MOD3B were tuned in OpenRocket 24.12 fo
 
 ## Browser mode
 
-`java -jar ArcSim.jar --web` (or *File > Open Browser Mode* in the desktop app) starts a small web server on `127.0.0.1:8765` and opens the page. The page is the desktop window: the same File and Help menus, the same nine tabs in the same order, the same forms, live leaderboards, job list and status bar (*Run at once*, *CPU*, *Cancel All*). There is no Log panel in the browser: one-line messages show in the status bar for a few seconds, warnings in a message box, and the server never sends its log to visitors, drawn in the window's Metal look. The rocket previews are the app's own `RocketPreviewPanel` rendered on the server, so they rotate, pan and zoom the same way. The CFD tab (*Rocket* and *Live Launch*) and Fin Lab are the window's own panels, drawn on the server and driven from the page: clicks, drags and the wheel go to the real controls, combo boxes and text fields get page editors on top, and a frame is only sent when the picture changed. Their message boxes show in the page and their file pickers browse the Arc-Sim folder. *File > Preferences* holds the weather API key, as in the window. The server listens on this computer only, refuses requests from other sites, and only reads and writes files inside the Arc-Sim folder.
+`java -jar ArcSim.jar --web` (or *File > Open Browser Mode* in the desktop app) starts a small web server on `127.0.0.1:8765` and opens the page. The page is the desktop window: the same File and Help menus, the same tabs in the same order, the same forms, live leaderboards, job list and status bar (*Run at once*, *CPU*, *Cancel All*). There is no Log panel in the browser: one-line messages show in the status bar for a few seconds, warnings in a message box, and the server never sends its log to visitors, drawn in the window's Metal look. The rocket previews are the app's own `RocketPreviewPanel` rendered on the server, so they rotate, pan and zoom the same way. The CFD tab (*Rocket* and *Live Launch*) and Fin Lab are the window's own panels, drawn on the server and driven from the page: clicks, drags and the wheel go to the real controls, combo boxes and text fields get page editors on top, and a frame is only sent when the picture changed. Their message boxes show in the page and their file pickers browse the Arc-Sim folder. *File > Preferences* holds the weather API key, as in the window. The server listens on this computer only, refuses requests from other sites, and only reads and writes files inside the Arc-Sim folder.
 
 ### Sharing it
 
@@ -526,6 +535,15 @@ At 30% turbulence and 5 m/s wind, different seeds move apogee by about 6.5 m (st
 *Wind above the field.* At 2 pm the wind above 10 m follows the median forecast profile of 2021 to 2026. The other hours use a straight-line fit of the same forecasts, wind aloft = A + B x surface wind at each height. Mornings need it: at 7 am the median pad has 6 mph while the wind at 800 ft is near 19, and that wind is smooth, so gusts there scale with B, not with the wind.
 
 *Solving for it.* `DesignSolver.Bounds.lateMarch` solves on the typical day, flies the result on every flyable day at that hour (`LateMarch.check`), then solves again aimed off by what the median day missed by, up to three rounds. Fins never go below the height that keeps 1.0 cal off the rail in calm air.
+
+### Ask
+
+The first tab. Type what you want run, one task or several, and press Enter: `find the best setup with the 20W, then fly it at 15 mph and make the wind card`. It shows the tasks it understood with the values it will use, runs them in order as one job, and writes each answer under the last. *Cancel* in the job list stops it.
+
+- Tasks: a flight (12, spread over the gusts), ballast for a height, *Setup Finder*, *Best Hour to Fly*, all the late-March days, the windy-day card, a motor comparison, *Design Solver*, *Weather-Driven Design*, the safety check, printable parts, the wind tunnel, and in the window the quick *Full Factorial Sweep*. They run the same code as the tabs.
+- Values it reads: winds (mph, m/s, km/h, knots; `5, 10 and 15 mph` or `0 to 20 mph` makes a task for each), motors with or without a delay (`F42T-4`, `42T`), heights, flight times, chutes in inches, nickels or grams of ballast, egg mass, a launch time, a temperature, MOD names, fin sections and heights, fan percent, and *today* for the weather now (needs the weather key). What you leave out comes from the rocket's file and the typical late-March day.
+- After a step that saves a rocket (setup, design), the next steps use that rocket. Your own file isn't changed.
+- How it works: `AskParser` takes the numbers and names out, and `AskModel`, a softmax classifier over words and word pairs, picks the task. It trains on `src/main/resources/ask/examples.txt` in about a quarter of a second the first time it is used; add a line there to teach it a new way to say something. It runs on this computer with no key or network. Misspelt words count as the nearest word it knows. Below 42% confidence (55% for the tasks that take minutes) it leaves the phrase out and says so. It can only start these tasks; it can't chat.
 
 ### Setup Finder
 

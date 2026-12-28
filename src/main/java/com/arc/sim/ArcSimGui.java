@@ -84,6 +84,8 @@ public class ArcSimGui extends JFrame {
                 appendLog(tagLines(text));
             }
         };
+        tabs.insertTab("Ask", null, new AskPanel(panelHost, true), null, 0);
+        tabs.setSelectedIndex(0);
         tabs.addTab("Setup Finder", new SetupPanel(panelHost));
         tabs.addTab("Geometry Exporter", buildGeometryExportTab());
         builderPanel = new RocketBuilderPanel();
@@ -102,6 +104,7 @@ public class ArcSimGui extends JFrame {
         cfdTabs.addTab("Live Launch", new com.arc.sim.cfd.LaunchPanel(panelHost));
         tabs.addTab("CFD", cfdTabs);
         tabs.addTab("Fin Lab", new com.arc.sim.fin.FinLabPanel(panelHost));
+        tabs.addTab("Wind Tunnel", new com.arc.sim.fin.WindTunnelPanel(panelHost));
         tabs.addTab("Structural Loads", new com.arc.sim.loads.AirframePanel(panelHost, com.arc.sim.loads.AirframePanel.Mode.LOADS));
         tabs.addTab("Dynamic Stability", new com.arc.sim.loads.AirframePanel(panelHost, com.arc.sim.loads.AirframePanel.Mode.STABILITY));
         tabs.addTab("Atmosphere", new com.arc.sim.atmo.AtmospherePanel(panelHost));

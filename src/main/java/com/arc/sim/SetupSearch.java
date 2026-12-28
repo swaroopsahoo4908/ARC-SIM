@@ -310,7 +310,7 @@ public final class SetupSearch {
         return res;
     }
 
-    private static SimRunner with(SimRunner base, String spec, double delay) {
+    static SimRunner with(SimRunner base, String spec, double delay) {
         OpenRocketDocument work = base.getDocument().copy();
         RocketOptions.fromJson(Json.map("motor", spec, "delayS", Double.isNaN(delay) ? null : delay)).applyTo(work);
         SimRunner r = new SimRunner(work);
@@ -340,7 +340,7 @@ public final class SetupSearch {
     }
 
     /** The motor's two delays nearest the one that would open the chute at the top, or fewer if it doesn't come in two within reach. */
-    private static List<Double> delays(SimRunner r, ThrustCurveMotor motor) {
+    static List<Double> delays(SimRunner r, ThrustCurveMotor motor) {
         double want = r.runDetailed(LateMarch.typical().env(), 1).optimumDelayS;
         List<Double> out = new ArrayList<>();
         for (double x : motor.getStandardDelays()) if (!Double.isNaN(x) && x > 0 && x < 100) out.add(x);
@@ -367,7 +367,7 @@ public final class SetupSearch {
         return n == 0 ? Double.MAX_VALUE : sum / n;
     }
 
-    private static void setChute(Rocket rocket, double inches) {
+    static void setChute(Rocket rocket, double inches) {
         Parachute p = RocketComponents.findMainParachute(rocket);
         if (Math.abs(p.getDiameter() - inches * 0.0254) < 5e-4) return;
         RocketComponents.setDiameterExactly(p, inches * 0.0254);

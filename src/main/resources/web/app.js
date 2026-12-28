@@ -2117,10 +2117,15 @@ function remotePanel(kind) {
     return chain;
   };
   const soon = () => { fastUntil = Date.now() + 4000; refresh(); setTimeout(refresh, 120); };
-  function closeEditor(commit) {
+  function closeEditor(commit, enter = false) {
     if (!editing) return;
     const ed = editing; editing = null;
-    if (commit && ed.input.value !== ed.control.value) api(`/api/view/${id}/set`, { body: { path: ed.control.path, text: ed.input.value } }).then(soon).catch(soon);
+    // In line with the clicks, so a button pressed straight after typing sees the new text. Enter in a prompt box runs it again.
+    if (commit && (ed.input.value !== ed.control.value || (enter && ed.control.prose))) {
+      const body = { path: ed.control.path, text: ed.input.value, enter };
+      ed.control.value = ed.input.value;
+      chain = chain.then(() => api(`/api/view/${id}/set`, { body })).catch(() => {}).then(soon);
+    }
     ed.input.remove();
   }
   function editText(c) {
@@ -2129,7 +2134,7 @@ function remotePanel(kind) {
     input.value = c.value;
     layer.append(input);
     editing = { input, control: c };
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') closeEditor(true); if (e.key === 'Escape') closeEditor(false); if (e.key === 'Tab') { e.preventDefault(); closeEditor(true); } });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') closeEditor(true, true); if (e.key === 'Escape') closeEditor(false); if (e.key === 'Tab') { e.preventDefault(); closeEditor(true); } });
     input.addEventListener('blur', () => setTimeout(() => closeEditor(true), 0));
     setTimeout(() => { input.focus(); input.select(); }, 0);
   }
@@ -3073,6 +3078,7 @@ async function init() {
   mainSplit();
   // The Full Factorial Sweep (multi-hour) is only in the Arc-Sim app, not on the website.
   MainTabs = W.tabs([
+    ['Ask', remotePanel('ask')],
     ['Design Solver', engine2Tab()],
     ['Weather-Driven Design', engine3Tab()],
     ['Setup Finder', remotePanel('setup')],
@@ -3082,13 +3088,14 @@ async function init() {
     ['Data Viewer', dataViewerTab()],
     ['CFD', cfdTab()],
     ['Fin Lab', finLabTab()],
+    ['Wind Tunnel', remotePanel('tunnel')],
     ['Structural Loads', remotePanel('loads')],
     ['Dynamic Stability', remotePanel('stability')],
     ['Atmosphere', remotePanel('atmosphere')],
     ['Flight Logs', flightLogTab()],
     ['Launch Day', launchDayTab()],
     ...(S.info.host ? [['Hosting', hostingTab()]] : []),
-  ], { key: S.info.remote ? 'maintab.remote' : 'maintab', id: 'maintabs' });
+  ], { key: S.info.remote ? 'maintab2.remote' : 'maintab2', id: 'maintabs' });
   $('toppane').append(MainTabs);
   Log.start();
   setInterval(Jobs.poll, 1000);
