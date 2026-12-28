@@ -85,6 +85,23 @@ quip windy: Bring a hat. Then chase the hat.
 verdict great: That's good. Under 20 is a score I'd put on the fridge.
 verdict okay: It's decent. Under 20 is where it gets interesting.
 verdict bad: No. It's data, which is the polite word for it. Ask me how many nickels it needs, or try another motor.
-verdict none: I haven't flown anything yet, so everything's still perfect.
+verdict none: I haven't flown anything yet, so everything's still perfect. Want me to check where we stand?
 why none: Ask me about one thing, like why it's low or why it turns into the wind, and I'll explain it.
 measure: I have opinions, but I'd rather have data. Ask me to fly it.
+
+# Reactions, by how the last result went.
+react good: I know. I'm trying not to make a scene.
+react good: Right? Nobody touch anything.
+react good: Write that setup down before someone improves it.
+react bad: Yeah. It's fixable, though. Ask me how.
+react bad: I've seen worse. I've also seen better. Ask me how we fix it.
+react bad: That's what simulating is for. Better here than in a tree.
+react: I have that effect on people.
+react: Noted. Want me to run something?
+react: Strong words. Go on.
+
+sure: As sure as a simulation gets. It's OpenRocket's math with real wind on top, and before you've flown, the real height can be several percent off. An altimeter log fixes that.
+sure: I'm not guessing, I'm simulating. That still means a few percent off until you give me a real flight to learn from.
+explain none: I haven't given you a result yet. That's the simplest it'll ever be.
+fix none: Nothing to fix yet, as far as I know. Want me to check where the rocket stands?
+recap none: Nothing yet. A clean record.

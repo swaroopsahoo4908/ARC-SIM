@@ -46,8 +46,25 @@ final class AskRunner {
     private final Say say;
     /** The last rocket a task saved, for the tasks after it. */
     private File saved;
-    /** The last flight's ARC score and how far it was over the target height, ft; NaN = none flown. */
-    volatile double lastScore = Double.NaN, missFt = Double.NaN;
+    /**
+     * How the last flights went, for talking about them: feet over the target, seconds outside the window (negative =
+     * short), the score, whether taking every nickel out still leaves it low, what stops it from
+     * flying at all, the share of flights inside the time window (0 to 1) and the seconds away from its middle.
+     */
+    record Outcome(double missFt, double offS, double score, double ft, double timeS, boolean tooWeak, String nogo, String motor, double inWindow, double midS) {
+    }
+
+    private Outcome outcome;
+
+    /** The last flight or set of flights; null = none this time. */
+    Outcome outcome() {
+        return outcome;
+    }
+
+    private static double outside(ArcScore.Targets t, double s) {
+        return s < t.timeMinS() ? s - t.timeMinS() : Math.max(0, s - t.timeMaxS());
+    }
+
     private final List<Flown> flown = new ArrayList<>();
     /** More than one task: each spoken answer gets shorter. */
     private boolean several;
@@ -148,12 +165,17 @@ final class AskRunner {
             case "days" -> {
                 int total = LateMarch.flyable(hour).size();
                 int[] n = {0};
-                LateMarch.Check c = LateMarch.check(changed(base, s), goal, hour, () -> p.onProgress(++n[0], total, Double.NaN));
+                SimRunner r0 = changed(base, s);
+                LateMarch.Check c = LateMarch.check(r0, goal, hour, () -> p.onProgress(++n[0], total, Double.NaN));
+                if (c != null) outcome = new Outcome(c.apogeeP50M / ArcScore.FT - goal.targetFt(), outside(goal, c.timeP50S), c.scoreP50, c.apogeeP50M / ArcScore.FT, c.timeP50S, false, null, r0.motorLabel(), c.inWindow, c.timeP50S - 0.5 * (goal.timeMinS() + goal.timeMaxS()));
                 return c == null ? null : answer(c.text(), String.format(Locale.ROOT, "Over %d real March days it has a median of %.0f feet and %.0f seconds. It's inside the time window on %.0f percent of them, and the median score is %.0f.",
                         c.flights, c.apogeeP50M / ArcScore.FT, c.timeP50S, 100 * c.inWindow, c.scoreP50));
             }
             case "fly" -> {
                 return fly(t, changed(base, s), goal, hour, p);
+            }
+            case "standing" -> {
+                return standing(t, changed(base, s), goal, hour, p);
             }
             case "wx" -> {
                 Air a = air(s, hour, null);
@@ -521,8 +543,8 @@ final class AskRunner {
         double ft = x.apogeeMeanM / ArcScore.FT, off = ft - goal.targetFt(), short_ = goal.timeMinS() - x.timeMeanS, over = x.timeMeanS - goal.timeMaxS();
         String what = (s.rocket != null && s.rockets.size() == 1 && several ? s.rocket + " on the " : "") + r.motorLabel() + (s.windsMs.isEmpty() ? "" : " at " + AskParser.numbers(List.of(s.windsMs.get(0)), MPH) + " mph")
                 + (s.chutesIn.isEmpty() ? "" : " with the " + AskParser.numbers(List.of(s.chutesIn.get(0)), 1) + " in chute");
-        lastScore = x.scoreMean;
-        missFt = off;
+        String stop = d.checks.stream().filter(c -> c.level.equals("nogo")).map(c -> c.text).findFirst().orElse(null);
+        outcome = new Outcome(off, outside(goal, x.timeMeanS), x.scoreMean, ft, x.timeMeanS, off < 0 && d.hasBallast && (t.rundown() ? d.cannotReach && d.ballastSolvedKg <= 0 : d.ballastFileKg < 0.005), stop, r.motorLabel(), x.inWindow, x.timeMeanS - 0.5 * (goal.timeMinS() + goal.timeMaxS()));
         flown.add(new Flown(what, ft, x.timeMeanS, x.scoreMean));
         String spoken;
         if (several) {
@@ -530,7 +552,13 @@ final class AskRunner {
         } else {
             String height = Math.abs(off) < 8 ? "right on target" : String.format(Locale.ROOT, "%.0f feet %s", Math.abs(off), off > 0 ? "high" : "low");
             String time = short_ > 0.5 ? String.format(Locale.ROOT, "%.0f seconds short", Math.max(1, short_)) : over > 0.5 ? String.format(Locale.ROOT, "%.0f seconds long", Math.max(1, over)) : "in the time window";
-            spoken = a.spoken + String.format(Locale.ROOT, "It goes %.0f feet and stays up %.0f seconds. That's %s and %s, for a score around %.0f.", ft, x.timeMeanS, height, time, x.scoreMean);
+            String first = first(s.focus, d.asWeighed, ft, off, x, goal);
+            String usual = switch (turn++ % 3) {
+                case 0 -> String.format(Locale.ROOT, "It goes %.0f feet and stays up %.0f seconds. That's %s and %s, for a score around %.0f.", ft, x.timeMeanS, height, time, x.scoreMean);
+                case 1 -> String.format(Locale.ROOT, "%.0f feet, %.0f seconds. So %s and %s, which scores about %.0f.", ft, x.timeMeanS, height, time, x.scoreMean);
+                default -> String.format(Locale.ROOT, "You get %.0f feet and %.0f seconds. It's %s, and %s. Call it a score of %.0f.", ft, x.timeMeanS, height, time, x.scoreMean);
+            };
+            spoken = a.spoken + (first.isEmpty() ? usual : first + String.format(Locale.ROOT, " The whole flight is %.0f feet and %.0f seconds, a score around %.0f.", ft, x.timeMeanS, x.scoreMean));
         }
         if (t.rundown() && d.hasBallast && d.withBallast != null) {
             double want = d.ballastSolvedKg * 1000, now = d.ballastFileKg * 1000;
@@ -543,6 +571,51 @@ final class AskRunner {
         if (bad > 0 && !several) spoken += " It's a no go: " + d.checks.stream().filter(c -> c.level.equals("nogo")).findFirst().orElseThrow().text;
         String mood = bad > 0 ? null : a.env.windSpeedAvgMs / MPH > 13 ? "windy" : x.scoreMean < 20 ? "great" : off > 60 ? "high" : off < -60 ? "low" : null;
         return new Answer(b.toString(), spoken, mood);
+    }
+
+    private static int turn;
+
+    /** The part of a flight that was asked about, said first; empty when it wasn't about one part. */
+    private static String first(String focus, LaunchDay.Prediction p, double ft, double off, ArcScore.Spread x, ArcScore.Targets goal) {
+        if (focus == null) return "";
+        double sd = x.apogeeSdM / ArcScore.FT;
+        return switch (focus) {
+            case "reach" -> off > sd ? String.format(Locale.ROOT, "Yes, with %.0f feet to spare.", off) : off > -sd ? "Just about. It's a coin flip with the gusts." : String.format(Locale.ROOT, "No, it comes up %.0f feet short.", -off);
+            case "window" -> x.inWindow > 0.75 ? String.format(Locale.ROOT, "Mostly, %.0f percent of the time.", 100 * x.inWindow) : x.inWindow > 0.4 ? String.format(Locale.ROOT, "Sometimes. %.0f percent of the flights make it.", 100 * x.inWindow) : String.format(Locale.ROOT, "Not really. Only %.0f percent of the flights do.", 100 * x.inWindow);
+            case "drift" -> String.format(Locale.ROOT, "It drifts about %.0f meters.", p.driftMeanM);
+            case "land" -> String.format(Locale.ROOT, "It lands at %.1f meters a second%s.", p.landingSpeedMean, p.landingSpeedMean > 7.5 ? ", which is rough" : p.landingSpeedMean > 6.1 ? ", a bit firm" : ", nice and soft");
+            case "eggs" -> p.landingSpeedMean > 6.1 ? String.format(Locale.ROOT, "That's up to your padding. It lands at %.1f meters a second, and raw eggs like about 6 or less.", p.landingSpeedMean) : String.format(Locale.ROOT, "They should. It lands at %.1f meters a second, slow enough for most mounts.", p.landingSpeedMean);
+            case "time" -> String.format(Locale.ROOT, "%.0f seconds, and the window is %.0f to %.0f.", x.timeMeanS, goal.timeMinS(), goal.timeMaxS());
+            case "speed" -> String.format(Locale.ROOT, "It tops out at %.0f meters a second, about %.0f miles an hour.", p.maxSpeedMean, p.maxSpeedMean / MPH);
+            case "rail" -> String.format(Locale.ROOT, "It leaves the rail at %.1f meters a second%s.", p.railSpeedMin, p.railSpeedMin < 15 ? ", and you want 15" : ", which is plenty");
+            default -> "";
+        };
+    }
+
+    /** "Are we cooked?": every March day on file and the safety check, with the verdict first. */
+    private Answer standing(Task t, SimRunner r, ArcScore.Targets goal, int hour, ProgressListener p) throws Exception {
+        int total = LateMarch.flyable(hour).size();
+        int[] n = {0};
+        LateMarch.Check c = LateMarch.check(r, goal, hour, () -> p.onProgress(++n[0], total + 5, Double.NaN));
+        if (c == null) return null;
+        SafetyCheck.Result safe = SafetyCheck.run(r, LateMarch.typical(hour).env(), Double.NaN);
+        List<SafetyCheck.Item> bad = safe.items.stream().filter(i -> i.level().equals("nogo")).toList(), care = safe.items.stream().filter(i -> i.level().equals("caution")).toList();
+        double ft = c.apogeeP50M / ArcScore.FT, off = ft - goal.targetFt(), lo = c.apogeeP10M / ArcScore.FT, hi = c.apogeeP90M / ArcScore.FT;
+        outcome = new Outcome(off, outside(goal, c.timeP50S), c.scoreP50, ft, c.timeP50S, false, bad.isEmpty() ? null : bad.get(0).title(), r.motorLabel(), c.inWindow, c.timeP50S - 0.5 * (goal.timeMinS() + goal.timeMaxS()));
+        boolean crash = c.failed > c.flights / 50 || c.railMarginCal < LateMarch.MIN_MARGIN_CAL - 0.02;
+        String verdict = !bad.isEmpty() ? "As it sits, they won't let you fly it: " + titles(bad) + "."
+                : crash ? "Cooked, for now. It isn't stable enough to trust."
+                : c.scoreP50 < 25 ? "Not cooked. It's actually good, which I'm trying to be calm about."
+                : c.scoreP50 < 50 ? "Lightly toasted. It flies, but it's leaving points on the field." : "Cooked, as it stands. Fixable, though.";
+        String numbers = String.format(Locale.ROOT, "On the %s, over %d real March days, the usual flight is %.0f feet and %.0f seconds, a score of %.0f.", r.motorLabel(), c.flights, ft, c.timeP50S, c.scoreP50);
+        String weak = Math.abs(off) > 25 ? String.format(Locale.ROOT, "The big miss is height, %.0f feet %s.", Math.abs(off), off > 0 ? "high" : "low")
+                : c.inWindow < 0.7 ? String.format(Locale.ROOT, "The weak spot is time: only %.0f percent of the days land inside the window.", 100 * c.inWindow)
+                : String.format(Locale.ROOT, "Nothing's badly off. The wind still moves it from %.0f to %.0f feet, so set the nickels on the day.", lo, hi);
+        StringBuilder b = new StringBuilder(verdict).append('\n').append(c.text()).append('\n').append(weak).append('\n');
+        for (SafetyCheck.Item i : bad) b.append("NO-GO: ").append(i.title()).append(". ").append(i.text()).append('\n');
+        for (SafetyCheck.Item i : care) b.append("Caution: ").append(i.title()).append(". ").append(i.text()).append('\n');
+        b.append("I don't know this year's cutoff for finals, only that lower is better.");
+        return answer(b.toString(), verdict + " " + numbers + " " + weak + (care.isEmpty() ? "" : " The safety check has a caution on " + titles(care.subList(0, Math.min(2, care.size()))) + "."));
     }
 
     private static String coins(double changeG) {

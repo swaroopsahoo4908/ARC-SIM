@@ -478,7 +478,7 @@ hours: {best|calmest} hour at SPAAR
 ballast: how many nickels {for|on} saturday [at MDRA]
 ballast: {what about|how much} {nickels|ballast|weight} {tomorrow|at MDRA}
 safety: is it safe {tomorrow|on saturday|at MDRA}
-reset: {start over|reset|forget that|forget all that|from scratch|new conversation|scratch that}
+reset: {start over|reset|forget all that|from scratch|new conversation|scratch that}
 safety: {are we|we} {good|ok|legal|fine} on the {rules|limits|weight limit|safety rules}
 safety: does it meet the {rules|ARC rules|requirements}
 safety: how {sketchy|risky|dangerous} is {it|this}
@@ -598,8 +598,181 @@ none: my {mom|dad|teacher|friend} {says|thinks} {this is a waste of time|rockets
 none: launch the real rocket
 none: {which one would you pick|what would you do|which do you like more}
 none: {i am tired|i am hungry|i do not feel like it|i give up}
-none: {really|seriously|no way|wow really|for real|is that so|interesting}
 status: why is {this|it} taking {so long|forever}
 none: what {time|day|date} is it [now]
 none: {what is|do you know} the time
 none: how do i {ask|tell} {someone|her|him} {out|something}
+
+# --- talking about how it's going
+
+standing: {are we|so are we} {cooked|screwed|toast|doomed|done for|in trouble|good|okay|ready}
+standing: how {cooked|screwed} are we [for {march|finals|the competition}]
+standing: {are we|do you think we are} going to {qualify|win|make it|make finals|place}
+standing: do we {have a|stand a|even have a} {shot|chance} [this year]
+standing: {how is|how are} {MOD3C|the rocket|we|this thing} {looking|doing} [overall|so far]
+standing: where do we stand
+standing: {give me|what is} the {rundown|state of the rocket|bottom line|big picture|verdict on the rocket} [on where we stand]
+standing: what does the data {say|give us|tell us|show} [about {MOD3C|the rocket}]
+standing: data on the MOD3C airframe gives us what
+standing: {sum up|summarize|evaluate|assess|review} {the rocket|MOD3C|this design}
+standing: is {this rocket|MOD3C|it} {actually|even|really} {good|any good|competitive|worth flying}
+standing: {are we|is this} {good|bad} or are we {coping|kidding ourselves}
+standing: be honest {is it good|are we good|how bad is it}
+standing: what are our chances with {this rocket|MOD3C}
+fix: how do {we|i} {fix|solve|improve|correct} {that|it|this|the score}
+fix: what {should|can|do|would} {we|i|you} {do|change|try} {about it|about that|differently|next|to fix it|now|}
+fix: what should {we|i} change
+fix: {how do we|how can we} {get|bring} {that|the} score down
+fix: {any|got any} {ideas|advice|suggestions|tips} [to make it better]
+fix: {so |}what is the {move|plan|fix|play} [here|now]
+fix: ok {now what|so now what|what now}
+fix: how do we {do better|save this|turn this around}
+explain: {what does that mean|what do you mean|what do these numbers mean|what am i looking at}
+explain: {say|put} that in {english|plain english|simple words|normal words}
+explain: {break that down|explain that|explain it|dumb it down|simplify that|eli five} [for me]
+explain: i {am lost|do not get it|do not understand|am confused}
+explain: {huh|what|wait what}
+sure: {are you|you} {sure|certain|positive} [about that]
+sure: how {sure|confident|certain} are you [about that]
+sure: can i {actually |really |}{trust|believe} {that|you|this number}
+sure: {is that|are you} {legit|guessing|making that up|just guessing} [or guessing]
+sure: {that does not sound right|that seems off|that cannot be right|i do not believe you}
+recap: what did {we|you|i} {just |}{run|do|try|fly|say about it}
+recap: {what was|remind me of|show me} the last {one|run|result|flight}
+recap: remind me what {the last one was|we got|you said}
+recap: what were {the|those} {numbers|results} [again]
+recap: {recap|summary so far|what have we done so far|what do we have so far}
+react: {damn|dang|oof|yikes|ouch|wow|whoa|omg|bruh moment|rip|welp|uh oh|no way|crazy|wild|insane}
+react: {let us go|lets go|letsgo|yes finally|hell yeah|we are so back|pog|huge}
+react: that {sucks|is rough|hurts|is bad|is crazy|is wild|is insane}
+react: well {that sucks|that is not good|damn|okay then|shit}
+react: {huh interesting|interesting|wait for real|for real|really|seriously}
+fly: {will it|does it|is it going to} {even |}{reach|make|hit|get to} {800 ft|the target}
+fly: {is|will} the landing {going to be |be |}{rough|hard|soft|okay}
+fly: do the eggs {make it|survive|break|live} [at 10 mph]
+fly: does it {hold up|do okay|survive} {in the wind|when it is windy|at 10 mph}
+fly: {walk me through|describe|show me} a flight
+fly: how {bad|far} does it drift [at 10 mph]
+fly: what if we go with {a smaller chute|an 18 in chute|the F20W}
+fly: {so |}if i {throw|put|stick} the F20W in what do we get
+fly: run that back {with|at|in} {10 mph|59 g eggs|the F20W}
+fly: how fast does it {go|get|land}
+ballast: do we need to {add|take out} {more |}{weight|nickels} [or not]
+ballast: how many nickels are we talking
+ballast: is {the nose|it} heavy enough [for 800 ft]
+setup: if you had to pick one motor {what is it|which one}
+setup: {F42T or F20W|F20W or F15} what is your {call|pick|vote}
+setup: what {combo|motor|setup} {wins|gets us there|does it best}
+setup: help me {choose|pick|decide on} a motor
+hours: should we {get there early|go early|wait for the afternoon|fly in the morning or the afternoon}
+days: on a {normal|typical|usual|average} march day what do we {score|get}
+wx: {what is|how is} saturday {looking like|looking} [for us]
+wx: should we {even |}{bother|go|go out|show up} {tomorrow|on saturday|today}
+wx: is the {wind|weather} going to {behave|be bad|be okay|cooperate} {tomorrow|on saturday}
+safety: {are they|will they} going to let us fly {this|it}
+safety: {does|is there} anything {worry you|to worry about|sketchy} [about it]
+safety: is it going to {tumble|flip|tip over|go sideways} [off the rail]
+info: remind me how heavy it is
+info: what are we {flying with|running} [right now]
+info: what is in the {nose|rocket|tail}
+drag: is it {slippery|sleek|aerodynamic} [enough]
+loads: is the {tube|body|airframe} going to {hold|hold up|break}
+wobble: does it fly {straight|true}
+air: does the cold {hurt|affect|matter for} us
+motors: what else {could we|can we} {stick|put|fit} in {there|it}
+design: {can you|just} resize the fins [for us]
+parts: i {have to|need to|am going to} print {this|it} {tonight|tomorrow|today}
+fins: which fin {shape|section} {actually |}works best [in the tunnel]
+card: something to {bring|take} to the field for the wind
+status: {are you|you} still working on {that|it}
+cancel: {actually |}{forget it|stop that|stop the run|kill it}
+
+standing: {how bad is it|how good is it|is it bad|is it that bad}
+standing: {give me the tldr|tldr|short version} on {MOD3C|the rocket}
+standing: what do we {know about|have on} {MOD3C|the rocket} [so far]
+standing: {on a scale of one to ten|on a scale of one to cooked} {how are we|how is it looking}
+standing: are we in {good|bad|okay} shape [for march]
+standing: {tell me|fill me in} about {how the rocket is doing|where the rocket stands}
+standing: {is it going to work|will this work|is this going to work out}
+standing: {should we be worried|do i need to worry} about {the rocket|march|finals}
+standing: how do {we|you} feel about {the rocket|our chances}
+standing: are we wasting our time with {MOD3C|this rocket}
+fix: what is the {easiest|fastest|best|cheapest} way to get {closer|closer to 800 ft|a better score}
+fix: how do we stop {losing points|missing the height|missing the window}
+fix: {got|have you got} {a better|another} idea
+fix: what would you {do|change|suggest|recommend}
+fix: {can we|can you} {improve|lower|get} {it|that|the score} [down]
+fix: how do {we|i} make it {better|less bad|good}
+fix: where do {we|i} start
+fix: what is the first thing to {do|change|fix}
+react: {bro what|dude|bruh|bro|no shot|no way|sheesh|holy|say less|we ball|we are cooking|fire|lol|lmao|haha|nice}
+react: {that is|this is} {actually |so |}{fire|huge|depressing|terrible|amazing|great news|bad news|wild}
+react: {that is not good|that is bad|not great|could be worse}
+explain: {you lost me|not following|come again|say again|meaning}
+explain: what {is|was} that supposed to mean
+explain: {explain|say} {it|that} like i am five
+explain: is that {number|score|result} {high|low|a lot} or {what|not}
+sure: {says who|based on what|according to who|how do you know [that]}
+sure: {that number|that score|that} looks {wrong|off|sketchy|suspicious}
+sure: would you bet {on it|money on that}
+recap: what {was|were} {that number|we doing|you saying} [again]
+recap: what did {the last one|that one} {get|score|do}
+fly: what does it do on a {windy|calm|normal} day
+fly: {what happens|how does it do} if it is {blowing|gusting} [15 mph]
+fly: {try|do} {it|that|one} again with 10 nickels
+fly: {send|shoot|fire} one {off|up} [for me]
+setup: is the F42T {even |}worth {it|the money}
+setup: {I can not|can not|help me} decide between the F42T and the F15
+wx: {is it|are we} {launchable|flyable|good to go|good to launch} {tomorrow|on saturday}
+wx: is it going to be {nasty|gross|nice|rough} [out] {tomorrow|on saturday}
+wx: {should|do} we {need to |}{cancel|call off|move} {saturday|tomorrow}
+info: what is {our|the} motor situation
+info: what motor do we have {in it|right now|in there}
+info: how {long|tall|heavy|wide} is it [again|right now]
+wobble: how {shaky|wobbly} is it {coming off the pad|off the rail|on the way up}
+drag: where {are we|is it} losing {speed|height|energy}
+drag: where {is the drag|does the drag come|is all the drag} [coming] from
+card: make {something|a sheet|a page} {i can|we can|to} {print|bring} for launch day
+card: {a|make a|i want a} cheat sheet for {the wind|launch day|the field}
+status: {you stuck|are you stuck|is it stuck|is it frozen|did it freeze}
+status: how much {longer|more|time left}
+status: {still going|is it still running|you still there|are you alive}
+loads: {will|does} the {body|tube|nose|airframe} {snap|break|crack|buckle}
+loads: do the fins {come|fall|rip} off [at speed]
+hours: when does the wind {die down|calm down|pick up}
+hours: do we {have to|need to} {wake up|get up|be there} early
+safety: is it going to hurt {somebody|anyone}
+safety: {will|is} the RSO {going to |}{say no|complain|reject it|let us fly}
+air: does {the cold|freezing weather|it being cold|a hot day} {matter|change anything|make a difference}
+ballast: how much {stuff|junk|weight|metal} {do i|goes|should we} {put |}in the nose
+thanks: {you are a lifesaver|you saved me|appreciate it|i owe you one|you rock}
+hello: {what is good|what is up|sup|yo|wassup|hey skye|good morning|good evening}
+none: i am {so |}{nervous|stressed|excited|worried} {for|about} {college decisions|my exam|prom|the test tomorrow|my interview}
+none: my {brother|sister|dad|teammate|friend} {broke|stepped on|sat on|lost|dropped} the {nose cone|fin|rocket|altimeter|motor}
+none: my {teacher|friend|teammate|brother|mom} is {being |}{annoying|mad at me|late|sick}
+none: i {got a|got an|scored} {1500|a|b plus|a hundred} on {the sat|my test|the physics exam}
+none: do you ever {sleep|eat|get tired|dream|get lonely}
+none: {who is|what is} the best {f1 team|football team|movie|game|song|car}
+none: i am {hungry|tired|cold|sleepy|so done with today}
+none: what {should i|do you want to} {eat|watch|wear|listen to}
+none: {guess what|you will not believe this|so my day was|today was a mess}
+none: {do you like|what do you think of} {school|formula one|music|pizza|robots|halo}
+yes: {bet|say less then|go for it|down|send it then}
+fix: what is step one
+fix: how do we {unscrew|save|rescue} this
+standing: {what is the damage|talk to me|update me|catch me up} [on|about] {MOD3C|the rocket}
+standing: {is it|are we} {giving|getting} first place
+safety: anything {we|i} should {know|check} before we fly
+status: {it has been a minute|this is taking forever|why is this taking so long}
+bye: {i am heading|heading|going} to {bed|sleep}
+standing: {do we got this|have we got this|are we going to be okay}
+explain: {translate|translation|so in short|in short|short version}
+sure: {are you lying|is that a lie|where are you getting that [from]|i do not believe {that|it}|no way that is right}
+react: {that is|this is} {clean|so over|so back|nuts|unreal}
+react: we are {so cooked|so back|so done}
+fly: does it go {over|past|above} {850 ft|the target}
+fly: does it {fly|go} too {high|low} [at 10 mph]
+setup: F42T or F20W which {one|motor} {slaps|is better|is the move}
+info: how much {weight|ballast|nose weight} {do we have|is|have we got} in the nose [right now]
+complaint: {that was|you are|this is} {useless|no help|garbage|not helpful|trash}
+info: what is our {weight|mass|length|motor}

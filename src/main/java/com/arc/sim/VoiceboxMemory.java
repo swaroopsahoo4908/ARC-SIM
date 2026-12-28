@@ -60,6 +60,13 @@ final class VoiceboxMemory {
                     h.last = System.currentTimeMillis();
                 }
             }
+            VoiceboxEngine.used();
+        }
+    }
+
+    static boolean busy() {
+        synchronized (OURS) {
+            return OURS.values().stream().anyMatch(h -> h.using > 0);
         }
     }
 

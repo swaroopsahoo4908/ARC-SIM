@@ -24,6 +24,8 @@
 = Lower is better and zero is perfect. I don't know this year's cutoff for finals, but the closer each flight is to the target height, the better your odds.
 
 [arc mass]
+? how heavy are we allowed to be
+? what is the weight limit
 ? what is the {weight|mass} limit
 ? how heavy can the rocket be
 ? what is the max {weight|mass} for ARC
@@ -45,6 +47,8 @@
 = F class or smaller, 80 newton seconds in total, and it has to be on the certified motor list for ARC. A G motor is over the limit.
 
 [arc eggs]
+? what are the {egg rules|rules on eggs|rules for the eggs}
+? what kind of eggs do we {need|use}
 ? how many eggs do we fly
 ? what size eggs [do we need]
 ? how much should an egg weigh
@@ -74,6 +78,8 @@
 = Static margin is how far the center of pressure sits behind the center of gravity, measured in body diameters, called calibers. You want at least one caliber as it leaves the rail.
 
 [cg cp]
+? where {is|should} the balance point [supposed to] be
+? where should it balance
 ? cg {vs|versus|and} cp
 ? what is the {center of gravity|center of pressure|cg|cp}
 ? what is the difference between cg and cp
@@ -96,6 +102,7 @@
 = Yes. Past about three calibers it turns hard into the wind, flies at an angle and loses height. On a windy day a bit less margin flies straighter, as long as you stay above one.
 
 [weathercock]
+? why does it {keep |}{lean|leaning|tilt|tilting|veer} into the wind
 ? what is weathercocking
 ? why does it turn into the wind
 ? why does the rocket tip over off the rail
@@ -153,6 +160,7 @@
 = Impulse is the motor's total push, thrust times burn time, in newton seconds. Each letter doubles the one before: D is up to 20, E up to 40, F up to 80 and G up to 160.
 
 [motor code]
+? what does the {number|last number|letter} mean in F42T-4
 ? what does F42T-4 mean
 ? how do I read a motor name
 ? what do the numbers on a motor mean
@@ -202,12 +210,15 @@
 = A bigger chute comes down slower. Descent time goes up about in step with the diameter, so an 18 inch chute takes about 20 percent longer than a 15. It also drifts further.
 
 [spill hole]
+? should {i|we} cut a hole in the {parachute|chute}
 ? what is a spill hole
 ? why cut a hole in the parachute
 ? what does the parachute hole do
 = A hole at the top lets some air through, so the chute falls faster and swings less. It's a way to trim flight time without buying another chute.
 
 [time short]
+? we need more seconds
+? how do we get more {time|seconds|hang time}
 ? we are {short|under} on time
 ? it is coming down too fast
 ? it lands too {soon|early}
@@ -238,6 +249,7 @@
 = Add nickels to the nose. It's the easiest fix at the field, and it makes the rocket more stable too. Ask me how many nickels you need and I'll work it out.
 
 [too low]
+? it {keeps|is always} {coming up short|falling short} {on height|of the target}
 ? it is not {going|getting} high enough
 ? we are too low
 ? we keep coming in {low|short|under} [the target]
@@ -262,6 +274,7 @@
 = The motor gives the same push either way, so a heavier rocket ends up slower at burnout. For a rocket this size, more weight means less height.
 
 [landing speed]
+? how {soft|slow|gently} does it {need|have} to land
 ? will the eggs {crack|break} at 8 m/s
 ? how fast should it land
 ? what is a safe landing speed
@@ -283,11 +296,13 @@
 = It's the line that keeps the parts together when the charge fires. Two to three times the rocket's length is the usual advice, so the parts slow down before they reach the end.
 
 [opening shock]
+? how {violent|hard|rough} is the {parachute opening|chute opening|jolt}
 ? what is opening shock
 ? how hard does the chute open
 = It's the jolt when the canopy fills. It grows with the square of the speed at that moment, so opening near the top is the best way to cut it.
 
 [wadding]
+? do we need {that fireproof paper|the fireproof stuff|flame proof paper|something to protect the chute}
 ? do we need wadding
 ? why did the parachute {melt|burn}
 ? what is recovery wadding
@@ -403,6 +418,8 @@
 = The simulated bench has play in the servo gear, load cells that creep, and gusty air, like the real one. A percent or two off is normal, and averaging the up and down sweeps takes most of it out.
 
 [sim accuracy]
+? how close is {the sim|the simulator|this} to {real life|reality|the real thing}
+? does the sim match real flights
 ? how accurate {are you|is this|is the simulator|is Arc-Sim}
 ? can I trust {this|the results|the simulator}
 ? will the real flight match
@@ -484,6 +501,8 @@
 = Open Arc-Sim in the browser, go to Flight Logs and add the altimeter file. It compares the real flight with the simulated one, and corrects the drag and the chute so the next prediction is closer.
 
 [printing]
+? what {plastic|filament|material} should i use
+? which plastic is best
 ? what {walls|infill|settings} should we print with
 ? how do I print the parts
 ? what filament should we use
@@ -491,6 +510,8 @@
 = Ask me to export the parts and I'll write one file for each. The masses in MOD3C are for PLA Basic with two walls and 15 percent infill. If you print differently, weigh the parts and put the real masses in.
 
 [checklist]
+? what do {i|we} {pack|bring|need} for launch day
+? what should {i|we} {take|bring} to the {field|launch}
 ? what should we check before launch
 ? give me a launch checklist
 ? what do we need to do before flying

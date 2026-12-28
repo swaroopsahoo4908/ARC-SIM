@@ -16,8 +16,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Turns text into speech with the Voicebox app on this computer (voicebox.sh, its OpenAI-style audio routes). Only a
- * loopback address is accepted: what is said never leaves the machine.
+ * Turns text into speech with Voicebox on this computer (voicebox.sh, its OpenAI-style audio routes). The app itself
+ * needn't be open: {@link VoiceboxEngine} starts its engine. Only a loopback address is accepted: what is said never leaves the machine.
  */
 final class Voicebox {
 
@@ -54,7 +54,41 @@ final class Voicebox {
         try {
             return HTTP.send(r, HttpResponse.BodyHandlers.ofByteArray());
         } catch (java.net.ConnectException | java.net.http.HttpConnectTimeoutException e) {
-            throw new IOException("Voicebox isn't open.");
+            throw new IOException(VoiceboxEngine.installed() ? "Voicebox's engine isn't running." : "Voicebox isn't on this computer.");
+        }
+    }
+
+    /** Starts the engine if nothing answers. */
+    static void ready() throws IOException, InterruptedException {
+        VoiceboxEngine.ready(at(""));
+    }
+
+    static boolean running() {
+        try {
+            return VoiceboxEngine.running(at(""));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** Lets an engine Arc-Sim started outlive it, for the Voicebox app that is using it. */
+    static void keepEngine() {
+        try {
+            send(HttpRequest.newBuilder(at("/watchdog/disable")).timeout(Duration.ofSeconds(2)).POST(HttpRequest.BodyPublishers.noBody()).build());
+        } catch (IOException ignored) {
+            // it has gone already
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Notes where the models are, in case they were moved, for the next time the engine is started from here. */
+    private static void noteModels() throws InterruptedException {
+        try {
+            HttpResponse<byte[]> r = send(HttpRequest.newBuilder(at("/models/cache-dir")).timeout(Duration.ofSeconds(5)).GET().build());
+            if (r.statusCode() == 200) AppConfig.get().setField("voice.models", Json.str(Json.obj(Json.parse(new String(r.body(), StandardCharsets.UTF_8))), "path", ""));
+        } catch (IOException | RuntimeException ignored) {
+            // an older Voicebox: its usual folder is used
         }
     }
 
@@ -91,8 +125,10 @@ final class Voicebox {
 
     /** Your own voices, then Kokoro's English ones. */
     static List<VoiceName> voices() throws IOException, InterruptedException {
+        ready();
         HttpResponse<byte[]> r = send(HttpRequest.newBuilder(at("/v1/audio/voices")).timeout(Duration.ofSeconds(8)).GET().build());
         if (r.statusCode() != 200) throw new IOException("Voicebox answered with an error (" + r.statusCode() + ").");
+        noteModels();
         return read(new String(r.body(), StandardCharsets.UTF_8));
     }
 
@@ -137,6 +173,7 @@ final class Voicebox {
     }
 
     private static byte[] once(VoiceName voice, String text, String format) throws IOException, InterruptedException {
+        ready();
         String body = Json.write(Json.map("model", voice.own ? "tts-1" : voice.engine, "voice", voice.id, "input", text, "response_format", format));
         HttpResponse<byte[]> r = VoiceboxMemory.with(modelOf(voice.engine), VoiceboxMemory.voiceIdleMs, () -> send(HttpRequest.newBuilder(at("/v1/audio/speech")).timeout(Duration.ofSeconds(180)).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build()));

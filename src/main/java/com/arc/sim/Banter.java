@@ -59,16 +59,17 @@ final class Banter {
     private volatile String model = "";
     private volatile long asked;
 
-    /** The model to use, or "" when Voicebox is closed or has none big enough. Never downloads one. */
+    /** The model to use, or "" when Voicebox isn't there or has none big enough. Never downloads one. */
     private String model() throws InterruptedException {
         long now = System.currentTimeMillis();
-        if (now - asked > 60_000) {
+        if (now - asked > 60_000 || !Voicebox.running()) {
             String m = "";
             try {
+                if (Boolean.parseBoolean(AppConfig.get().getField("voice.on", "true"))) Voicebox.ready();
                 Set<String> have = Voicebox.models("downloaded");
                 for (String s : MODELS) if (m.isEmpty() && have.contains("qwen3-" + s.toLowerCase(Locale.ROOT))) m = s;
             } catch (IOException ignored) {
-                // Voicebox isn't open: the written lines do
+                // no Voicebox: the written lines do
             }
             model = m;
             asked = now;
@@ -82,9 +83,10 @@ final class Banter {
      * @return what she says, or null when there is no model, memory is short or the reply can't be trusted
      */
     String reply(String prompt, List<String[]> history, String state) throws InterruptedException {
-        String m = model();
         // Loading gigabytes into a full Mac slows down everything on it, the simulation first.
-        if (m.isEmpty() || VoiceboxMemory.tight()) return null;
+        if (VoiceboxMemory.tight()) return null;
+        String m = model();
+        if (m.isEmpty()) return null;
         List<List<String>> turns = new ArrayList<>(STYLE);
         for (String[] h : history.subList(Math.max(0, history.size() - 3), history.size())) turns.add(List.of(cut(h[0], 300), cut(h[1], 300)));
         String all = prompt + " " + state + " " + String.join(" ", history.stream().map(h -> h[0] + " " + h[1]).toList());

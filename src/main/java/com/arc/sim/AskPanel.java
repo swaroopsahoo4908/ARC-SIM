@@ -125,7 +125,10 @@ public final class AskPanel extends JPanel {
     private final List<String[]> history = new java.util.ArrayList<>();
     private String lastResult = "";
     private int results;
-    private double lastScore = Double.NaN, missFt = Double.NaN;
+    /** How the last flight went; null = none in this chat. */
+    private AskRunner.Outcome last;
+    /** What was asked and answered by running something, newest last. */
+    private final java.util.ArrayDeque<String> ran = new java.util.ArrayDeque<>();
     /** Goes up when the chat is cleared; answers from before don't come back into it. */
     private volatile int page;
     private String lastSaid = "";
@@ -213,7 +216,7 @@ public final class AskPanel extends JPanel {
             c.gridwidth = 4;
             JPanel v = new JPanel(new WrapLayout(java.awt.FlowLayout.LEFT, 6, 0));
             JButton stop = new JButton("Stop talking");
-            talk.setToolTipText("Answers read aloud by the Voicebox app on the computer running Arc-Sim");
+            talk.setToolTipText("Answers read aloud by Voicebox's engine on the computer running Arc-Sim. The Voicebox app doesn't have to be open");
             voices.setPrototypeDisplayValue(new Voicebox.VoiceName("", "Skye (yours, slow to answer)", "", true, false));
             v.add(talk);
             v.add(voices);
@@ -236,7 +239,19 @@ public final class AskPanel extends JPanel {
                 voice.say("Hey, this is " + n.name() + ".", false);
             });
             stop.addActionListener(e -> voice.hush());
-            if (talk.isSelected()) loadVoices();
+            if (!longRuns) {
+                if (talk.isSelected()) loadVoices();
+            } else {
+                // Not before the tab is seen: opened at login, Arc-Sim only sits in the menu bar.
+                addHierarchyListener(new java.awt.event.HierarchyListener() {
+                    @Override
+                    public void hierarchyChanged(java.awt.event.HierarchyEvent e) {
+                        if (!isShowing()) return;
+                        removeHierarchyListener(this);
+                        if (talk.isSelected()) loadVoices();
+                    }
+                });
+            }
         }
         add(top, BorderLayout.NORTH);
 
@@ -260,7 +275,7 @@ public final class AskPanel extends JPanel {
     }
 
     private void loadVoices() {
-        voiceState.setText("Looking for Voicebox...");
+        voiceState.setText(!Voicebox.running() && VoiceboxEngine.installed() ? "Waking up the voice, about half a minute..." : "Looking for Voicebox...");
         Thread t = new Thread(() -> {
             List<Voicebox.VoiceName> l = List.of();
             String say = " ";
@@ -268,7 +283,7 @@ public final class AskPanel extends JPanel {
                 l = Voicebox.voices();
                 if (l.isEmpty()) say = "Voicebox has no voices I can use.";
             } catch (Exception e) {
-                say = e.getMessage() + " Open it, then tick Talk again.";
+                say = e.getMessage() + (VoiceboxEngine.installed() ? "" : " Get it from voicebox.sh, open it once, then tick Talk again.");
             }
             List<Voicebox.VoiceName> found = l;
             String state = say;
@@ -314,7 +329,8 @@ public final class AskPanel extends JPanel {
         history.clear();
         lastSaid = "";
         lastResult = "";
-        lastScore = missFt = Double.NaN;
+        last = null;
+        ran.clear();
         prompt.setText("");
         out.setText(HELP);
         out.setCaretPosition(0);
@@ -349,8 +365,10 @@ public final class AskPanel extends JPanel {
         if (plan.repeat) skye.add(lastSaid.isEmpty() ? AskText.reply("nothing yet") : lastSaid);
         if (plan.cancel) skye.add(cancel());
         if (plan.status) skye.add(status(text));
-        if (plan.verdict) skye.add(AskText.reply("verdict " + (Double.isNaN(lastScore) ? "none" : lastScore < 20 ? "great" : lastScore < 50 ? "okay" : "bad")));
-        if (plan.why) skye.add(missFt < -25 ? AskText.knowledge().get("too low").answer() : missFt > 25 ? AskText.knowledge().get("too high").answer() : AskText.reply("why none"));
+        if (plan.verdict && last == null) memory.offer("standing");
+        if (plan.verdict) skye.add(AskText.reply("verdict " + (last == null ? "none" : last.score() < 20 ? "great" : last.score() < 50 ? "okay" : "bad")));
+        if (plan.why) skye.add(last != null && last.missFt() < -25 ? AskText.knowledge().get("too low").answer() : last != null && last.missFt() > 25 ? AskText.knowledge().get("too high").answer() : AskText.reply("why none"));
+        for (String k : plan.about) skye.add(about(k));
         if (plan.help) skye.add(AskText.reply("help"));
         if (plan.open != null) skye.add(AskText.reply("open"));
         boolean quick = !tasks.isEmpty() && tasks.stream().allMatch(AskParser.Task::quick);
@@ -399,6 +417,61 @@ public final class AskPanel extends JPanel {
                 remember(text, line);
             });
         });
+    }
+
+    /** What she says about the last result. */
+    private String about(String kind) {
+        AskRunner.Outcome o = last;
+        switch (kind) {
+            case "sure" -> {
+                return AskText.reply("sure");
+            }
+            case "recap" -> {
+                return ran.isEmpty() ? AskText.reply("recap none") : ran.size() == 1 ? "Last thing: " + ran.peekLast() : "Last thing: " + ran.peekLast() + " Before that: " + ran.stream().skip(ran.size() - 2).findFirst().orElse("");
+            }
+            case "react" -> {
+                return AskText.reply(o == null ? "react" : o.nogo() == null && o.score() < 25 ? "react good" : o.score() > 50 || o.nogo() != null ? "react bad" : "react");
+            }
+            case "explain" -> {
+                return o == null ? (lastSaid.isEmpty() ? AskText.reply("explain none") : "That was: " + lastSaid) : explain(o);
+            }
+            default -> {
+                return fix(o);
+            }
+        }
+    }
+
+    static String explain(AskRunner.Outcome o) {
+        String h = Math.abs(o.missFt()) < 8 ? "The height is right" : String.format(java.util.Locale.ROOT, "It goes %.0f feet too %s", Math.abs(o.missFt()), o.missFt() > 0 ? "high" : "low");
+        String t = Math.abs(o.offS()) < 0.5 ? "the usual time is inside the window" : String.format(java.util.Locale.ROOT, "it's down %.0f seconds too %s", Math.max(1, Math.abs(o.offS())), o.offS() < 0 ? "early" : "late");
+        return String.format(java.util.Locale.ROOT, "Short version: %s, and %s. You pay a point a foot and four points a second, so that's a score around %.0f. Zero is perfect.", h.substring(0, 1).toLowerCase(java.util.Locale.ROOT) + h.substring(1), t, o.score());
+    }
+
+    /** The one change that helps most, with an offer to run it. */
+    private String fix(AskRunner.Outcome o) {
+        if (o == null) {
+            memory.offer("standing");
+            return AskText.reply("fix none");
+        }
+        if (o.nogo() != null) return "First the thing that stops it flying: " + o.nogo().replaceAll("\\.$", "") + ". Nothing else matters until that's gone.";
+        if (o.tooWeak()) {
+            memory.offer("setup");
+            return "It's out of nickels to take out, so weight won't save it. It needs a stronger motor, or grams off the airframe. Want me to search the motors?";
+        }
+        if (Math.abs(o.missFt()) > 15) {
+            memory.offer("ballast");
+            return String.format(java.util.Locale.ROOT, "Height first. It's %.0f feet %s, so %s. Want me to work out how many?", Math.abs(o.missFt()), o.missFt() > 0 ? "high" : "low", o.missFt() > 0 ? "add nickels" : "take nickels out");
+        }
+        if (Math.abs(o.offS()) >= 0.5) {
+            memory.offer("setup");
+            return String.format(java.util.Locale.ROOT, "Height's fine, so it's the chute. It's %.0f seconds %s: go one size %s. Want me to try the sizes?", Math.max(1, Math.abs(o.offS())), o.offS() < 0 ? "short" : "long", o.offS() < 0 ? "up" : "down");
+        }
+        if (o.inWindow() < 0.7 && Math.abs(o.midS()) > 0.4) {
+            memory.offer("setup");
+            return String.format(java.util.Locale.ROOT, "Height's fine. It's the time that's shaky: only %.0f percent of the flights land inside the window, mostly on the %s side. A slightly %s chute moves it to the middle. Want me to try the sizes?",
+                    100 * o.inWindow(), o.midS() < 0 ? "short" : "long", o.midS() < 0 ? "bigger" : "smaller");
+        }
+        return "Honestly, leave it alone. Height and time are both where you want them. Set the nickels for the wind on the day, and practice.";
     }
 
     private String cancel() {
@@ -473,10 +546,9 @@ public final class AskPanel extends JPanel {
                 say(s + (quip.isEmpty() ? "" : "\nSkye: " + quip));
                 speak(spoken + (quip.isEmpty() ? "" : " " + quip), false);
                 lastResult = spoken;
-                if (!Double.isNaN(runner[0].lastScore)) {
-                    lastScore = runner[0].lastScore;
-                    missFt = runner[0].missFt;
-                }
+                if (runner[0].outcome() != null) last = runner[0].outcome();
+                ran.add(spoken);
+                if (ran.size() > 5) ran.poll();
                 remember(asked, spoken);
             });
         });

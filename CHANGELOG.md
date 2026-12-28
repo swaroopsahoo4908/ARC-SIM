@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added (Ask: actual conversation)
+- *Ask* follows a conversation about the rocket: "so are we cooked? data on the 3c airframe gives us what?" flies every late-March day on file, checks safety and gives the verdict first. "How do we fix it", "wdym", "says who", "what did the last one get again" and plain reactions work on the last result, and a flight answers the part you asked about first.
+- `AskMeaning`: a small sentence encoder (all-MiniLM-L6-v2, plain Java, 16 MB in the jar) reads phrases by what they mean, next to the word model. On 60 informal prompts neither had seen, 51 came out right; the word model alone got 42 of 80 on a similar set.
+- The voice no longer needs the Voicebox app open. Arc-Sim starts Voicebox's speech engine by itself, without a window or Dock icon, stops it after 10 idle minutes and at quit. `VoiceboxEngine`.
+- Menu bar icon: *Open Arc-Sim* / *Hide Arc-Sim* and *Ask Skye* at the top. With the Dock icon hidden, closing the window keeps Arc-Sim in the menu bar even when it isn't hosting.
+
+### Fixed
+- *Hide the Dock icon* did nothing when Arc-Sim was opened through ArcSim.app: the bundle itself asked macOS for one.
+
 ### Added (Ask: conversation and voice)
 - *Ask* reads slang and shorthand, places, dates and print profiles: `gimme a MDRA higgs farm on 01/03 with the F15-4 on the Mod3C 18" chute and std PLA profile`. It keeps the conversation going ("what about the 20", "same but in petg", "ok fly it then"), and when unsure asks "did you mean" and takes yes for an answer. It is still a small model on this computer. `AskText`, `ask/slang.txt`.
 - 76 written answers to rocket, ARC and app questions (`ask/knowledge.txt`), and new tasks: the weather for a place and day, what the rocket weighs, its drag, structural loads, wobble, cold against warm air, scoring a flight, opening a tab.

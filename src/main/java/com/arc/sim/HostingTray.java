@@ -13,21 +13,25 @@ import java.util.function.BooleanSupplier;
 
 /**
  * The Arc-Sim icon in the macOS menu bar (the system tray elsewhere). Shows whether the site is up, who is on it and
- * what they are running, and lets the host start or stop hosting, change the web core count, kick users, bring the
- * window back, or quit. The menu is rebuilt only when what it shows has changed.
+ * what they are running, and lets the host open or hide the window, ask Skye, start or stop hosting, change the web
+ * core count, kick users, or quit. The menu is rebuilt only when what it shows has changed.
  */
 final class HostingTray {
 
     private final TrayIcon icon;
     private final Image base;
-    private final Runnable showWindow, showHosting, quit;
+    private final Runnable showWindow, hideWindow, ask, showHosting, quit;
+    private final BooleanSupplier open;
     private final BooleanSupplier askPassword;
     private String shown = "";
     private Boolean dotShown;
 
-    private HostingTray(Image base, Runnable showWindow, Runnable showHosting, Runnable quit, BooleanSupplier askPassword) {
+    private HostingTray(Image base, BooleanSupplier open, Runnable showWindow, Runnable hideWindow, Runnable ask, Runnable showHosting, Runnable quit, BooleanSupplier askPassword) {
         this.base = base;
+        this.open = open;
         this.showWindow = showWindow;
+        this.hideWindow = hideWindow;
+        this.ask = ask;
         this.showHosting = showHosting;
         this.quit = quit;
         this.askPassword = askPassword;
@@ -35,11 +39,15 @@ final class HostingTray {
         icon.setImageAutoSize(true);
     }
 
-    /** Adds the icon, or returns null where the desktop has no menu bar extras / tray. */
-    static HostingTray install(Image appIcon, Runnable showWindow, Runnable showHosting, Runnable quit, BooleanSupplier askPassword) {
+    /**
+     * Adds the icon, or returns null where the desktop has no menu bar extras / tray.
+     *
+     * @param open whether the window is showing
+     */
+    static HostingTray install(Image appIcon, BooleanSupplier open, Runnable showWindow, Runnable hideWindow, Runnable ask, Runnable showHosting, Runnable quit, BooleanSupplier askPassword) {
         if (GraphicsEnvironment.isHeadless() || !SystemTray.isSupported()) return null;
         try {
-            HostingTray t = new HostingTray(appIcon, showWindow, showHosting, quit, askPassword);
+            HostingTray t = new HostingTray(appIcon, open, showWindow, hideWindow, ask, showHosting, quit, askPassword);
             SystemTray.getSystemTray().add(t.icon);
             t.refresh();
             Hosting.addListener(() -> SwingUtilities.invokeLater(t::refresh));
@@ -81,7 +89,7 @@ final class HostingTray {
             dotShown = on;
         }
         List<Map<String, Object>> users = Users.list();
-        StringBuilder sig = new StringBuilder().append(on).append(Hosting.isStarting()).append(Hosting.link()).append(Hosting.provider()).append(Hosting.cloudflareReady())
+        StringBuilder sig = new StringBuilder().append(open.getAsBoolean()).append(on).append(Hosting.isStarting()).append(Hosting.link()).append(Hosting.provider()).append(Hosting.cloudflareReady())
                 .append(CpuLimit.webCores()).append(Jobs.memoryBudgetMb());
         for (Map<String, Object> u : users) sig.append('|').append(u.get("id")).append(u.get("connected"));
         int running = 0, queued = 0;
@@ -100,6 +108,9 @@ final class HostingTray {
         icon.setToolTip("Arc-Sim. " + summary);
 
         PopupMenu m = new PopupMenu();
+        m.add(open.getAsBoolean() ? item("Hide Arc-Sim", hideWindow) : item("Open Arc-Sim", showWindow));
+        m.add(item("Ask Skye...", ask));
+        m.addSeparator();
         m.add(disabled(summary));
         if (on) m.add(disabled(Hosting.link()));
         if (on && Hosting.secondLink() != null) m.add(disabled(Hosting.secondLink()));
@@ -150,7 +161,6 @@ final class HostingTray {
         m.add(who);
         m.add(disabled("Web jobs: " + running + " running, " + queued + " queued"));
         m.addSeparator();
-        m.add(item("Show Arc-Sim", showWindow));
         m.add(item("Hosting Tab...", showHosting));
         m.addSeparator();
         m.add(item("Quit Arc-Sim", quit));

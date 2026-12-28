@@ -10,17 +10,18 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * The Ask tab's language model, a very small one: a softmax classifier over single words and word pairs that picks
  * which of the app's tasks a phrase means. It learns from {@code /ask/examples.txt} and the questions in {@code /ask/knowledge.txt} the first time it is used (about
  * a second), runs on this computer only, and knows nothing but those phrases. A misspelt word counts as the
- * nearest one it knows. Numbers and names are taken out first by {@link AskParser}, which leaves marker words in place.
+ * nearest one it knows. {@link AskMeaning} adds a second opinion that doesn't depend on the words. Numbers and names are taken out first by {@link AskParser}, which leaves marker words in place.
  */
 final class AskModel {
 
-    /** Under this share, or with mostly unknown words, a phrase isn't understood; tasks that take minutes need more. */
-    static final double SURE = 0.42, SURE_LONG = 0.55;
+    /** Under this share, or with mostly unknown words, a phrase isn't understood; tasks that take minutes need more, and two opinions that agree need less. */
+    static final double SURE = 0.42, SURE_LONG = 0.55, SURE_READ = 0.36;
     static final String NONE = "none";
     private static final Set<String> LONG = Set.of("design", "weather", "sweep");
     private static final int EPOCHS = 60;
@@ -34,12 +35,17 @@ final class AskModel {
      * @param share how much of the model's belief the task got
      * @param known how many of the phrase's telling words it has seen
      * @param next  the share of the second choice
+     * @param read  whether {@link AskMeaning} had a say, which copes with unknown words
      */
-    record Guess(String task, double share, double known, double next) {
+    record Guess(String task, double share, double known, double next, boolean read) {
+        Guess(String task) {
+            this(task, 1, 1, 0, false);
+        }
+
         boolean sure() {
             // An answer costs nothing to give, so a clear lead is enough for one.
             if (task.startsWith(KNOWN) && share >= 0.24 && share >= 2.5 * next && known >= 0.6) return true;
-            return share >= (LONG.contains(task) ? SURE_LONG : SURE) && known > 0.5;
+            return share >= (LONG.contains(task) ? SURE_LONG : read ? SURE_READ : SURE) && (known > 0.5 || read && share >= 0.45);
         }
     }
 
@@ -47,16 +53,27 @@ final class AskModel {
 
     static synchronized AskModel get() {
         if (shared == null) {
-            Map<String, List<String>> m = AskText.examples();
-            for (AskText.Entry e : AskText.knowledge().values()) m.put(KNOWN + e.name(), e.asks());
-            shared = new AskModel(m);
+            shared = new AskModel(phrases());
+            shared.meaning = AskMeaning.get();
         }
         return shared;
     }
 
+    /** Every phrase to learn from, by task. */
+    static Map<String, List<String>> phrases() {
+        Map<String, List<String>> m = AskText.examples();
+        for (AskText.Entry e : AskText.knowledge().values()) m.put(KNOWN + e.name(), e.asks());
+        return m;
+    }
+
+    /** The second opinion, for phrases that share no words with the known ones; null = none. */
+    private AskMeaning meaning;
+
     private final List<String> tasks = new ArrayList<>();
     private final Map<String, Integer> index = new HashMap<>();
     private final Set<String> words = new HashSet<>();
+    /** The shortest whole word seen for each stem, to spell a slip right again. */
+    private final Map<String, String> whole = new HashMap<>();
     /** Weights by feature, then task: a phrase has few features, so this order keeps the sums short. */
     private final double[][] w;
 
@@ -70,7 +87,12 @@ final class AskModel {
         for (var e : examples.entrySet()) {
             Set<String> seen = new HashSet<>();
             for (String s : e.getValue()) {
-                String[] t = tokens(AskParser.mark(s));
+                String marked = AskParser.mark(s);
+                for (String r : marked.toLowerCase(Locale.ROOT).split("[^a-z]+")) {
+                    String[] stem = tokens(r);
+                    if (stem.length == 1) whole.merge(stem[0], r, (a, b) -> a.length() <= b.length() ? a : b);
+                }
+                String[] t = tokens(marked);
                 if (t.length == 0 || !seen.add(String.join(" ", t))) continue;
                 Collections.addAll(words, t);
                 text.add(t);
@@ -120,11 +142,27 @@ final class AskModel {
         }
         double[] p = new double[tasks.size()];
         shares(features(t, false), p);
+        Map<String, double[]> also = meaning == null ? null : meaning.shares(spelled(marked));
+        if (also != null) {
+            for (int i = 0; i < p.length; i++) {
+                double[] m = also.getOrDefault(tasks.get(i), new double[2]);
+                p[i] = (0.5 * p[i] + m[0] + m[1]) / 2.5;
+            }
+        }
         int best = 0;
         for (int i = 1; i < p.length; i++) if (p[i] > p[best]) best = i;
         double next = 0;
         for (int i = 0; i < p.length; i++) if (i != best) next = Math.max(next, p[i]);
-        return new Guess(tasks.get(best), p[best], content == 0 ? (known == 0 && t.length > 0 ? 1 : 0) : (double) known / content, next);
+        return new Guess(tasks.get(best), p[best], content == 0 ? (known == 0 && t.length > 0 ? 1 : 0) : (double) known / content, next, also != null);
+    }
+
+    /** Slips of the finger put right, so the encoder sees words it has. */
+    private String spelled(String marked) {
+        return Pattern.compile("(?<![a-z'])[a-z]{4,}(?![a-z'])").matcher(marked.toLowerCase(Locale.ROOT)).replaceAll(r -> {
+            String[] t = tokens(r.group());
+            if (t.length != 1 || words.contains(t[0]) || r.group().startsWith("qq") || AskMeaning.knows(r.group())) return r.group();
+            return whole.getOrDefault(nearest(t[0]), r.group());
+        });
     }
 
     private Phrase features(String[] t, boolean learn) {

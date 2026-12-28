@@ -48,10 +48,12 @@ public class ArcSimGui extends JFrame {
             @Override
             public void windowClosing(java.awt.event.WindowEvent e) {
                 AppConfig.get().save();
-                // While hosting, closing the window leaves Arc-Sim in the menu bar so the site stays up.
-                if (tray != null && Hosting.bool(Hosting.KEEP_IN_MENU_BAR, true) && (Hosting.isOn() || Hosting.isStarting())) {
-                    setVisible(false);
-                    appendLog("Window closed; still hosting from the menu bar.\n");
+                // Living in the menu bar, the window is only something to open and close. With a Dock icon too, closing it
+                // quits, except while hosting, so the site stays up.
+                boolean hosting = Hosting.isOn() || Hosting.isStarting();
+                if (tray != null && (menuBarOnly() || Hosting.bool(Hosting.KEEP_IN_MENU_BAR, true) && hosting)) {
+                    hideWindow();
+                    appendLog("Window closed; Arc-Sim is still in the menu bar" + (hosting ? " and hosting" : "") + ".\n");
                 } else {
                     quit();
                 }
@@ -111,7 +113,10 @@ public class ArcSimGui extends JFrame {
         hostingPanel = new HostingPanel(this::showPasswordDialog);
         tabs.addTab("Hosting", hostingPanel);
         mainTabs = tabs;
-        tray = HostingTray.install(loadAppIcon(), this::showWindow, this::showHostingTab, this::quit, this::showPasswordDialog);
+        tray = HostingTray.install(loadAppIcon(), () -> isVisible() && (getExtendedState() & JFrame.ICONIFIED) == 0, this::showWindow, this::hideWindow, () -> {
+            showWindow();
+            openTab("Ask");
+        }, this::showHostingTab, this::quit, this::showPasswordDialog);
         installReopenHandler();
 
         log.setEditable(false);
@@ -2227,6 +2232,23 @@ public class ArcSimGui extends JFrame {
         if ((getExtendedState() & JFrame.ICONIFIED) != 0) setExtendedState(getExtendedState() & ~JFrame.ICONIFIED);
         toFront();
         requestFocus();
+        try {
+            // Without a Dock icon macOS leaves the new window behind the app in front.
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.APP_REQUEST_FOREGROUND)) Desktop.getDesktop().requestForeground(true);
+        } catch (UnsupportedOperationException | SecurityException ignored) {
+        }
+        if (tray != null) tray.refresh();
+    }
+
+    private void hideWindow() {
+        AppConfig.get().save();
+        setVisible(false);
+        if (tray != null) tray.refresh();
+    }
+
+    /** Whether this run has no Dock icon (the launcher reads the setting, so a change counts from the next launch). */
+    private static boolean menuBarOnly() {
+        return CpuLimit.os() == CpuLimit.Os.MAC && Boolean.getBoolean("apple.awt.UIElement");
     }
 
     void showHostingTab() {

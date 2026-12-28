@@ -36,6 +36,94 @@ class AskTest {
         for (String[] x : q) assertEquals(List.of(x[0]), kinds(x[1]), x[1]);
     }
 
+    /** After a change to examples.txt or knowledge.txt: java -cp ArcSim.jar com.arc.sim.AskMeaning src/main/resources/ask/meaning.bin */
+    @Test
+    void meaningsWereMadeFromTodaysPhrases() {
+        assertNotNull(AskMeaning.get());
+        assertEquals(AskMeaning.stamp(), AskMeaning.get().made, "run AskMeaning's main again");
+    }
+
+    @Test
+    void understandsPassingRemarks() throws Exception {
+        List<String> wrong = new ArrayList<>();
+        int n = 0;
+        for (String l : Files.readAllLines(java.nio.file.Path.of("src/test/resources/ask/chatty.txt"))) {
+            if (l.isBlank() || l.startsWith("#")) continue;
+            String[] x = l.split("\\|", 2);
+            n++;
+            AskModel.Guess g = AskModel.get().guess(AskParser.mark(x[1]));
+            if (!g.task().equals(x[0])) wrong.add(l + " -> " + g);
+        }
+        assertTrue(wrong.size() <= 0.06 * n, wrong.size() + " of " + n + ": " + wrong);
+    }
+
+    @Test
+    void talksAboutHowItIsGoing() {
+        AskParser.Memory m = new AskParser.Memory();
+        AskParser.Plan p = AskParser.parse("so are we cooked? data on the 3c airframe gives us what?", m);
+        assertEquals(List.of("standing"), p.tasks.stream().map(t -> t.kind).toList());
+        assertEquals("MOD3C-CAD", p.tasks.get(0).s.rocket);
+        for (String[] x : new String[][]{{"fix", "ok so how do we fix that"}, {"explain", "wdym"}, {"sure", "are you sure tho"}, {"recap", "wait what did the last one get"}, {"react", "bruh"}}) {
+            p = AskParser.parse(x[1], m);
+            assertTrue(p.about.contains(x[0]) && p.tasks.isEmpty(), x[1] + ": " + p.about);
+        }
+        // A test score on a test, not a flight on a Saturday.
+        assertTrue(AskParser.parse("i got a 1480 on the sat").tasks.isEmpty());
+        assertEquals("fly", AskParser.parse("whats it do on a windy day").tasks.get(0).kind);
+        assertEquals(15, AskParser.parse("whats it do on a windy day").tasks.get(0).s.windsMs.get(0) / 0.44704, 0.01);
+    }
+
+    /** Stands in for Voicebox's engine: takes the same options and answers a little later. */
+    public static final class FakeEngine {
+        public static void main(String[] a) throws Exception {
+            List<String> l = List.of(a);
+            Files.writeString(java.nio.file.Path.of(l.get(l.indexOf("--data-dir") + 1), "started"), String.join(" ", l));
+            Thread.sleep(300);
+            com.sun.net.httpserver.HttpServer box = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", Integer.parseInt(l.get(l.indexOf("--port") + 1))), 0);
+            box.createContext("/", ex -> {
+                byte[] b = "{\"voices\":[{\"id\":\"x\",\"name\":\"Skye Fast\",\"engine\":\"luxtts\",\"source\":\"profile\"}]}".getBytes();
+                ex.sendResponseHeaders(200, b.length);
+                ex.getResponseBody().write(b);
+                ex.close();
+            });
+            box.start();
+        }
+    }
+
+    @Test
+    void speaksWithoutTheVoiceboxApp(@TempDir File dir) throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(CpuLimit.os() != CpuLimit.Os.WINDOWS);
+        File run = new File(dir, "voicebox-server");
+        Files.writeString(run.toPath(), "#!/bin/sh\nexec \"" + System.getProperty("java.home") + "/bin/java\" -cp \"" + new File("target/test-classes").getAbsolutePath() + "\" 'com.arc.sim.AskTest$FakeEngine' \"$@\"\n");
+        assertTrue(run.setExecutable(true));
+        int port;
+        try (java.net.ServerSocket free = new java.net.ServerSocket(0)) {
+            port = free.getLocalPort();
+        }
+        String was = AppConfig.get().getField(Voicebox.URL_SETTING, null);
+        long idle = VoiceboxEngine.idleMs;
+        try {
+            AppConfig.get().setField(Voicebox.URL_SETTING, "http://127.0.0.1:" + port);
+            VoiceboxEngine.engineFile = run;
+            VoiceboxEngine.dataFolder = dir;
+            VoiceboxEngine.idleMs = 3000;
+            assertFalse(Voicebox.running());
+            assertEquals("Skye Fast", Voicebox.voices().get(0).name());
+            assertTrue(VoiceboxEngine.isOurs());
+            assertTrue(Files.readString(new File(dir, "started").toPath()).contains("--parent-pid " + ProcessHandle.current().pid()));
+            for (int i = 0; i < 60 && Voicebox.running(); i++) Thread.sleep(250);
+            assertFalse(Voicebox.running(), "stopped after sitting idle");
+            assertEquals(1, Voicebox.voices().size(), "and started again when it's needed");
+            VoiceboxEngine.stop();
+            assertFalse(VoiceboxEngine.isOurs());
+        } finally {
+            VoiceboxEngine.stop();
+            VoiceboxEngine.engineFile = VoiceboxEngine.dataFolder = null;
+            VoiceboxEngine.idleMs = idle;
+            AppConfig.get().setField(Voicebox.URL_SETTING, was);
+        }
+    }
+
     @Test
     void leavesOutWhatItCannotDo() {
         for (String s : new String[]{"write me a poem about space", "who is the best f1 driver", "delete all my files", "what time is it", "asdf qwer zxcv", "launch the website", "fly it at bob's farm", "fly mod9e", "fly it on a Z99"}) {

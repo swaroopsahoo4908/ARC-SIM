@@ -1,0 +1,226 @@
+# Things people say in passing: task | prompt. none = small talk that the rocket side should leave alone.
+standing|ok real talk is this thing gonna get us to finals
+standing|how bad is it
+standing|does our rocket suck
+standing|gimme the tldr on 3c
+standing|are we in good shape for march or what
+standing|where are we at with the rocket
+standing|what do we know about the mod3c so far
+standing|on a scale of 1 to cooked how are we
+fix|aight so what do we do now
+fix|how would you fix it
+fix|whats the easiest way to get closer to 800
+fix|how do we stop losing points
+fix|got a better idea
+explain|i have no idea what that means
+explain|can you explain it like im five
+explain|wdym
+sure|nah that cant be right
+sure|you positive
+sure|did you just make that up
+recap|what was that number again
+recap|whats the last thing you ran
+react|bro what
+react|thats insane
+react|ayyy
+react|ugh
+react|no shot
+fly|can she clear 800 with the f15
+fly|how rough is the touchdown at 12 mph
+fly|does it stay in the air long enough
+fly|whats it do on a windy day
+fly|try it with the 20 inch instead
+fly|ok now throw some wind at it
+fly|how far are we gonna have to walk to get it
+fly|if we lose 3 nickels where does that put us
+fly|and with the 42?
+ballast|so more nickels or less
+ballast|whats the right amount of weight up front
+setup|we can only afford one motor pack which should it be
+setup|is the f42 even worth it
+hours|does it matter what time we fly
+days|whats our typical score
+wx|do we have good weather saturday at higgs
+wx|is it launchable tomorrow
+safety|would the rso have a problem with it
+safety|is the fin design even stable
+info|how much does the whole thing weigh rn
+info|whats our motor situation
+info|how big is she
+loads|could the airframe snap mid flight
+wobble|how shaky is it coming off the pad
+drag|where are we losing speed
+motors|got any other motor options
+parts|send me the stls real quick
+fins|flat plate vs naca vs wedge who wins
+card|make something i can print for launch day
+status|is it almost done
+status|u stuck?
+cancel|ok kill that
+=motor code|whats the T in f42t stand for
+=weathercock|it always turns when the wind hits it why
+=arc eggs|what are the egg rules
+=sim accuracy|how close is the sim to real life
+=too high|we keep overshooting whats up with that
+=opening shock|how violent is the parachute opening
+=wadding|do we need that fireproof paper stuff
+=cg cp|wheres the balance point supposed to be
+=checklist|what do i pack for launch day
+none|we should paint it black
+none|im so nervous for college decisions
+none|who do you think is the best on the team
+none|i miss summer
+none|do you ever sleep
+none|this is actually kinda fun
+none|whats your opinion on estes
+none|my brother stepped on the nose cone
+none|what year is it
+none|make a tiktok for us
+hello|whats good skye
+thanks|ur a lifesaver
+bye|peace
+standing|so like is this thing gonna work or no
+standing|whats the damage on the 3c
+standing|are we winning this year or nah
+standing|how we feeling about the rocket
+standing|talk to me about the 3c
+standing|should i be worried
+standing|is it giving first place
+standing|catch me up on where the rocket is at
+standing|3c any good or are we wasting our time
+fix|aight how do we un screw this
+fix|what would you change if it was yours
+fix|can we get that lower
+fix|help me get this score down
+fix|ok so whats step one
+fix|how do i make it suck less
+fix|what do you recommend
+explain|say that again but like im 5
+explain|what is that supposed to mean
+explain|you lost me
+explain|in normal words please
+explain|meaning?
+explain|is that number high or low or what
+sure|u sure abt that
+sure|says who
+sure|that number looks sus
+sure|would you bet on it
+sure|how do you know that
+react|no freaking way
+react|sheesh
+react|well thats depressing
+react|we ball
+react|oh thats actually fire
+react|bruh
+recap|wait what did the last one get again
+recap|what were we doing
+recap|what was that number you just said
+fly|does it even make it to 800
+fly|wonder what happens if its blowing 15 out
+fly|whats she do with the 20W
+fly|will the eggs live if we land in 12mph wind
+fly|try again with 10 nickels
+fly|shoot one off for me
+fly|same thing but at 5 mph
+ballast|how much junk do i put in the nose
+ballast|do i take some weight out if its windy, like 14
+setup|help i cant decide between the 42 and the 15
+setup|which motor is less of a pain
+hours|do we gotta wake up early for this
+hours|when does the wind chill out
+wx|is it gonna be nasty on saturday
+wx|do i need to cancel sat
+safety|is it gonna hurt somebody
+safety|will the RSO yell at us
+safety|anything i should know before we fly
+info|how much does this thing weigh rn
+info|how long is it again
+drag|where is all the drag coming from
+loads|will the body snap
+loads|do the fins fall off at speed
+wobble|does she fly straight off the rail
+air|does it matter that its freezing out
+motors|what else fits in the tail
+design|can we make the fins a bit smaller and see
+parts|i need the files for the printer
+fins|which fin shape should i sand to
+card|i want a cheat sheet for the wind
+status|how much longer
+status|you good? its been a minute
+cancel|nvm kill it
+cancel|ok stop
+=arc mass|how heavy are we allowed to be
+=spill hole|should i cut a hole in the parachute
+=weathercock|why does it keep leaning into the wind
+=motor code|what does the 4 mean in f42t-4
+=printing|what plastic should i use
+=too low|its always coming up short on height
+none|i got a 1480 on the sat
+none|my teammate is being so annoying
+none|do you ever sleep
+none|whats the best f1 team
+none|im hungry
+hello|yo skye
+thanks|appreciate you
+bye|im heading to bed
+bored|entertain me
+standing|real talk is the 3c gonna embarrass us
+standing|whats our situation
+standing|honest opinion on the rocket
+standing|do we got this
+standing|is march gonna go ok for us
+fix|alright whats the game plan
+fix|how can we squeeze a few points out
+fix|so what would help
+fix|make it better
+explain|idk what any of that means
+explain|translate
+explain|so in short?
+sure|r u lying
+sure|where are you getting that from
+sure|ion believe that
+react|ayo thats clean
+react|this is so over
+react|lmaooo
+react|we are so cooked
+recap|what was the score again
+recap|remind me what we just did
+fly|chuck it up in 8 mph
+fly|how long is it in the air for
+fly|what if there was zero wind
+fly|pretend its really gusty, what happens
+fly|does it go over 850
+fly|how far am i walking to get it back
+ballast|its 12 out, coins?
+ballast|do i need more nickels today
+setup|whats the play for motors
+setup|42 or 20, which one slaps
+hours|whats the calmest part of the day
+wx|do i need a jacket saturday
+wx|gonna rain tmrw?
+safety|we legal?
+safety|is this thing dangerous
+info|gimme the specs
+info|how much weight we got in the nose rn
+drag|how draggy is it
+loads|will it shred
+wobble|does it wiggle after it leaves the rail
+parts|stl pls
+status|yo you done yet
+status|whats taking so long
+cancel|abort abort
+=time short|it hits the ground too fast time wise, we need more seconds
+=landing speed|how soft does it need to land
+=flutter|whats fin flutter
+=mach|does it go supersonic
+=arc motor|can we use a g motor
+none|my car broke down today
+none|what should i get my mom for her birthday
+none|did you see the game last night
+none|im so bored of homework
+none|can you do my physics homework
+hello|heyyy
+thanks|preciate it
+bye|alr im out
+praise|ur actually goated
+complaint|that was useless

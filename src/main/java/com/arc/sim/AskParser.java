@@ -51,6 +51,8 @@ final class AskParser {
         LaunchSite site;
         LocalDate date;
         PrintProfile print;
+        /** What a question about a flight is after, to answer that first: reach, window, drift, land, eggs, time, speed, rail. */
+        String focus;
         /** The weather right now. */
         boolean live, perfect;
         /** "That one", "the winner": the rocket the last search saved. */
@@ -106,6 +108,7 @@ final class AskParser {
             s.inherit(this);
             s.fanPct = fanPct;
             s.perfect = perfect;
+            s.focus = focus;
             s.savedOne = savedOne;
             return s;
         }
@@ -132,6 +135,12 @@ final class AskParser {
         /** Drops a "did you mean" that wasn't asked after all. */
         void unask() {
             offered = null;
+        }
+
+        /** Asks whether to run {@code kind} on what was run last; the next yes does. */
+        void offer(String kind) {
+            offered = kind;
+            offeredWith = new Slots();
         }
 
         void back(Memory m) {
@@ -248,6 +257,7 @@ final class AskParser {
                 case "drag" -> "Drag of " + on() + " (fast CFD)";
                 case "loads" -> "Structural loads on " + on() + " in " + wind();
                 case "wobble" -> "Dynamic stability of " + on() + " in " + wind();
+                case "standing" -> "Where it stands: " + on() + " on every late-March day on file, and the safety check";
                 case "air" -> "Fly " + on() + " at 35, 55 and 75 F in " + wind();
                 default -> kind;
             };
@@ -277,7 +287,7 @@ final class AskParser {
             java.util.Map.entry("weather", "\"weather-driven design\""), java.util.Map.entry("safety", "\"run the safety check\""), java.util.Map.entry("parts", "\"export the parts\""),
             java.util.Map.entry("tunnel", "\"run the wind tunnel\""), java.util.Map.entry("fins", "\"test all 20 fins\""), java.util.Map.entry("speeds", "\"speed test in the tunnel\""),
             java.util.Map.entry("sweep", "\"run the quick sweep\""), java.util.Map.entry("wx", "\"what's the weather saturday at MDRA\""), java.util.Map.entry("info", "\"what does it weigh\""),
-            java.util.Map.entry("points", "\"what does 820 ft and 41 seconds score\""), java.util.Map.entry("drag", "\"what's its drag\""), java.util.Map.entry("loads", "\"how strong is it\""),
+            java.util.Map.entry("standing", "\"where do we stand\""), java.util.Map.entry("points", "\"what does 820 ft and 41 seconds score\""), java.util.Map.entry("drag", "\"what's its drag\""), java.util.Map.entry("loads", "\"how strong is it\""),
             java.util.Map.entry("wobble", "\"how much does it wobble\""), java.util.Map.entry("air", "\"compare cold and warm air\""), java.util.Map.entry("tab", "\"open the CFD tab\""));
 
     static final class Plan {
@@ -289,6 +299,8 @@ final class AskParser {
         boolean help, quiet, talk, repeat, clear, cancel, status, verdict, why;
         /** Something in it wasn't a task, a question it has an answer to or small talk it knows: chat, if anything. */
         boolean chat;
+        /** Talk about the last answer: fix, explain, sure, recap, react. */
+        final LinkedHashSet<String> about = new LinkedHashSet<>();
         /** How sure the "did you mean" was; NaN = it didn't ask. */
         double offered = Double.NaN;
         /** Title of a tab to open. */
@@ -340,7 +352,9 @@ final class AskParser {
             boolean onlyValues = nothingElse(marked);
             AskModel.Guess g = model.guess(marked);
             // "What is MOD3C" and "how windy is it at MDRA" are small words around a value too, but the model knows them.
-            boolean question = g.share() >= 0.7 && (g.task().startsWith(AskModel.KNOWN) && s.windsMs.isEmpty() && s.motors.isEmpty() && s.rockets.size() < 2 || g.task().equals("wx") || g.task().equals("points") && !clause.matches("(?i).*\\b(?:target|goal|aim)\\b.*") || g.task().equals("info") || g.task().equals("again"));
+            boolean question = g.share() >= 0.7 && (g.task().startsWith(AskModel.KNOWN) && s.windsMs.isEmpty() && s.motors.isEmpty() && s.rockets.size() < 2 || g.task().equals("wx") || g.task().equals("points") && !clause.matches("(?i).*\\b(?:target|goal|aim)\\b.*") || g.task().equals("info") || g.task().equals("standing") || g.task().equals("again"))
+                    // "I got a 1480 on the SAT" isn't a Saturday.
+                    || g.task().equals(AskModel.NONE) && g.share() >= 0.85 && s.motors.isEmpty() && s.windsMs.isEmpty() && s.chutesIn.isEmpty() && s.rocket == null;
             if (s.any() && onlyValues && !question) {
                 // Only values: more of the same task, or the setting for the next one.
                 if (last == null && i + 1 < clauses.size()) {
@@ -368,7 +382,7 @@ final class AskParser {
                 if (kind.equals("yes") && g.sure() && offered != null) {
                     kind = offered;
                     s = memory.offeredWith;
-                    g = new AskModel.Guess(kind, 1, 1, 0);
+                    g = new AskModel.Guess(kind);
                     offered = null;
                 }
                 // Asked for a flight in so many values that the odd word around them doesn't matter.
@@ -412,6 +426,10 @@ final class AskParser {
                     plan.clear |= kind.equals("clear");
                     plan.cancel |= kind.equals("cancel");
                     plan.status |= kind.equals("status");
+                    continue;
+                }
+                case "fix", "explain", "sure", "recap", "react" -> {
+                    plan.about.add(kind);
                     continue;
                 }
                 case "tab" -> {
@@ -461,6 +479,7 @@ final class AskParser {
                     }
                 }
             }
+            if (kind.equals("fly")) s.focus = focus(clause);
             // Motors in a wind you give are a flight on each; without one, a setup search over the March days.
             boolean wind = !s.windsMs.isEmpty() || s.live || s.date != null;
             if (kind.equals("motors") && !s.motors.isEmpty() || kind.equals("setup") && s.motors.size() > 1 && wind) kind = wind ? "fly" : "setup";
@@ -513,6 +532,18 @@ final class AskParser {
         return plan;
     }
 
+    private static final String[][] FOCUS = {
+            {"eggs", "\\beggs?\\b.*\\b(?:make|surviv\\w*|break|crack|okay|ok|live|safe)\\b|\\b(?:surviv\\w*|break|crack)\\b.*\\beggs?\\b"},
+            {"window", "\\b(?:in|inside|hit|make) the (?:time )?window\\b"},
+            {"reach", "\\b(?:will|does|can|could|would|is|do)\\b.*\\b(?:reach|make|hit|get to|clear)\\b.*\\b(?:\\d{3}|target|it|height|altitude)\\b"},
+            {"drift", "\\bdrift\\w*\\b|\\bhow far (?!up)|\\bblow\\w* away\\b"}, {"land", "\\bland\\w*\\b|\\bhit the ground\\b|\\bcome down\\b|\\btouch ?down\\b"},
+            {"rail", "\\brail\\b"}, {"speed", "\\bhow fast\\b|\\btop speed\\b"}, {"time", "\\bhow long\\b|\\bin the air\\b|\\bflight time\\b|\\bhow many seconds\\b"}};
+
+    private static String focus(String clause) {
+        for (String[] f : FOCUS) if (Pattern.compile("(?i)" + f[1]).matcher(clause).find()) return f[0];
+        return null;
+    }
+
     private static String trim(double v) {
         double r = Math.round(v * 10) / 10.0;
         return r == Math.rint(r) ? String.valueOf((long) r) : String.valueOf(r);
@@ -559,7 +590,7 @@ final class AskParser {
             });
             out = each(out, x -> x.s.motors, (x, v) -> x.motors = new ArrayList<>(List.of(v)));
             out = each(out, x -> x.s.chutesIn, (x, v) -> x.chutesIn = new ArrayList<>(List.of(v)));
-            if (!t.kind.equals("hours") && !t.kind.equals("days") && !t.kind.equals("card") && !t.kind.equals("parts") && !t.kind.equals("info") && !t.kind.equals("drag") && !t.kind.equals("wx")) out = each(out, x -> x.s.windsMs, (x, v) -> x.windsMs = new ArrayList<>(List.of(v)));
+            if (!t.kind.equals("hours") && !t.kind.equals("days") && !t.kind.equals("standing") && !t.kind.equals("card") && !t.kind.equals("parts") && !t.kind.equals("info") && !t.kind.equals("drag") && !t.kind.equals("wx")) out = each(out, x -> x.s.windsMs, (x, v) -> x.windsMs = new ArrayList<>(List.of(v)));
         } else if (!t.kind.equals("fins")) {
             out = each(out, x -> x.s.sections, (x, v) -> x.sections = new ArrayList<>(List.of(v)));
             out = each(out, x -> x.s.finMm, (x, v) -> x.finMm = new ArrayList<>(List.of(v)));
@@ -629,6 +660,7 @@ final class AskParser {
             WALLS = p("(?:\\bwith )?\\b(\\d) (?:walls?|perimeters?|loops?)\\b"), INFILL = p("(?:\\bwith )?\\b(\\d{1,3}) ?(?:%|percent) (?:infill|fill)\\b");
     /** Winds people say without a number, in mph. */
     private static final Object[][] WINDY = {
+            {p("\\b(?:on|in) an? (?:windy|gusty) (?:day|one)\\b"), 15.0},
             {p("\\b(?:super|really|rlly|very|hella|crazy|insanely|mad|stupid|so) (?:windy|gusty)\\b|\\b(?:windy|gusty) (?:af|asf|as hell|as heck)\\b|\\b(?:howling|strong|heavy|high) winds?\\b"), 18.0},
             {p("\\b(?:kind of|sort of|a (?:bit|little)|slightly|somewhat|moderately) (?:windy|gusty|breezy)\\b|\\bmoderate winds?\\b|\\b(?:some|medium) winds?\\b"), 10.0},
             {p("\\b(?:light|little|gentle|slight|low) (?:winds?|breeze)\\b|\\b(?:a )?(?:breeze|breezy)\\b|\\bbarely any wind\\b"), 5.0},
