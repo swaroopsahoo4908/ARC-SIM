@@ -61,6 +61,7 @@ public final class AskPanel extends JPanel {
             "Test a 40 mm NACA 0012 fin in the wind tunnel",
             "What can you do?"};
 
+    /** Shown when asked "what can you do?". */
     private static final String HELP = """
             Say what you want, the way you'd say it to a teammate. One thing or several: "find the best setup, then make the wind card".
 
@@ -259,8 +260,6 @@ public final class AskPanel extends JPanel {
         out.setLineWrap(true);
         out.setWrapStyleWord(true);
         out.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
-        out.setText(HELP);
-        out.setCaretPosition(0);
         add(new JScrollPane(out), BorderLayout.CENTER);
 
         browse.addActionListener(e -> Dialogs.chooseInto(this, orkField,
@@ -332,8 +331,7 @@ public final class AskPanel extends JPanel {
         last = null;
         ran.clear();
         prompt.setText("");
-        out.setText(HELP);
-        out.setCaretPosition(0);
+        out.setText("");
     }
 
     private void start() {
@@ -349,7 +347,6 @@ public final class AskPanel extends JPanel {
         }
         List<AskParser.Task> tasks = plan.tasks;
         boolean open = now != null, onlyChat = plan.chat && tasks.isEmpty() && plan.said.isEmpty();
-        if (out.getText().equals(HELP)) out.setText("");
         prompt.selectAll();
         if (plan.quiet && voice != null && talk.isSelected()) talk.doClick();
         if (plan.talk && voice != null && !talk.isSelected()) talk.doClick();

@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed (Skye)
+- The *Ask* chat starts empty. The list of what she can do shows when you ask `what can you do?`.
 - Drier: about 120 more lines, remarks after every kind of job and not only flights, and new ones in "are we cooked", "how do we fix it" and "wdym". Lines start at a random one each launch. Still no jokes when something is unsafe, broke, or someone is upset. All in `ask/replies.txt`.
 
 ### Added (Ask: actual conversation)
