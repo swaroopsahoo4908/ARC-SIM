@@ -167,6 +167,48 @@ class AskTest {
                 "why none", "quip great", "quip high", "quip low", "quip windy"}) assertFalse(AskText.reply(n).isEmpty(), n);
     }
 
+    /** Against a stand-in Voicebox: what Arc-Sim loaded goes when idle, what was there before stays. */
+    @Test
+    void givesVoiceboxItsMemoryBack() throws Exception {
+        java.util.Set<String> loaded = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        loaded.add("kokoro");
+        com.sun.net.httpserver.HttpServer box = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        box.createContext("/", ex -> {
+            String path = ex.getRequestURI().getPath(), out = "{}";
+            ex.getRequestBody().readAllBytes();
+            if (path.equals("/models/status")) {
+                StringBuilder b = new StringBuilder();
+                for (String m : List.of("kokoro", "luxtts", "qwen3-4b")) b.append(b.length() == 0 ? "" : ",").append("{\"model_name\":\"").append(m).append("\",\"downloaded\":true,\"loaded\":").append(loaded.contains(m)).append("}");
+                out = "{\"models\":[" + b + "]}";
+            } else if (path.endsWith("/unload")) loaded.remove(path.split("/")[2]);
+            else if (path.equals("/llm/generate")) {
+                loaded.add("qwen3-4b");
+                out = "{\"text\":\"Bold.\"}";
+            }
+            byte[] b = out.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        box.start();
+        String was = AppConfig.get().getField(Voicebox.URL_SETTING, null);
+        long chat = VoiceboxMemory.chatIdleMs;
+        try {
+            AppConfig.get().setField(Voicebox.URL_SETTING, "http://127.0.0.1:" + box.getAddress().getPort());
+            VoiceboxMemory.chatIdleMs = 0;
+            assertEquals("Bold.", Voicebox.chat("4B", "s", List.of(), "hi"));
+            assertTrue(loaded.contains("qwen3-4b"));
+            VoiceboxMemory.with("kokoro", 0, () -> "spoken");
+            Thread.sleep(20);
+            VoiceboxMemory.release(false);
+            assertEquals(java.util.Set.of("kokoro"), loaded, "the chat model goes, the one that was there stays");
+        } finally {
+            VoiceboxMemory.chatIdleMs = chat;
+            AppConfig.get().setField(Voicebox.URL_SETTING, was);
+            box.stop(0);
+        }
+    }
+
     @Test
     void usualWeatherNeedsNoInternet() {
         Forecast.Hour h = Forecast.at(LaunchSite.MDRA_HIGGS_FARM, java.time.LocalDateTime.now().plusDays(200).withHour(14));

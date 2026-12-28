@@ -65,7 +65,7 @@ final class Banter {
         if (now - asked > 60_000) {
             String m = "";
             try {
-                Set<String> have = Voicebox.models();
+                Set<String> have = Voicebox.models("downloaded");
                 for (String s : MODELS) if (m.isEmpty() && have.contains("qwen3-" + s.toLowerCase(Locale.ROOT))) m = s;
             } catch (IOException ignored) {
                 // Voicebox isn't open: the written lines do
@@ -79,11 +79,12 @@ final class Banter {
     /**
      * @param history earlier turns, {said to her, said by her}, oldest first
      * @param state   what is running and the last result, for her to know about
-     * @return what she says, or null when there is no model or the reply can't be trusted
+     * @return what she says, or null when there is no model, memory is short or the reply can't be trusted
      */
     String reply(String prompt, List<String[]> history, String state) throws InterruptedException {
         String m = model();
-        if (m.isEmpty()) return null;
+        // Loading gigabytes into a full Mac slows down everything on it, the simulation first.
+        if (m.isEmpty() || VoiceboxMemory.tight()) return null;
         List<List<String>> turns = new ArrayList<>(STYLE);
         for (String[] h : history.subList(Math.max(0, history.size() - 3), history.size())) turns.add(List.of(cut(h[0], 300), cut(h[1], 300)));
         String all = prompt + " " + state + " " + String.join(" ", history.stream().map(h -> h[0] + " " + h[1]).toList());

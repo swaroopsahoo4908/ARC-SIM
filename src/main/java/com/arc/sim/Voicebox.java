@@ -58,23 +58,33 @@ final class Voicebox {
         }
     }
 
-    /** Names of the models Voicebox has on disk. */
-    static java.util.Set<String> models() throws IOException, InterruptedException {
+    /** Names of Voicebox's models with {@code state} set: "downloaded" (on disk) or "loaded" (in memory). */
+    static java.util.Set<String> models(String state) throws IOException, InterruptedException {
         HttpResponse<byte[]> r = send(HttpRequest.newBuilder(at("/models/status")).timeout(Duration.ofSeconds(15)).GET().build());
         java.util.Set<String> out = new java.util.HashSet<>();
         if (r.statusCode() != 200) return out;
         for (Object o : Json.arr(Json.obj(Json.parse(new String(r.body(), StandardCharsets.UTF_8))).get("models"))) {
             Map<String, Object> m = Json.obj(o);
-            if (Json.bool(m, "downloaded", false)) out.add(Json.str(m, "model_name", ""));
+            if (Json.bool(m, state, false)) out.add(Json.str(m, "model_name", ""));
         }
         return out;
+    }
+
+    /** Takes a model out of memory; it stays on disk. */
+    static void unload(String model) throws IOException, InterruptedException {
+        send(HttpRequest.newBuilder(at("/models/" + model + "/unload")).timeout(Duration.ofSeconds(10)).POST(HttpRequest.BodyPublishers.noBody()).build());
+    }
+
+    /** The name Voicebox lists an engine's model under. */
+    private static String modelOf(String engine) {
+        return engine.equals("qwen_voice_design") ? "qwen-voice-design-1.7B" : engine;
     }
 
     /** One reply from the language model; {@code turns} are {them, her} pairs said before (eight at most). */
     static String chat(String size, String system, List<List<String>> turns, String prompt) throws IOException, InterruptedException {
         String body = Json.write(Json.map("prompt", prompt, "system", system, "model_size", size, "max_tokens", 70, "temperature", 0.6, "examples", turns));
-        HttpResponse<byte[]> r = send(HttpRequest.newBuilder(at("/llm/generate")).timeout(Duration.ofSeconds(60)).header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body)).build());
+        HttpResponse<byte[]> r = VoiceboxMemory.with("qwen3-" + size.toLowerCase(Locale.ROOT), VoiceboxMemory.chatIdleMs, () -> send(HttpRequest.newBuilder(at("/llm/generate")).timeout(Duration.ofSeconds(60)).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build()));
         if (r.statusCode() != 200) throw new IOException("Voicebox's language model answered with an error (" + r.statusCode() + ").");
         return Json.str(Json.obj(Json.parse(new String(r.body(), StandardCharsets.UTF_8))), "text", "");
     }
@@ -128,8 +138,8 @@ final class Voicebox {
 
     private static byte[] once(VoiceName voice, String text, String format) throws IOException, InterruptedException {
         String body = Json.write(Json.map("model", voice.own ? "tts-1" : voice.engine, "voice", voice.id, "input", text, "response_format", format));
-        HttpResponse<byte[]> r = send(HttpRequest.newBuilder(at("/v1/audio/speech")).timeout(Duration.ofSeconds(180)).header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body)).build());
+        HttpResponse<byte[]> r = VoiceboxMemory.with(modelOf(voice.engine), VoiceboxMemory.voiceIdleMs, () -> send(HttpRequest.newBuilder(at("/v1/audio/speech")).timeout(Duration.ofSeconds(180)).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build()));
         if (r.statusCode() == 200 && r.body().length > 100) return r.body();
         String why = new String(r.body(), StandardCharsets.UTF_8);
         try {

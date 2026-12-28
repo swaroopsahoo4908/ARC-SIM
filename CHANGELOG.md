@@ -8,6 +8,7 @@
 - A flight for a day also gives the nickels for the target height. Several flights end with the one closest to the target.
 - Spoken answers through the Voicebox app on the same computer: *Talk*, a voice picker and *Stop talking*, in the window and on the host's own page. It starts on your own fast cloned voice (Skye Fast). `Voice`, `Voicebox`.
 - Skye has a character now, dry and opinionated, and chats through Qwen3 in Voicebox when it is downloaded. Numbers, motor facts and claims of having done something are filtered out of chat. `Banter`.
+- Arc-Sim unloads the Voicebox models it caused to load once they sit unused, and doesn't load the chat model while macOS reports memory pressure. `VoiceboxMemory`.
 - She talks while a job runs: quick lookups run beside it, longer tasks queue, and "how long left", "cancel that", "is that good" and "why" work any time.
 - *Clear chat* button, and `clear the chat`.
 - `Forecast`: hourly forecast for any site up to 15 days out, and the usual weather for the month (in the jar) past that or offline.
