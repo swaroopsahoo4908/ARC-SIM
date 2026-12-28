@@ -81,8 +81,31 @@ final class Voicebox {
         return own;
     }
 
+    /** The voice with this id, else your own fast voice (Skye), else Kokoro's Heart, else the first one; null when there are none. */
+    static VoiceName pick(List<VoiceName> all, String id) {
+        return all.stream().filter(v -> v.id.equals(id)).findFirst()
+                .orElse(all.stream().filter(v -> v.own && !v.slow).findFirst()
+                        .orElse(all.stream().filter(v -> v.id.equals(DEFAULT_VOICE)).findFirst().orElse(all.isEmpty() ? null : all.get(0))));
+    }
+
     /** @param format wav or mp3 */
     static byte[] speech(VoiceName voice, String text, String format) throws IOException, InterruptedException {
+        try {
+            return once(voice, text, format);
+        } catch (Busy e) {
+            // The GPU drops work when something else on the computer resets it; the next try goes through.
+            Thread.sleep(500);
+            return once(voice, text, format);
+        }
+    }
+
+    private static final class Busy extends IOException {
+        Busy(String m) {
+            super(m);
+        }
+    }
+
+    private static byte[] once(VoiceName voice, String text, String format) throws IOException, InterruptedException {
         String body = Json.write(Json.map("model", voice.own ? "tts-1" : voice.engine, "voice", voice.id, "input", text, "response_format", format));
         HttpResponse<byte[]> r = send(HttpRequest.newBuilder(at("/v1/audio/speech")).timeout(Duration.ofSeconds(180)).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build());
@@ -94,6 +117,7 @@ final class Voicebox {
         } catch (RuntimeException ignored) {
             // not JSON: shown as it came
         }
-        throw new IOException("Voicebox: " + (why.length() > 200 ? why.substring(0, 200) : why));
+        why = "Voicebox: " + (why.length() > 200 ? why.substring(0, 200) : why);
+        throw r.statusCode() >= 500 ? new Busy(why) : new IOException(why);
     }
 }

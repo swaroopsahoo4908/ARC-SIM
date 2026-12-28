@@ -141,6 +141,12 @@ class AskTest {
                 + "{\"id\":\"kokoro:af_heart\",\"name\":\"Heart\",\"engine\":\"kokoro\",\"source\":\"engine\",\"language\":\"en\"},{\"id\":\"kokoro:jf_x\",\"name\":\"X\",\"engine\":\"kokoro\",\"source\":\"engine\",\"language\":\"ja\"}]}");
         assertEquals(List.of("abc", "kokoro:af_heart"), v.stream().map(Voicebox.VoiceName::id).toList());
         assertTrue(v.get(0).slow() && v.get(0).own() && !v.get(1).slow());
+        assertEquals("kokoro:af_heart", Voicebox.pick(v, "").id(), "a slow voice only when it is picked");
+        assertEquals("abc", Voicebox.pick(v, "abc").id());
+        List<Voicebox.VoiceName> more = new ArrayList<>(v);
+        more.add(new Voicebox.VoiceName("fast", "Skye Fast", "luxtts", true, false));
+        assertEquals("fast", Voicebox.pick(more, "").id(), "your own fast voice comes first");
+        assertNull(Voicebox.pick(List.of(), ""));
     }
 
     @Test

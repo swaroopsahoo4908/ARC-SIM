@@ -79,7 +79,7 @@ final class AskRunner {
             try {
                 Answer answer = one(t, (done, total, eta) -> progress.onProgress(1000L * k + (total <= 0 ? 0 : Math.min(999, 1000 * done / total)), 1000L * n, Double.NaN));
                 if (answer == null || Thread.currentThread().isInterrupted()) {
-                    say.say(head + "Stopped.", "Stopped.");
+                    say.say(head + "Stopped.", "Okay, I stopped it there.");
                     return;
                 }
                 say.say(head + answer.text.strip(), answer.spoken);

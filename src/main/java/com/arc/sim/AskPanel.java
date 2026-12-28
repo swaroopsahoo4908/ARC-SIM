@@ -234,9 +234,7 @@ public final class AskPanel extends JPanel {
                 filling = true;
                 voices.removeAllItems();
                 found.forEach(voices::addItem);
-                String want = AppConfig.get().getField("voice.id", Voicebox.DEFAULT_VOICE);
-                Voicebox.VoiceName v = found.stream().filter(x -> x.id().equals(want)).findFirst()
-                        .orElse(found.stream().filter(x -> x.id().equals(Voicebox.DEFAULT_VOICE)).findFirst().orElse(found.isEmpty() ? null : found.get(0)));
+                Voicebox.VoiceName v = Voicebox.pick(found, AppConfig.get().getField("voice.id", ""));
                 voices.setSelectedItem(v);
                 filling = false;
                 voice.use(v);

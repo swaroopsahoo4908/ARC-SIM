@@ -6,7 +6,7 @@
 - *Ask* reads slang and shorthand, places, dates and print profiles: `gimme a MDRA higgs farm on 01/03 with the F15-4 on the Mod3C 18" chute and std PLA profile`. It keeps the conversation going ("what about the 20", "same but in petg", "ok fly it then"), and when unsure asks "did you mean" and takes yes for an answer. It is still a small model on this computer. `AskText`, `ask/slang.txt`.
 - 76 written answers to rocket, ARC and app questions (`ask/knowledge.txt`), and new tasks: the weather for a place and day, what the rocket weighs, its drag, structural loads, wobble, cold against warm air, scoring a flight, opening a tab.
 - A flight for a day also gives the nickels for the target height. Several flights end with the one closest to the target.
-- Spoken answers through the Voicebox app on the same computer: *Talk*, a voice picker and *Stop talking*, in the window and on the host's own page. `Voice`, `Voicebox`.
+- Spoken answers through the Voicebox app on the same computer: *Talk*, a voice picker and *Stop talking*, in the window and on the host's own page. It starts on your own fast cloned voice (Skye Fast). `Voice`, `Voicebox`.
 - `Forecast`: hourly forecast for any site up to 15 days out, and the usual weather for the month (in the jar) past that or offline.
 - *MDRA Higgs Farm*, MDRA's winter field, is a launch site, third in the list.
 
