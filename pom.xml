@@ -33,6 +33,13 @@
       <version>5.2.5</version>
     </dependency>
 
+    <!-- the Dock icon (MacDock) -->
+    <dependency>
+      <groupId>net.java.dev.jna</groupId>
+      <artifactId>jna</artifactId>
+      <version>5.19.1</version>
+    </dependency>
+
     <!-- tests -->
     <dependency>
       <groupId>org.junit.jupiter</groupId>
@@ -82,8 +89,27 @@
               <transformers>
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
                   <mainClass>com.arc.sim.ArcSimGui</mainClass>
+                  <manifestEntries>
+                    <Enable-Native-Access>ALL-UNNAMED</Enable-Native-Access>
+                  </manifestEntries>
                 </transformer>
               </transformers>
+              <filters>
+                <!-- JNA is used on the Mac only: its libraries for other systems stay out. -->
+                <filter>
+                  <artifact>net.java.dev.jna:jna</artifact>
+                  <excludes>
+                    <exclude>com/sun/jna/aix*/**</exclude>
+                    <exclude>com/sun/jna/android*/**</exclude>
+                    <exclude>com/sun/jna/dragonfly*/**</exclude>
+                    <exclude>com/sun/jna/freebsd*/**</exclude>
+                    <exclude>com/sun/jna/linux*/**</exclude>
+                    <exclude>com/sun/jna/openbsd*/**</exclude>
+                    <exclude>com/sun/jna/sunos*/**</exclude>
+                    <exclude>com/sun/jna/win32*/**</exclude>
+                  </excludes>
+                </filter>
+              </filters>
             </configuration>
           </execution>
         </executions>

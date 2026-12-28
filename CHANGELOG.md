@@ -13,7 +13,7 @@
 - Menu bar icon: *Open Arc-Sim* / *Hide Arc-Sim* and *Ask Skye* at the top. With the Dock icon hidden, closing the window keeps Arc-Sim in the menu bar even when it isn't hosting.
 
 ### Fixed
-- *Hide the Dock icon* did nothing when Arc-Sim was opened through ArcSim.app: the bundle itself asked macOS for one.
+- *Hide the Dock icon* did nothing. Java's switch for it (`apple.awt.UIElement`) needs a private Apple class that current systems don't have, and without it Java always gives itself a Dock icon. Arc-Sim now asks macOS directly (`MacDock`, with JNA), and the checkbox works without a restart.
 
 ### Added (Ask: conversation and voice)
 - *Ask* reads slang and shorthand, places, dates and print profiles: `gimme a MDRA higgs farm on 01/03 with the F15-4 on the Mod3C 18" chute and std PLA profile`. It keeps the conversation going ("what about the 20", "same but in petg", "ok fly it then"), and when unsure asks "did you mean" and takes yes for an answer. It is still a small model on this computer. `AskText`, `ask/slang.txt`.

@@ -22,6 +22,7 @@ import java.util.function.BooleanSupplier;
 public final class HostingPanel extends JPanel {
 
     private final BooleanSupplier askPassword;
+    private final Runnable dockIcon;
     private final JLabel status = new JLabel(" ");
     private final JTextField linkField = new JTextField(36);
     private final JButton startStop = new JButton("Start Hosting");
@@ -41,7 +42,7 @@ public final class HostingPanel extends JPanel {
     private final JLabel memoryNote = new JLabel();
     private final JCheckBox autoStart = new JCheckBox("Start hosting when Arc-Sim opens");
     private final JCheckBox keepInMenuBar = new JCheckBox("Keep running in the menu bar when the window closes");
-    private final JCheckBox menuBarOnly = new JCheckBox("Hide the Dock icon (menu bar only, from the next launch)");
+    private final JCheckBox menuBarOnly = new JCheckBox("Hide the Dock icon (menu bar only)");
     private final JCheckBox keepAwake = new JCheckBox("Keep the Mac awake while hosting");
     private final JCheckBox converge = new JCheckBox("Web runs stop when converged");
     private final JCheckBox atLogin = new JCheckBox("Open Arc-Sim in the background at login");
@@ -55,9 +56,11 @@ public final class HostingPanel extends JPanel {
     private final JLabel jobsTitle = new JLabel();
     private boolean updating;
 
-    public HostingPanel(BooleanSupplier askPassword) {
+    /** @param dockIcon called when the Dock icon setting changes */
+    public HostingPanel(BooleanSupplier askPassword, Runnable dockIcon) {
         super(new BorderLayout(0, 8));
         this.askPassword = askPassword;
+        this.dockIcon = dockIcon;
         setBorder(new EmptyBorder(8, 8, 8, 8));
 
         double maxGb = Math.max(1, Runtime.getRuntime().maxMemory() / 1024.0 / 1024 / 1024);
@@ -287,6 +290,8 @@ public final class HostingPanel extends JPanel {
         bind(autoStart, Hosting.AUTO_START, false);
         bind(keepInMenuBar, Hosting.KEEP_IN_MENU_BAR, true);
         bind(menuBarOnly, Hosting.MENU_BAR_ONLY, false);
+        menuBarOnly.setEnabled(CpuLimit.os() == CpuLimit.Os.MAC);
+        menuBarOnly.addActionListener(e -> dockIcon.run());
         bind(keepAwake, Hosting.KEEP_AWAKE, true);
         atLogin.setSelected(Hosting.opensAtLogin());
         atLogin.setEnabled(CpuLimit.os() == CpuLimit.Os.MAC);

@@ -110,7 +110,7 @@ public class ArcSimGui extends JFrame {
         tabs.addTab("Structural Loads", new com.arc.sim.loads.AirframePanel(panelHost, com.arc.sim.loads.AirframePanel.Mode.LOADS));
         tabs.addTab("Dynamic Stability", new com.arc.sim.loads.AirframePanel(panelHost, com.arc.sim.loads.AirframePanel.Mode.STABILITY));
         tabs.addTab("Atmosphere", new com.arc.sim.atmo.AtmospherePanel(panelHost));
-        hostingPanel = new HostingPanel(this::showPasswordDialog);
+        hostingPanel = new HostingPanel(this::showPasswordDialog, this::applyDockIcon);
         tabs.addTab("Hosting", hostingPanel);
         mainTabs = tabs;
         tray = HostingTray.install(loadAppIcon(), () -> isVisible() && (getExtendedState() & JFrame.ICONIFIED) == 0, this::showWindow, this::hideWindow, () -> {
@@ -2246,9 +2246,16 @@ public class ArcSimGui extends JFrame {
         if (tray != null) tray.refresh();
     }
 
-    /** Whether this run has no Dock icon (the launcher reads the setting, so a change counts from the next launch). */
+    /** Whether Arc-Sim is meant to live in the menu bar, without a Dock icon. */
     private static boolean menuBarOnly() {
-        return CpuLimit.os() == CpuLimit.Os.MAC && Boolean.getBoolean("apple.awt.UIElement");
+        return CpuLimit.os() == CpuLimit.Os.MAC && Hosting.bool(Hosting.MENU_BAR_ONLY, false);
+    }
+
+    /** Shows or hides the Dock icon to match the setting. */
+    private void applyDockIcon() {
+        MacDock.show(tray == null || !menuBarOnly(), t -> SwingUtilities.invokeLater(() -> appendLog(t)), () -> {
+            if (isVisible()) showWindow();
+        });
     }
 
     void showHostingTab() {
@@ -2505,7 +2512,9 @@ public class ArcSimGui extends JFrame {
             SwingUtilities.invokeLater(() -> {
                 installTheme();
                 showPreferencesDialog(null, true);
-                new ArcSimGui().setVisible(true);
+                ArcSimGui gui = new ArcSimGui();
+                gui.setVisible(true);
+                gui.applyDockIcon();
             });
         } else {
             SwingUtilities.invokeLater(() -> {
@@ -2513,6 +2522,7 @@ public class ArcSimGui extends JFrame {
                 ArcSimGui gui = new ArcSimGui();
                 // At login: menu bar only, no window (unless there is no menu bar icon to get it back with).
                 if (!background || gui.tray == null) gui.setVisible(true);
+                gui.applyDockIcon();
                 gui.maybeStartHosting();
             });
         }

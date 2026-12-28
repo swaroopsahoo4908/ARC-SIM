@@ -22,7 +22,7 @@
     <string>ARCS</string>
     <key>LSMinimumSystemVersion</key>
     <string>10.14</string>
-    <!-- No Dock icon from macOS itself; Java adds one unless "Hide the Dock icon" is on (see MacOS/ArcSim). -->
+    <!-- No Dock icon from macOS itself; Java adds one, and MacDock takes it away when "Hide the Dock icon" is on. -->
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
