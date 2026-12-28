@@ -42,6 +42,8 @@ final class AskRunner {
     private record Flown(String what, double ft, double timeS, double score) {
     }
 
+    /** Where a result leaves what it means, for "what does that tell us". */
+    Findings findings = Findings.loose();
     private final File picked;
     private final boolean longRuns;
     private final Say say;
@@ -150,6 +152,7 @@ final class AskRunner {
                 if (r == null) return null;
                 if (r.saved == null) throw new IllegalStateException("No setup worked. " + String.join(" ", r.notes));
                 saved = r.saved;
+                findings.add(() -> Interpret.setup(base, r));
                 SetupSearch.Setup b = r.best.get(0);
                 return answer(r.text(), String.format(Locale.ROOT, "The best one is the %s. It has a median of %.0f feet and %.0f seconds, it's inside the window on %.0f percent of days, and the average score is %.0f.",
                         b.label(), b.check.apogeeP50M / ArcScore.FT, b.check.timeP50S, 100 * b.check.inWindow, b.check.scoreMean));
@@ -158,6 +161,7 @@ final class AskRunner {
                 SimRunner r = changed(base, s);
                 List<SetupSearch.Hour> h = SetupSearch.hours(r, goal, 60, p);
                 if (h == null) return null;
+                findings.add(() -> Interpret.hours(base.getName(), h));
                 SetupSearch.Hour best = h.stream().min(java.util.Comparator.comparingDouble(x -> x.bestScore)).orElseThrow();
                 return answer(String.format(Locale.ROOT, "Best at %s: score %.0f with %.0f g in the nose.%n", LateMarch.clock(best.hour), best.bestScore, best.bestNoseG)
                                 + SetupSearch.text(h, base.getName() + " on the " + r.motorLabel(), 1000 * RocketComponents.noseBallast(r.getDocument().getRocket()).getComponentMass()),
@@ -207,6 +211,7 @@ final class AskRunner {
                 double v = r.runDetailed(LateMarch.typical(hour).env(), 1).maxSpeed;
                 var x = new com.arc.sim.cfd.CfdStudy(altered(base, s)).fast(150e-6, false, null).analyse(v, com.arc.sim.cfd.Atmosphere.at(120));
                 double fins = x.cdFinFriction + x.cdFinPressure;
+                findings.add(() -> Interpret.cfd(base, x, Double.NaN, Double.NaN));
                 return answer(String.format(Locale.ROOT, "Cd %.3f at %.0f m/s, its top speed (Mach %.2f, 150 um surface). Body friction %.3f, base %.3f, fins %.3f, lugs and buttons %.3f.%nCentre of pressure %.0f mm from the tip. The CFD tab has the rest.",
                         x.cd, v, x.mach, x.cdBodyFriction, x.cdBase, fins, x.cdAppendages, x.xcp * 1000),
                         String.format(Locale.ROOT, "The drag coefficient is %.2f at top speed. The biggest piece is %s.", x.cd,
@@ -216,6 +221,7 @@ final class AskRunner {
                 SimRunner r = changed(base, s);
                 Air a = air(s, hour, r);
                 var x = com.arc.sim.loads.AirframeAnalysis.run(r, a.env, new com.arc.sim.loads.AirframeAnalysis.Options());
+                findings.add(() -> t.kind.equals("wobble") ? Interpret.stability(base, x) : Interpret.loads(base, x));
                 if (t.kind.equals("wobble")) {
                     return answer(a.said + com.arc.sim.loads.AirframePanel.stabilityText(x, base.getName()), String.format(Locale.ROOT,
                             "The damping ratio is %.2f off the rail, so a wobble %s. It swings about %.1f times a second.", x.zetaRail,
@@ -261,6 +267,7 @@ final class AskRunner {
                 for (MotorCompare.Row m : rows) {
                     if (m.ok && shown.size() < 12 && shown.add(m.label)) b.append(String.format(Locale.ROOT, "%-32s %4.0f s %5.0f ft %5.1f s %7.0f %4.0f m/s%n", m.label, m.delayUsed, m.apogeeM / ArcScore.FT, m.timeS, m.score, m.railSpeed));
                 }
+                findings.add(() -> Interpret.motors(base, rows, goal));
                 MotorCompare.Row top = rows.stream().filter(x -> x.ok).min(java.util.Comparator.comparingDouble(x -> x.score)).orElse(null);
                 return answer(b.append(String.format(Locale.ROOT, "The best %d of %d, one flight each with the ballast as it is. \"Find the best setup\" with motors named tunes the weight too.", shown.size(), rows.size())).toString(),
                         top == null ? "None of the motors that fit gave a good flight." : String.format(Locale.ROOT, "As it's weighted now, the closest is the %s: %.0f feet and %.0f seconds.", top.label, top.apogeeM / ArcScore.FT, top.timeS));
@@ -295,6 +302,7 @@ final class AskRunner {
                         100 * a.env.turbulenceIntensity, a.env.windDirectionDeg, a.env.temperatureC, a.env.pressureMbar, selection(r), bd, folder(base, OutputNaming.OPENROCKET_SOLVES_FOLDER), p);
                 if (d == null) return null;
                 saved = d.savedOrkFile;
+                findings.add(() -> Interpret.solver(base, d, goal));
                 return answer(a.said + solved(d), a.spoken + solvedSpoken(d));
             }
             case "weather" -> {
@@ -307,6 +315,7 @@ final class AskRunner {
                         selection(r), bounds(s, hour), 300, folder(base, OutputNaming.WEATHER_DESIGN_FOLDER), p, LeaderboardListener.NONE, LeaderboardListener.NONE);
                 if (d == null || d.mainSolve == null) return null;
                 saved = d.mainSolve.savedOrkFile;
+                findings.add(() -> Interpret.weather(base, d, goal));
                 StringBuilder b = new StringBuilder(a.said).append(solved(d.mainSolve)).append('\n');
                 for (WeatherDrivenDesign.MarginFin f : d.marginFins) b.append(String.format(Locale.ROOT, "Spare fins for %.0f mph: %.1f mm high.%n", f.windSpeedMs / MPH, f.finHeightM * 1000));
                 return answer(b.append("Everything is in ").append(where(d.runDir)).append('.').toString(), a.spoken + solvedSpoken(d.mainSolve) + " There are " + d.marginFins.size() + " spare fin sets too.");
@@ -315,7 +324,10 @@ final class AskRunner {
                 if (!longRuns) throw new IllegalStateException("The Full Factorial Sweep runs in the Arc-Sim app, not in the browser.");
                 File ork = altered(base, s);
                 File out = FullFactorialSweep.run(ork, quickGrid(goal), folder(base, OutputNaming.FULL_FACTORIAL_FOLDER), false, p, LeaderboardListener.NONE);
-                return out == null ? null : answer("Wrote " + where(out) + ". Open it in the Data Viewer.", "The sweep is done. Open it in the Data Viewer.");
+                if (out == null) return null;
+                Finding f = Interpret.sweep(base, FullFactorialSweep.summaryOf(out));
+                findings.put(f);
+                return new Answer("Wrote " + where(out) + ". Open it in the Data Viewer.\n" + f.text(), "The sweep is done. " + f.spoken(), "");
             }
             default -> throw new IllegalStateException("I don't know how to run \"" + t.kind + "\".");
         }
@@ -328,6 +340,7 @@ final class AskRunner {
             WindTunnel.Campaign c = WindTunnel.campaign(1, p);
             if (c == null) return null;
             WindTunnel.Row top = c.rows.get(0);
+            findings.add(() -> Interpret.campaign(c));
             return answer(c.text() + "\n" + write("SIM_all_fins.csv", WindTunnel.csv(c)), String.format(Locale.ROOT, "Out of %d simulated fins, the strongest is the %s at %.0f millimeters, with a control authority of %.1f per radian.",
                     c.rows.size(), top.section.label, top.heightMm, top.cnd));
         }
@@ -343,6 +356,7 @@ final class AskRunner {
             sweeps.add(x);
             p.onProgress(i + 1, n, 0);
         }
+        findings.add(() -> Interpret.tunnel(sweeps));
         StringBuilder b = new StringBuilder();
         for (WindTunnel.Sweep x : sweeps) b.append(x.text()).append('\n');
         if (!speeds) b.append(write("SIM_" + sweeps.get(0).id() + "-P1_s.csv", WindTunnel.csv(sweeps.get(0))));

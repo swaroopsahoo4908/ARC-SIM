@@ -85,6 +85,11 @@ public class ArcSimGui extends JFrame {
             public void log(String text) {
                 appendLog(tagLines(text));
             }
+
+            @Override
+            public Findings findings() {
+                return Findings.HOST;
+            }
         };
         tabs.insertTab("Ask", null, new AskPanel(panelHost, true, this::openTab, new Voice.Speakers()), null, 0);
         tabs.setSelectedIndex(0);
@@ -381,6 +386,7 @@ public class ArcSimGui extends JFrame {
                 if (out != null) {
                     openFileLocation(out);
                     lastOutputFile[0] = out;
+                    Findings.HOST.add(() -> Interpret.sweep(runOrk, FullFactorialSweep.summaryOf(out)));
                     Long safeResume = readSafeResumeIndex(out);
                     SwingUtilities.invokeLater(() -> {
                         reportButton.setEnabled(true);
@@ -658,6 +664,7 @@ public class ArcSimGui extends JFrame {
                     (Double) pressureMbar.getValue(),
                     runSel, bounds, outDir, listener, leaderboardPanel::update
                 );
+                Findings.HOST.add(() -> Interpret.solver(runOrk, solved, ArcScore.Targets.of((Double) targetApogee.getValue(), (Double) targetTimeMin.getValue(), (Double) targetTimeMax.getValue())));
                 DesignSolver.exportParts(solved, runRunner, useCad);
             });
         });
@@ -1175,6 +1182,7 @@ public class ArcSimGui extends JFrame {
                     if (result != null && result.runDir != null) openDirectory(result.runDir);
                     if (result != null) {
                         lastResult[0] = result;
+                        Findings.HOST.add(() -> Interpret.weather(runOrk, result, ArcScore.Targets.of((Double) targetApogee.getValue(), (Double) targetTimeMin.getValue(), (Double) targetTimeMax.getValue())));
                         lastWeather[0] = effective;
                         lastTargets[0] = (Double) targetApogee.getValue();
                         lastTargets[1] = (Double) targetTimeMin.getValue();

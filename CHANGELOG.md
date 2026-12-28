@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added (Skye reads your results)
+- Skye explains the result of any tab: what it says, why, what to do next and how far to trust it. Ask "what does the CFD run tell us", "was the solver any good", "can I trust that", "how do we fix it" or "interpret all my results". Covers the sweep, Setup Finder, best hour, Design Solver, Weather-Driven Design, motor comparison, CFD (fast, finite volume 2D and 3D, mesh study, fin sweep), Live Launch, Fin Lab, Wind Tunnel, Structural Loads, stability, Atmosphere and flight-log fits. The rules are fixed code, not a language model, so every number she says comes from the run. `Interpret`, `Finding`, `Findings`.
+- She keeps the latest result of each kind, across restarts, in `.arc-sim-results.json` beside the settings. Visitors on a hosted link only get their own, in memory.
+
 ### Changed (Skye)
 - The *Ask* chat starts empty. The list of what she can do shows when you ask `what can you do?`.
 - Drier: about 120 more lines, remarks after every kind of job and not only flights, and new ones in "are we cooked", "how do we fix it" and "wdym". Lines start at a random one each launch. Still no jokes when something is unsafe, broke, or someone is upset. All in `ask/replies.txt`.

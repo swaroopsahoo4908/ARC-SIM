@@ -23,6 +23,10 @@ public final class EngineRuns {
         LeaderboardListener board(String key);
 
         String rel(File f);
+
+        /** A design came out, before it is cut down to what the page shows. */
+        default void solved(File ork, DesignSolver.Result r, ArcScore.Targets t) {
+        }
     }
 
     // ------------------------------------------------------------------ Design Solver
@@ -39,6 +43,7 @@ public final class EngineRuns {
                 Json.num(t, "timeMinS", 37.5), Json.num(t, "timeMaxS", 39.5), site, Json.num(env, "windAvg", 0),
                 Json.num(env, "windStdDev", 0), Json.num(env, "turbulencePct", 0), Json.num(env, "windDir", 0),
                 Json.num(env, "tempC", 15), Json.num(env, "pressureMbar", 1013.25), sel, bd, out, l, c.board("main"));
+        c.solved(ork, res, ArcScore.Targets.of(Json.num(t, "apogeeM", 243.84), Json.num(t, "timeMinS", 37.5), Json.num(t, "timeMaxS", 39.5)));
         File parts = DesignSolver.exportParts(res, runner, Json.bool(b, "useCad", MeshSource.useCad()));
         Map<String, Object> j = WebServer.designJson(res, c::rel);
         if (j != null && parts != null) j.put("partsDir", c.rel(parts));

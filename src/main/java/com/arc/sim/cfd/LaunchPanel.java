@@ -319,6 +319,7 @@ public final class LaunchPanel extends JPanel {
             SwingUtilities.invokeLater(() -> start(t, ls));
             ls.run((f, k, n) -> SwingUtilities.invokeLater(() -> arrived(f)), pl, host::log);
             SwingUtilities.invokeLater(this::refreshPlots);
+            host.findings().add(() -> com.arc.sim.Interpret.launch(ork, t, ls.frames));
             host.log("Live launch finished.\n");
         });
     }

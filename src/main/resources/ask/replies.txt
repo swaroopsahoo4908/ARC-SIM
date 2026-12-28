@@ -233,3 +233,9 @@ explain good: Zero is perfect, and we're close enough to be smug.
 explain bad: Zero is perfect. This isn't zero.
 status start: It only just started. Patience is free.
 status start: Barely begun. Give it a minute before you judge it.
+
+# "What do the results mean", when there is nothing to read.
+read none: I've got no results to read. Run something in any tab, then ask me what it means.
+read none: There's nothing to interpret yet. I refuse to do tea leaves. Run something first.
+read missing: I don't have a result from that one. Run it, then ask me again and I'll have opinions.
+read missing: That tab hasn't given me anything yet. Run it first, and I'll tell you what it means.

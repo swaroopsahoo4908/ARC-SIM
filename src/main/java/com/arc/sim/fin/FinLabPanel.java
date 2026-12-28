@@ -534,6 +534,7 @@ public final class FinLabPanel extends JPanel {
                 host.log(String.format(Locale.ROOT, "  %s: CNδ = %.3f /rad (panel method %.3f), Chδ = %.4f /rad, "
                                 + "3D fin H = %.0f mm: %.3f /rad. %.1f min.%n", cfg.section().name, r.cnDelta, r.panelCnDelta,
                         r.chDelta, cfg.heightMm, r.cnDelta3D, r.wallMs / 60000.0));
+                host.findings().add(() -> com.arc.sim.Interpret.fin(r));
                 SwingUtilities.invokeLater(() -> {
                     statics.put(key(cfg), r);
                     refreshStatic();
@@ -572,6 +573,8 @@ public final class FinLabPanel extends JPanel {
             else
                 host.log(String.format(Locale.ROOT, "  CN rise time (10-90%%) %.2f ms, overshoot %.1f%%. %.1f min.%n",
                         r.riseTime * 1000, r.overshoot * 100, r.wallMs / 60000.0));
+            host.findings().add(() -> com.arc.sim.Interpret.finMotion("2D " + cfg.motion.name().toLowerCase(Locale.ROOT) + ", " + cfg.section().name, cfg.motion == AerofoilStudy.Motion.SINE,
+                    r.cnAmplitude, r.refAmplitude, r.cnPhaseDeg, r.riseTime, r.overshoot));
             SwingUtilities.invokeLater(() -> {
                 dynamic = r;
                 dynamic3 = null;
@@ -615,6 +618,7 @@ public final class FinLabPanel extends JPanel {
                 host.log(String.format(Locale.ROOT, "  %s: CNδ = %.3f /rad (vortex lattice %.3f, %+.1f%%), Chδ = %.4f /rad "
                                 + "(VLM %.4f). %.1f min.%n", cfg.planform().sectionName(), r.cnDelta, r.vlm.cnAlpha,
                         100 * (r.cnDelta / r.vlm.cnAlpha - 1), r.chDelta, r.vlm.chAlpha, r.wallMs / 60000.0));
+                host.findings().add(() -> com.arc.sim.Interpret.fin(r));
                 SwingUtilities.invokeLater(() -> {
                     statics3.put(key3(cfg), r);
                     refreshStatic();
@@ -639,6 +643,8 @@ public final class FinLabPanel extends JPanel {
             else
                 host.log(String.format(Locale.ROOT, "  CN rise time (10-90%%) %.2f ms, overshoot %.1f%%. %.1f min.%n",
                         r.riseTime * 1000, r.overshoot * 100, r.wallMs / 60000.0));
+            host.findings().add(() -> com.arc.sim.Interpret.finMotion("3D " + cfg.motion.name().toLowerCase(Locale.ROOT) + ", " + cfg.planform().sectionName(), cfg.motion == AerofoilStudy.Motion.SINE,
+                    r.cnAmplitude, r.refAmplitude, r.cnPhaseDeg, r.riseTime, r.overshoot));
             SwingUtilities.invokeLater(() -> {
                 dynamic3 = r;
                 dynamic = null;

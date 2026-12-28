@@ -59,6 +59,11 @@ public final class CfdPanel extends JPanel {
 
         void log(String text);
 
+        /** Where a finished run leaves what it means, for Skye. */
+        default com.arc.sim.Findings findings() {
+            return com.arc.sim.Findings.loose();
+        }
+
         /**
          * A finite-volume run. The window runs it right here; the web server may send it to a worker (the Mac) and
          * calls {@code apply} with what comes back.
@@ -576,6 +581,7 @@ public final class CfdPanel extends JPanel {
                     r.cd, v, r.mach, r.reynoldsL, r.cnAlpha, r.xcp * 1000, fl.apogee, orAp,
                     (System.currentTimeMillis() - t0) / 1000.0));
             for (String n : r.notes) host.log("  " + n + "\n");
+            host.findings().add(() -> com.arc.sim.Interpret.cfd(study.orkFile, r, fl.apogee, orAp));
             SwingUtilities.invokeLater(() -> {
                 fastResult = r;
                 dragTable = table;
@@ -619,7 +625,9 @@ public final class CfdPanel extends JPanel {
         }
         if (fastResult == null) runFast();
         CfdStudy s = study;
+        double fast = fastResult == null ? Double.NaN : fastResult.cd;
         host.runFv(job, s, a -> SwingUtilities.invokeLater(() -> {
+            host.findings().add(() -> com.arc.sim.Interpret.cfd(s.orkFile, a.fv, a.resid, fast));
             if (study != s) return; // another rocket was loaded meanwhile
             fvRun = a.fv;
             flowFrom3d = false;
@@ -638,6 +646,7 @@ public final class CfdPanel extends JPanel {
         boolean second = scheme.getSelectedIndex() == 0;
         host.run("CFD finite volume mesh study", listener -> {
             CfdStudy.MeshStudy ms = st.runMeshStudy2d(v, atm, yp, it, second, 0, host::log, listener);
+            host.findings().add(() -> com.arc.sim.Interpret.mesh(st.orkFile, ms));
             SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, ms.summary(), "Mesh Study", JOptionPane.INFORMATION_MESSAGE));
         });
     }
@@ -672,6 +681,7 @@ public final class CfdPanel extends JPanel {
         if (fastResult == null) runFast();
         CfdStudy s = study;
         host.runFv(job, s, a -> SwingUtilities.invokeLater(() -> {
+            host.findings().add(() -> com.arc.sim.Interpret.cfd(s.orkFile, a.fv3, a.resid));
             if (study != s) return;
             fv3Run = a.fv3;
             flowFrom3d = true;
@@ -807,6 +817,7 @@ public final class CfdPanel extends JPanel {
                 host.log(String.format(Locale.ROOT, "Best: %s, Cd %.4f, margin %.2f / %.2f cal, apogee %.1f m.%n",
                         best.fins, best.cd, best.marginLaunch, best.marginBurnout, best.apogee));
             }
+            host.findings().add(() -> com.arc.sim.Interpret.finSweep(study.orkFile, out));
             SwingUtilities.invokeLater(() -> {
                 sweepModel.set(out);
                 refreshSweepPlot();

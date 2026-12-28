@@ -269,7 +269,7 @@ public class FullFactorialSweep {
         }
         boolean incomplete = failure != null || cancelled || processed < remaining;
         long safeResumeIndex = scheduler.safeResumeIndex();
-        File summaryFile = new File(outFile.getParentFile(), OutputNaming.baseName(outFile) + "_summary.csv");
+        File summaryFile = summaryOf(outFile);
         writeSummaryCsv(cfg, summaryFile, processed, remaining, total, startIndex, meetsBoth, apogeeStats, timeStats,
                 corrWindApogee, corrTempApogee, corrPressureApogee,
                 corrWindTime, corrTempTime, corrPressureTime,
@@ -288,6 +288,11 @@ public class FullFactorialSweep {
             throw failure;
         }
         return outFile;
+    }
+
+    /** The totals a sweep writes beside its table. */
+    static File summaryOf(File parquet) {
+        return new File(parquet.getParentFile(), OutputNaming.baseName(parquet) + "_summary.csv");
     }
 
     /** One finished simulation on its way from a worker to the writer. */

@@ -243,6 +243,7 @@ public final class WindTunnelPanel extends JPanel {
                 if (x == null) return;
                 out.add(x);
             }
+            host.findings().add(() -> com.arc.sim.Interpret.tunnel(out));
             SwingUtilities.invokeLater(() -> show(out));
         });
     }
@@ -260,6 +261,7 @@ public final class WindTunnelPanel extends JPanel {
                 if (x == null) return;
                 out.add(x);
             }
+            host.findings().add(() -> com.arc.sim.Interpret.tunnel(out));
             SwingUtilities.invokeLater(() -> showSpeeds(out));
         });
     }
@@ -268,7 +270,9 @@ public final class WindTunnelPanel extends JPanel {
         long seed = ((Number) rig.getValue()).longValue();
         start(b, "Wind tunnel: all 20 fins", l -> {
             WindTunnel.Campaign c = WindTunnel.campaign(seed, l);
-            if (c != null) SwingUtilities.invokeLater(() -> show(c));
+            if (c == null) return;
+            host.findings().add(() -> com.arc.sim.Interpret.campaign(c));
+            SwingUtilities.invokeLater(() -> show(c));
         });
     }
 
@@ -294,6 +298,7 @@ public final class WindTunnelPanel extends JPanel {
         try {
             Sweep s = WindTunnel.readLog(new File(logFile.getText().trim()));
             keep(s);
+            host.findings().add(() -> com.arc.sim.Interpret.tunnel(List.of(s)));
             replot();
             results.setSelectedIndex(0);
             say(s.text() + (s.section == null ? " Its fin isn't named in the file (like DW-H25-P2), so there is no prediction to compare with." : ""));

@@ -5,6 +5,8 @@
 .arc-sim-config.properties
 # Browser-mode share key and password hash
 .arc-sim-access.properties
+# The latest result of each tab, kept for Skye
+.arc-sim-results.json
 
 # Build output
 target/

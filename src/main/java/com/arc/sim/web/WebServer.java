@@ -1763,9 +1763,23 @@ public final class WebServer {
         return bd;
     }
 
-    /** Engine runs on this server: its leaderboards and its paths. */
+    /** Where this visitor's results are read for Skye. */
+    private static com.arc.sim.Findings findings() {
+        return com.arc.sim.Findings.of(REMOTE.get(), user());
+    }
+
     private EngineRuns.Ctx here() {
+        return here(null);
+    }
+
+    /** Engine runs on this server: its leaderboards and its paths. */
+    private EngineRuns.Ctx here(com.arc.sim.Findings mine) {
         return new EngineRuns.Ctx() {
+            @Override
+            public void solved(File ork, DesignSolver.Result r, ArcScore.Targets t) {
+                if (mine != null) mine.add(() -> com.arc.sim.Interpret.solver(ork, r, t));
+            }
+
             @Override
             public LeaderboardListener board(String key) {
                 return Jobs.board(key);
@@ -1784,7 +1798,7 @@ public final class WebServer {
         File out = outDir(b, ork, OutputNaming.OPENROCKET_SOLVES_FOLDER);
         Map<String, Object> spec = new LinkedHashMap<>(b);
         spec.putIfAbsent("useCad", MeshSource.useCad());
-        EngineRuns.Ctx here = here();
+        EngineRuns.Ctx here = here(findings());
         return Jobs.start("Design Solver", "design", l -> {
             System.out.print(log);
             return EngineRuns.design(ork, spec, out, l, here);
@@ -1810,10 +1824,12 @@ public final class WebServer {
         Map<String, Object> spec = new LinkedHashMap<>(b);
         spec.putIfAbsent("useCad", MeshSource.useCad());
         EngineRuns.Ctx here = here();
+        com.arc.sim.Findings mine = findings();
         return Jobs.start("Weather-Driven Design", "weather", l -> {
             System.out.print(log);
             EngineRuns.Weather w = EngineRuns.weather(ork, spec, out, l, here, false);
             if (w == null) return null;
+            mine.add(() -> com.arc.sim.Interpret.weather(ork, w.res, ArcScore.Targets.of(w.apogeeM, w.timeMinS, w.timeMaxS)));
             String key = UUID.randomUUID().toString().substring(0, 8);
             lastWeatherRuns.put(key, new Object[]{w.res, w.reading, w.apogeeM, w.timeMinS, w.timeMaxS});
             w.json.put("runKey", key);
@@ -2159,10 +2175,12 @@ public final class WebServer {
         if (!logFile.getCanonicalFile().equals(keep.getCanonicalFile())) Files.copy(logFile.toPath(), keep.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         String keepRel = rel(keep);
         Map<String, Object> opts = Json.obj(b.get("options"));
+        com.arc.sim.Findings mine = findings();
         return Jobs.start("Flight log fit: " + name, "calibrate", l -> {
             System.out.print(log);
             SimRunner runner = new SimRunner(ork);
             FlightCal.Fit f = FlightCal.fit(runner, env, flog, m, Double.isNaN(massG) ? Double.NaN : massG / 1000, l);
+            mine.add(() -> com.arc.sim.Interpret.log(ork, f));
             String key = UUID.randomUUID().toString().substring(0, 8);
             ArcScore.Targets t = ArcScore.Targets.arc2027();
             double logTime = f.logFlightTimeS;
@@ -2463,6 +2481,11 @@ public final class WebServer {
                 LogBuffer.OWNER.remove();
                 System.out.print(text);
                 if (before != null) LogBuffer.OWNER.set(before);
+            }
+
+            @Override
+            public com.arc.sim.Findings findings() {
+                return com.arc.sim.Findings.of(remote, owner);
             }
         };
         if (kind.equals("launch") && remote) throw new HttpError(403, "Live Launch runs for a long time, so shared links leave it out.");

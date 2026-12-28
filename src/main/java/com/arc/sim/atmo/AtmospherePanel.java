@@ -205,6 +205,7 @@ public final class AtmospherePanel extends JPanel {
                     if (listener != null) listener.onProgress(done[0], total, Double.NaN);
                 });
                 SwingUtilities.invokeLater(() -> show(r, ork.getName()));
+                host.findings().add(() -> com.arc.sim.Interpret.atmosphere(ork, r));
                 host.log(text(r, ork.getName()) + "\n");
             } finally {
                 SwingUtilities.invokeLater(() -> run.setEnabled(true));

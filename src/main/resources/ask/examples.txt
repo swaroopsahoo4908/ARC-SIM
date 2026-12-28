@@ -776,3 +776,29 @@ setup: F42T or F20W which {one|motor} {slaps|is better|is the move}
 info: how much {weight|ballast|nose weight} {do we have|is|have we got} in the nose [right now]
 complaint: {that was|you are|this is} {useless|no help|garbage|not helpful|trash}
 info: what is our {weight|mass|length|motor}
+
+# What any tab's result means.
+read: {interpret|analyze|break down|decode|unpack} {the|my|these|those|our} {results|numbers|data|output|sim results|simulation results}
+read: {interpret|analyze|explain|break down|go over|walk me through} the {sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study} {results|run|output|numbers|data|}
+read: {explain|interpret} {my|our} {sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study} {results|run}
+read: what do {the|my|these|our} {results|sim results|simulation results} {mean|say|tell us|show}
+read: what {does|did} the {sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study} [run|result] {mean|say|tell us|show|find}
+read: what do the {sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study} {results|numbers} {mean|say|tell us}
+read: {how did the|how was the} {sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study} [run|test] {go|turn out|come out|look}
+read: {whats|what is} the {takeaway|conclusion|bottom line|point|verdict} {from|of|on} {the|that|my} {results|run|{sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study} [run]}
+read: {read|look at|check} {the|my|those} {results|{sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study} results} [for me|and tell me what you think]
+read: what {should|can|do} {i|we} {take away|learn|conclude|make} {from|of} {the|this|that|those} {results|run|{sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study} [results]}
+read: is the {sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study} [run|result] {any good|good|bad|usable|worth anything}
+read: {make sense of|help me understand} {the|these|my} {results|numbers|{sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study} results}
+read: {interpret|explain|go through|summarize} {all my results|everything we ran|all the results|every run}
+read: {any|anything} {interesting|weird|surprising|worrying} in the {results|{sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study} results}
+read: {interpret|analyze} {this|that} [for me]
+read: {thoughts|any thoughts|your thoughts} [on {this|that|the results}]
+read: what is the {verdict|takeaway|bottom line} {on|from} {the|that} weather driven design [run]
+read: what {does|did} the weather driven design {say|tell us|find}
+read: what am i looking at in the {sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study}
+read: did the {sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study} {find|show} anything
+sure: can {i|we} {trust|believe} the {sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study} [run|result|numbers]
+sure: how {accurate|reliable|good} is {the|that} {sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study} {run|result|number}
+fix: what do {we|i} do about the {sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study} {results|run}
+fix: what {should|do} {we|i} {change|do} {after|based on|given} the {{sweep|cfd|setup finder|design solver|fin lab|wind tunnel|structural loads|stability|atmosphere|live launch|weather design|fin sweep|flight log|mesh study} results|results}

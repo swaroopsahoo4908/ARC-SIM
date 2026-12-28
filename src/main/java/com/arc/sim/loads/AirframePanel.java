@@ -238,6 +238,7 @@ public final class AirframePanel extends JPanel {
             try {
                 AirframeAnalysis.Result r = AirframeAnalysis.run(new SimRunner(ork), env, o);
                 SwingUtilities.invokeLater(() -> show(r, ork.getName()));
+                host.findings().add(() -> mode == Mode.LOADS ? com.arc.sim.Interpret.loads(ork, r) : com.arc.sim.Interpret.stability(ork, r));
                 host.log((mode == Mode.LOADS ? loadsText(r, ork.getName()) : stabilityText(r, ork.getName())) + "\n");
             } finally {
                 SwingUtilities.invokeLater(() -> run.setEnabled(true));

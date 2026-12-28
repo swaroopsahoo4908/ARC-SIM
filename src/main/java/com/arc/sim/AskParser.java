@@ -287,7 +287,7 @@ final class AskParser {
             java.util.Map.entry("weather", "\"weather-driven design\""), java.util.Map.entry("safety", "\"run the safety check\""), java.util.Map.entry("parts", "\"export the parts\""),
             java.util.Map.entry("tunnel", "\"run the wind tunnel\""), java.util.Map.entry("fins", "\"test all 20 fins\""), java.util.Map.entry("speeds", "\"speed test in the tunnel\""),
             java.util.Map.entry("sweep", "\"run the quick sweep\""), java.util.Map.entry("wx", "\"what's the weather saturday at MDRA\""), java.util.Map.entry("info", "\"what does it weigh\""),
-            java.util.Map.entry("standing", "\"where do we stand\""), java.util.Map.entry("points", "\"what does 820 ft and 41 seconds score\""), java.util.Map.entry("drag", "\"what's its drag\""), java.util.Map.entry("loads", "\"how strong is it\""),
+            java.util.Map.entry("standing", "\"where do we stand\""), java.util.Map.entry("read", "\"what do the results mean\""), java.util.Map.entry("points", "\"what does 820 ft and 41 seconds score\""), java.util.Map.entry("drag", "\"what's its drag\""), java.util.Map.entry("loads", "\"how strong is it\""),
             java.util.Map.entry("wobble", "\"how much does it wobble\""), java.util.Map.entry("air", "\"compare cold and warm air\""), java.util.Map.entry("tab", "\"open the CFD tab\""));
 
     static final class Plan {
@@ -299,8 +299,10 @@ final class AskParser {
         boolean help, quiet, talk, repeat, clear, cancel, status, verdict, why;
         /** Something in it wasn't a task, a question it has an answer to or small talk it knows: chat, if anything. */
         boolean chat;
-        /** Talk about the last answer: fix, explain, sure, recap, react. */
+        /** Talk about the last answer: read, fix, explain, sure, recap, react. */
         final LinkedHashSet<String> about = new LinkedHashSet<>();
+        /** Which tab's result that is about, as the kind of {@link Finding}; null = the last one, "all" = every one there is. */
+        String topic;
         /** How sure the "did you mean" was; NaN = it didn't ask. */
         double offered = Double.NaN;
         /** Title of a tab to open. */
@@ -421,6 +423,13 @@ final class AskParser {
                     continue;
                 }
                 case "clear", "cancel", "status", "verdict", "why" -> {
+                    // "Is the sweep any good" is about that tab, not the last flight.
+                    String topic = kind.equals("verdict") || kind.equals("why") ? topic(clause) : null;
+                    if (topic != null) {
+                        plan.topic = topic;
+                        plan.about.add("read");
+                        continue;
+                    }
                     plan.verdict |= kind.equals("verdict");
                     plan.why |= kind.equals("why");
                     plan.clear |= kind.equals("clear");
@@ -428,8 +437,10 @@ final class AskParser {
                     plan.status |= kind.equals("status");
                     continue;
                 }
-                case "fix", "explain", "sure", "recap", "react" -> {
+                case "read", "fix", "explain", "sure", "recap", "react" -> {
                     plan.about.add(kind);
+                    String topic = topic(clause);
+                    if (topic != null) plan.topic = topic;
                     continue;
                 }
                 case "tab" -> {
@@ -530,6 +541,21 @@ final class AskParser {
         }
         memory.keep(plan.tasks);
         return plan;
+    }
+
+    /** Words for the result of each tab, the more particular ones first. */
+    private static final String[][] TOPICS = {
+            {"all", "\\b(?:all|every|everything|each)\\b.*\\b(?:results?|runs?|tabs?|sims?|simulations?|data|findings)\\b|\\beverything (?:we|i|you)\\b"},
+            {"launch", "\\blive launch\\b"}, {"log", "\\bflight logs?\\b|\\baltimeter\\b|\\breal flight\\b|\\blog fit\\b"},
+            {"finsweep", "\\bfin sweeps?\\b"}, {"finlab", "\\bfin ?lab\\b|\\bpolars?\\b|\\bstatic sweeps?\\b"}, {"tunnel", "\\btunnel\\b|\\bbench\\b"},
+            {"cfd", "\\bcfd\\b|\\bfinite volume\\b|\\bmesh study\\b|\\bopenfoam\\b"}, {"sweep", "\\bsweeps?\\b|\\bfactorial\\b|\\bmonte carlo\\b"},
+            {"hours", "\\b(?:best|launch) hours?\\b|\\bhour (?:search|results?)\\b"}, {"setup", "\\bsetups?\\b|\\bfinder\\b"}, {"solver", "\\bsolver?\\b|\\bdesign solve\\b"},
+            {"weather", "\\bweather[- ]driven\\b|\\bweather design\\b"}, {"loads", "\\bloads?\\b|\\bstructur\\w*|\\bstress\\w*"}, {"stability", "\\bstability\\b|\\bdamping\\b"},
+            {"atmosphere", "\\batmospher\\w*"}, {"motors", "\\bmotor compar\\w*|\\bcompar\\w* .*\\bmotors\\b"}};
+
+    static String topic(String clause) {
+        for (String[] t : TOPICS) if (Pattern.compile("(?i)" + t[1]).matcher(clause).find()) return t[0];
+        return null;
     }
 
     private static final String[][] FOCUS = {

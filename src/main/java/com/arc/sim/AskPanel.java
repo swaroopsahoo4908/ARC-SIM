@@ -73,6 +73,7 @@ public final class AskPanel extends JPanel {
             Design       solve the fins for 850 ft; weather-driven design for 10 mph
             Files, tabs  export the parts to print; open the CFD tab; run the quick sweep (in the app)
             Wind tunnel  test a 40 mm NACA 0012 at 70% fan; test all 20 fins; speed test of the flat plate
+            Results      what does the CFD run tell us; is the sweep any good; can i trust that; how do we fix it; interpret all my results
             Questions    what's static margin; why does it come out lower on windy days; how does ARC scoring work; what does F42T-4 mean
 
             Keep going from there: "what about 15 mph", "same but in PETG", "now with the 42", "do it again". "Start over" forgets the last one.
@@ -125,6 +126,9 @@ public final class AskPanel extends JPanel {
     /** The conversation, {said to her, said by her}, for chat. */
     private final List<String[]> history = new java.util.ArrayList<>();
     private String lastResult = "";
+    /** When the last flight came in, and the tab result she explained last. */
+    private long lastAt, toldAt;
+    private Finding told;
     private int results;
     /** How the last flight went; null = none in this chat. */
     private AskRunner.Outcome last;
@@ -329,6 +333,8 @@ public final class AskPanel extends JPanel {
         lastSaid = "";
         lastResult = "";
         last = null;
+        lastAt = 0;
+        told = null;
         ran.clear();
         prompt.setText("");
         out.setText("");
@@ -362,24 +368,44 @@ public final class AskPanel extends JPanel {
         if (plan.repeat) skye.add(lastSaid.isEmpty() ? AskText.reply("nothing yet") : lastSaid);
         if (plan.cancel) skye.add(cancel());
         if (plan.status) skye.add(status(text));
+        Finding on = finding(plan);
+        if (on != null) {
+            if (plan.verdict) skye.add(on.verdict);
+            if (plan.why) skye.add(String.join(" ", on.points.subList(0, Math.min(2, on.points.size()))));
+            plan.verdict = plan.why = false;
+        }
         if (plan.verdict && last == null) memory.offer("standing");
         if (plan.verdict) skye.add(AskText.reply("verdict " + (last == null ? "none" : last.score() < 20 ? "great" : last.score() < 50 ? "okay" : "bad")));
         if (plan.why) skye.add(last != null && last.missFt() < -25 ? AskText.knowledge().get("too low").answer() : last != null && last.missFt() > 25 ? AskText.knowledge().get("too high").answer() : AskText.reply("why none"));
-        for (String k : plan.about) skye.add(about(k));
-        if (plan.help) skye.add(AskText.reply("help"));
-        if (plan.open != null) skye.add(AskText.reply("open"));
+        String shown = null;
+        List<String> heard = new java.util.ArrayList<>(skye);
+        for (String k : plan.about) {
+            String[] a = about(k, on, plan.topic);
+            if (a[0] == null) skye.add(a[1]);
+            else shown = a[0];
+            heard.add(a[1]);
+        }
+        for (String more : new String[]{plan.help ? AskText.reply("help") : null, plan.open != null ? AskText.reply("open") : null}) {
+            if (more == null) continue;
+            skye.add(more);
+            heard.add(more);
+        }
         boolean quick = !tasks.isEmpty() && tasks.stream().allMatch(AskParser.Task::quick);
         String lead = tasks.isEmpty() ? "" : (plan.notes.isEmpty() ? "" : AskText.reply("sorry") + " ") + (open && !quick ? AskText.reply("queued") : Voice.start(tasks));
         if (!skye.isEmpty()) b.append("Skye: ").append(String.join(" ", skye)).append('\n');
+        if (shown != null) b.append(shown).append('\n');
         for (int i = 0; i < tasks.size(); i++) b.append(tasks.size() == 1 ? "" : (i + 1) + ". ").append(tasks.get(i).text()).append(tasks.size() == 1 ? "...\n" : "\n");
         if (open && !quick && !tasks.isEmpty()) b.append("Waiting for the one before it.\n");
         for (String n : plan.notes) b.append(n).append('\n');
         if (plan.help) b.append('\n').append(HELP).append('\n');
         say(b.toString().stripTrailing());
-        if (!skye.isEmpty()) speak(String.join(" ", skye), false);
+        if (!heard.isEmpty()) speak(String.join(" ", heard), false);
         else if (tasks.isEmpty() && !plan.notes.isEmpty()) speak(plan.notes.get(0), false);
         if (!lead.isEmpty()) speak(lead, true);
-        if (!skye.isEmpty()) remember(text, String.join(" ", skye));
+        if (!heard.isEmpty()) {
+            remember(text, String.join(" ", heard));
+            if (shown != null) lastResult = String.join(" ", heard);
+        }
         if (plan.open != null) opener.accept(plan.open);
         if (tasks.isEmpty()) return;
         Work w = new Work("Ask: " + (text.length() > 60 ? text.substring(0, 57) + "..." : text), List.copyOf(tasks));
@@ -416,7 +442,73 @@ public final class AskPanel extends JPanel {
         });
     }
 
-    /** What she says about the last result. */
+    /** The tab result this is about: the one named, or the newest if it came after the last flight; null = the last flight. */
+    private Finding finding(AskParser.Plan plan) {
+        Findings all = host.findings();
+        if (plan.topic != null) return plan.topic.equals("all") ? null : plan.topic.equals("sweep") && all.latest("sweep") == null && longRuns ? savedSweep() : all.latest(plan.topic);
+        // Once she has read one out, "how do we fix that" stays with it until something newer comes in.
+        Finding f = all.latest();
+        if (told != null && f != null && toldAt > lastAt && f.at <= toldAt) return told;
+        return f != null && f.at > lastAt && (plan.about.contains("read") || System.currentTimeMillis() - f.at < 30 * 60_000) ? f : null;
+    }
+
+    /** The newest sweep on disk, for the ones run before results were kept. */
+    private Finding savedSweep() {
+        File dir = new File(new File(AppConfig.appDir(), OutputNaming.OPENROCKET_ROOT_FOLDER), OutputNaming.FULL_FACTORIAL_FOLDER);
+        try (var files = java.nio.file.Files.walk(dir.toPath(), 3)) {
+            File f = files.map(java.nio.file.Path::toFile).filter(x -> x.getName().endsWith("_summary.csv")).max(java.util.Comparator.comparingLong(File::lastModified)).orElse(null);
+            if (f == null) return null;
+            Finding g = Interpret.sweep(null, f);
+            g.at = f.lastModified();
+            return g;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** What she says about a result: what to show in full (null = just what she says), and what to say. */
+    private String[] about(String kind, Finding f, String topic) {
+        boolean asked = kind.equals("read") || topic != null && kind.equals("explain");
+        if ("all".equals(topic) && asked) {
+            List<Finding> l = host.findings().all();
+            if (l.isEmpty()) return new String[]{null, AskText.reply("read none")};
+            StringBuilder b = new StringBuilder("Everything I have, oldest first:");
+            for (Finding x : l) b.append("\n\n").append(x.what).append("\n").append(x.verdict).append(x.next.isEmpty() ? "" : "\nNext: " + x.next);
+            List<Finding> bad = l.stream().filter(x -> x.mood.equals("bad")).toList();
+            return new String[]{b.toString(), (l.size() == 1 ? "I have one result. " : "I have " + l.size() + " results, and they're on the screen. ")
+                    + (bad.isEmpty() ? "Nothing in there is on fire." : "The one to worry about is the " + bad.get(bad.size() - 1).what.replaceFirst(",.*", "") + ". " + bad.get(bad.size() - 1).verdict)};
+        }
+        if (f == null && topic != null && !topic.equals("all")) return new String[]{null, AskText.reply("read missing")};
+        if (f == null && kind.equals("read") && last == null) return new String[]{null, AskText.reply("read none")};
+        if (f != null) {
+            boolean again = told == f;
+            told = f;
+            toldAt = System.currentTimeMillis();
+            switch (kind) {
+                case "read" -> {
+                    return new String[]{f.text(), f.spoken()};
+                }
+                case "explain" -> {
+                    // The second time round, shorter instead of louder.
+                    return again && topic == null ? new String[]{null, "Shortest version: " + f.verdict + (f.next.isEmpty() ? "" : " So: " + f.next)} : new String[]{f.text(), f.spoken()};
+                }
+                case "sure" -> {
+                    if (!f.doubt.isEmpty()) return new String[]{null, f.doubt};
+                }
+                case "fix" -> {
+                    if (!f.next.isEmpty()) return new String[]{null, f.next + (f.mood.equals("bad") || f.points.isEmpty() ? "" : " " + f.points.get(0))};
+                }
+                case "react" -> {
+                    return new String[]{null, AskText.reply(f.mood.equals("okay") ? "react" : "react " + f.mood)};
+                }
+                default -> {
+                }
+            }
+        }
+        return new String[]{null, about(kind.equals("read") ? "explain" : kind)};
+    }
+
+    /** What she says about the last flight. */
     private String about(String kind) {
         AskRunner.Outcome o = last;
         switch (kind) {
@@ -546,12 +638,16 @@ public final class AskPanel extends JPanel {
                 say(s + (quip.isEmpty() ? "" : "\nSkye: " + quip));
                 speak(spoken + (quip.isEmpty() ? "" : " " + quip), false);
                 lastResult = spoken;
-                if (runner[0].outcome() != null) last = runner[0].outcome();
+                if (runner[0].outcome() != null && runner[0].outcome() != last) {
+                    last = runner[0].outcome();
+                    lastAt = System.currentTimeMillis();
+                }
                 ran.add(spoken);
                 if (ran.size() > 5) ran.poll();
                 remember(asked, spoken);
             });
         });
+        r.findings = host.findings();
         r.run(w.tasks, progress);
         if (r.saved() != null && page == mine) memory.saved = r.saved();
     }

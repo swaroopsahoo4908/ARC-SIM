@@ -327,6 +327,78 @@ class AskTest {
     }
 
     @Test
+    void knowsWhichResultYouMean() {
+        String[][] q = {{"read", "sweep", "interpret my sweep results"}, {"read", "cfd", "what does the cfd run tell us"}, {"read", "tunnel", "how did the wind tunnel test go"},
+                {"read", "setup", "what should i take away from the setup finder"}, {"read", "solver", "was the design solver run any good"}, {"read", "loads", "anything weird in the structural loads"},
+                {"read", "finlab", "break down the fin lab results for me"}, {"read", "weather", "whats the verdict on the weather driven design"}, {"read", "log", "whats the takeaway from that flight log"},
+                {"read", "all", "what do all my results say"}, {"read", null, "analyze the results"}, {"sure", "cfd", "can i trust that cfd number"}, {"fix", "loads", "what do we do about the loads results"}};
+        for (String[] x : q) {
+            AskParser.Plan p = AskParser.parse(x[2]);
+            assertTrue(p.about.contains(x[0]) && p.tasks.isEmpty(), x[2] + ": " + p.about + kinds(x[2]));
+            assertEquals(x[1], p.topic, x[2]);
+        }
+        assertEquals(List.of("sweep"), kinds("run the quick sweep"), "asking for a run is still a run");
+        assertEquals(List.of("tunnel"), kinds("test a 40 mm naca 0012"));
+        assertEquals(List.of("drag"), kinds("whats its drag"));
+    }
+
+    @Test
+    void keepsTheLatestResultOfEachKind(@TempDir File dir) {
+        File f = new File(dir, Findings.FILE);
+        Findings a = new Findings(f);
+        assertNull(a.latest());
+        a.put(new Finding("cfd", "CFD, one.ork").say("bad", "Not settled.").point("It moved."));
+        a.put(new Finding("loads", "Loads, one.ork").say("good", "It holds."));
+        a.put(new Finding("cfd", "CFD, two.ork").say("good", "Settled.").point("It stopped moving."));
+        a.add(() -> {
+            throw new IllegalStateException("a reading that fails");
+        });
+        a.add(() -> null);
+        Findings b = new Findings(f);
+        assertEquals(List.of("Loads, one", "CFD, two"), b.all().stream().map(x -> x.what).toList(), "after a restart");
+        assertEquals("Settled. It stopped moving.", b.latest("cfd").spoken());
+        assertEquals("good", b.latest("cfd").mood);
+        assertNull(b.latest("sweep"));
+
+        assertSame(Findings.HOST, Findings.of(false, null));
+        assertSame(Findings.HOST, Findings.of(true, "admin"));
+        assertNotSame(Findings.HOST, Findings.of(true, null), "a visitor without an account never sees the host's");
+        assertNotSame(Findings.of(true, "u1"), Findings.of(true, "u2"));
+        assertSame(Findings.of(true, "u1"), Findings.of(true, "u1"));
+    }
+
+    @Test
+    void readsRealResults(@TempDir File dir) throws Exception {
+        File ork = new File(dir, "rocket.ork");
+        Files.copy(Designs.extract(DefaultRocket.design()).toPath(), ork.toPath());
+        var env = LateMarch.typical(14).env();
+        var r = com.arc.sim.loads.AirframeAnalysis.run(new SimRunner(ork), env, new com.arc.sim.loads.AirframeAnalysis.Options());
+        Finding loads = Interpret.loads(ork, r);
+        assertEquals("good", loads.mood, loads.text());
+        assertTrue(loads.verdict.startsWith("It holds"), loads.text());
+        Finding st = Interpret.stability(ork, r);
+        assertTrue(st.verdict.contains("stable"), st.text());
+        assertTrue(st.text().contains("leaves the rail at"), "slow off the rail, and says so: " + st.text());
+
+        // Twenty iterations settle nothing, and she has to say that before any number.
+        var study = new com.arc.sim.cfd.CfdStudy(ork);
+        var job = new com.arc.sim.cfd.FvJob();
+        job.velocity = 70;
+        job.altitudeM = 120;
+        job.yPlus = 1;
+        job.iterations = 20;
+        var an = job.run(study, x -> {
+        }, ProgressListener.NONE);
+        Finding cfd = Interpret.cfd(ork, an.fv, an.resid, 0.35);
+        assertEquals("bad", cfd.mood, cfd.text());
+        assertTrue(cfd.verdict.startsWith("Don't use this one yet"), cfd.text());
+        for (Finding f : List.of(loads, st, cfd)) {
+            assertFalse(f.text().contains("NaN") || f.text().contains("Infinity") || f.text().contains("null"), f.text());
+            assertFalse(f.next.isEmpty() || f.doubt.isEmpty(), f.text());
+        }
+    }
+
+    @Test
     void makesAListOfTasks() {
         assertEquals(List.of("fly", "fly", "fly"), kinds("fly it at 5, 10 and 15 mph"));
         assertEquals(5, kinds("fly it in 0 to 20 mph").size());

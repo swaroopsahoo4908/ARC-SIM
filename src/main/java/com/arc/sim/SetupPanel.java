@@ -235,6 +235,7 @@ public final class SetupPanel extends JPanel {
                 SetupSearch.Result r = SetupSearch.run(ork, o, out, listener);
                 if (r == null) return;
                 host.log(r.text() + "\n");
+                host.findings().add(() -> Interpret.setup(ork, r));
                 SwingUtilities.invokeLater(() -> show(r));
             } finally {
                 SwingUtilities.invokeLater(() -> find.setEnabled(true));
@@ -258,6 +259,7 @@ public final class SetupPanel extends JPanel {
                 String text = SetupSearch.text(h, ork.getName() + " on the " + r.motorLabel(),
                         1000 * RocketComponents.noseBallast(r.getDocument().getRocket()).getComponentMass());
                 host.log(text + "\n");
+                host.findings().add(() -> Interpret.hours(ork.getName(), h));
                 SwingUtilities.invokeLater(() -> show(h, text));
             } finally {
                 SwingUtilities.invokeLater(() -> hours.setEnabled(true));
